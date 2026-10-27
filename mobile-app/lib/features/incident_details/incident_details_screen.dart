@@ -1,0 +1,319 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/theme/app_colors.dart';
+import '../../core/utils/date_time_utils.dart';
+import '../../core/widgets/app_error_view.dart';
+import '../../core/widgets/loading_view.dart';
+import '../../core/widgets/status_badge.dart';
+import 'incident_details_controller.dart';
+
+class IncidentDetailsScreen extends StatefulWidget {
+  final String incidentId;
+
+  const IncidentDetailsScreen({super.key, required this.incidentId});
+
+  @override
+  State<IncidentDetailsScreen> createState() => _IncidentDetailsScreenState();
+}
+
+class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<IncidentDetailsController>().loadDetails(widget.incidentId);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = context.watch<IncidentDetailsController>();
+    final incident = controller.incident;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Incident Details')),
+      body: controller.isLoading
+          ? const LoadingView(message: 'Loading incident details...')
+          : controller.errorMessage != null
+          ? AppErrorView(
+              message: controller.errorMessage!,
+              onRetry: () => controller.loadDetails(widget.incidentId),
+            )
+          : incident == null
+          ? const Center(child: Text('Incident not found'))
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1. Mandatory Academic / Prototype Safety Notice
+                  _buildSafetyDisclaimer(),
+                  const SizedBox(height: 16),
+
+                  // 2. Incident Summary Card
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  incident.type.label,
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                              StatusBadge.severity(incident.severity),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Incident ID: ${incident.incidentId ?? incident.clientReportId}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            incident.description,
+                            style: const TextStyle(fontSize: 15, height: 1.4),
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              StatusBadge.syncState(incident.syncState),
+                              StatusBadge.verification(
+                                incident.verificationStatus,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // 3. Location Details Card
+                  _buildLocationCard(incident),
+                  const SizedBox(height: 16),
+
+                  // 4. Incident Status & Timestamps Card
+                  _buildMetadataCard(incident),
+                  const SizedBox(height: 20),
+
+                  // 5. Assistance Offers Section
+                  _buildAssistanceSection(context, controller, incident),
+                ],
+              ),
+            ),
+    );
+  }
+
+  Widget _buildSafetyDisclaimer() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF3E0),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFFFB74D)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            color: Color(0xFFE65100),
+            size: 20,
+          ),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'A user-generated report is unverified until officially confirmed. '
+              'Volunteer assistance is not guaranteed professional rescue.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF5D4037)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLocationCard(dynamic incident) {
+    final loc = incident.location;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.location_on, color: AppColors.primary, size: 20),
+                SizedBox(width: 8),
+                Text(
+                  'Location & Coordinates',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (loc != null) ...[
+              Text(
+                'Coordinates: ${loc.latitude.toStringAsFixed(4)}, ${loc.longitude.toStringAsFixed(4)}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Source: ${loc.source.label} (${loc.isCurrent ? 'Current' : 'Last-known location'})',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Captured: ${loc.ageDescription}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textMuted,
+                ),
+              ),
+            ] else ...[
+              const Text(
+                'No GPS or manual coordinates attached to this report.',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMetadataCard(dynamic incident) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Status & Lifecycle',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+            const SizedBox(height: 12),
+            _buildMetaRow(
+              'Reported At:',
+              DateTimeUtils.formatForDisplay(incident.createdAt),
+            ),
+            _buildMetaRow(
+              'Last Updated:',
+              DateTimeUtils.formatForDisplay(incident.updatedAt),
+            ),
+            _buildMetaRow('Incident Status:', incident.incidentStatus.label),
+            if (incident.serverReceivedAt != null)
+              _buildMetaRow('Server Acknowledged:', incident.serverReceivedAt!),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMetaRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 140,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAssistanceSection(
+    BuildContext context,
+    IncidentDetailsController controller,
+    dynamic incident,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Community Assistance',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                TextButton.icon(
+                  onPressed: () => Navigator.pushNamed(context, '/assistance'),
+                  icon: const Icon(Icons.volunteer_activism, size: 16),
+                  label: const Text('Offer Help'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (controller.offers.isEmpty)
+              const Text(
+                'No volunteer assistance offers recorded yet.',
+                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+              )
+            else
+              ...controller.offers.map(
+                (offer) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.check_circle_outline,
+                        color: Color(0xFF2E7D32),
+                        size: 16,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${offer.offerType.label}: ${offer.message}',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
