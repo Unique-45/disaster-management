@@ -1,3 +1,58 @@
+# Backend Foundation
+
+Stage 0 currently provides a minimal TypeScript + Express service with a
+health endpoint. Incident APIs, database migrations, weather integration,
+and other feature modules are intentionally not implemented yet.
+
+## Requirements
+
+- Node.js LTS (Node.js 20 or newer recommended)
+- npm
+
+## Setup
+
+From this directory:
+
+```bash
+npm install
+Copy-Item .env.example .env
+```
+
+On macOS/Linux, use `cp .env.example .env` instead of `Copy-Item`.
+
+## Run
+
+```bash
+npm run dev
+```
+
+The service listens on `http://localhost:3000` by default. Check it with
+`GET /api/health`.
+
+For a production-style local run:
+
+```bash
+npm run build
+npm start
+```
+
+## Test
+
+```bash
+npm test
+```
+
+The test suite uses an in-memory Express app and does not require MySQL,
+Prisma, external services, or real credentials.
+
+## Configuration
+
+Copy `.env.example` to `.env` for local development. `.env` is ignored by
+Git. The current foundation accepts `PORT` and `NODE_ENV`; database and
+external-service settings will be added with their respective stages.
+
+---
+
 # Member 2 README --- Backend, Database, APIs & Weather Integration
 
 > **Audience:** Member 2 of the Disaster Management System team\
