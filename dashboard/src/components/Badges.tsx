@@ -7,15 +7,58 @@ import {
 } from '../types';
 
 export function StatusBadge({ status }: { status: IncidentStatus }) {
-  const styles: Record<IncidentStatus, { bg: string; text: string; border: string }> = {
-    RECEIVED: { bg: '#EBF8FF', text: '#2B6CB0', border: '#BEE3F8' },
-    UNDER_REVIEW: { bg: '#FEFCBF', text: '#B7791F', border: '#FAF089' },
-    VERIFIED: { bg: '#C6F6D5', text: '#22543D', border: '#9AE6B4' },
-    ASSIGNED: { bg: '#E9D8FD', text: '#553C9A', border: '#D6BCFA' },
-    IN_PROGRESS: { bg: '#FEEBC8', text: '#C05621', border: '#FBD38D' },
-    RESOLVED: { bg: '#EDF2F7', text: '#4A5568', border: '#CBD5E0' },
-    REJECTED: { bg: '#FED7D7', text: '#9B2C2C', border: '#FEB2B2' },
-    DUPLICATE: { bg: '#E2E8F0', text: '#718096', border: '#CBD5E0' },
+  const styles: Record<
+    IncidentStatus,
+    { bg: string; text: string; border: string; dot: string }
+  > = {
+    RECEIVED: {
+      bg: '#EFF6FF',
+      text: '#1E40AF',
+      border: '#BFDBFE',
+      dot: '#3B82F6',
+    },
+    UNDER_REVIEW: {
+      bg: '#FFFBEB',
+      text: '#92400E',
+      border: '#FDE68A',
+      dot: '#F59E0B',
+    },
+    VERIFIED: {
+      bg: '#F0FDFA',
+      text: '#0F766E',
+      border: '#99F6E4',
+      dot: '#0D9488',
+    },
+    ASSIGNED: {
+      bg: '#FAF5FF',
+      text: '#6B21A8',
+      border: '#E9D5FF',
+      dot: '#A855F7',
+    },
+    IN_PROGRESS: {
+      bg: '#FFF7ED',
+      text: '#9A3412',
+      border: '#FFEDD5',
+      dot: '#F97316',
+    },
+    RESOLVED: {
+      bg: '#F8FAFC',
+      text: '#475569',
+      border: '#E2E8F0',
+      dot: '#94A3B8',
+    },
+    REJECTED: {
+      bg: '#FEF2F2',
+      text: '#991B1B',
+      border: '#FECACA',
+      dot: '#EF4444',
+    },
+    DUPLICATE: {
+      bg: '#F1F5F9',
+      text: '#64748B',
+      border: '#CBD5E1',
+      dot: '#94A3B8',
+    },
   };
 
   const current = styles[status] || styles.RECEIVED;
@@ -25,6 +68,7 @@ export function StatusBadge({ status }: { status: IncidentStatus }) {
       style={{
         display: 'inline-flex',
         alignItems: 'center',
+        gap: '5px',
         padding: '2px 8px',
         borderRadius: '4px',
         fontSize: '11px',
@@ -32,23 +76,34 @@ export function StatusBadge({ status }: { status: IncidentStatus }) {
         backgroundColor: current.bg,
         color: current.text,
         border: `1px solid ${current.border}`,
-        textTransform: 'uppercase',
-        letterSpacing: '0.5px',
+        letterSpacing: '0.4px',
+        fontFamily: 'system-ui, -apple-system, sans-serif',
       }}
     >
+      <span
+        style={{
+          width: '5px',
+          height: '5px',
+          borderRadius: '50%',
+          backgroundColor: current.dot,
+        }}
+      />
       {status.replace(/_/g, ' ')}
     </span>
   );
 }
 
 export function VerificationBadge({ status }: { status: VerificationStatus }) {
-  const styles: Record<VerificationStatus, { bg: string; text: string; border: string }> = {
-    UNVERIFIED: { bg: '#FFF5F5', text: '#E53E3E', border: '#FEB2B2' },
-    UNDER_REVIEW: { bg: '#FFFFF0', text: '#D69E2E', border: '#FAF089' },
-    VERIFIED: { bg: '#F0FFF4', text: '#38A169', border: '#9AE6B4' },
-    DISPUTED: { bg: '#FAF5FF', text: '#805AD5', border: '#D6BCFA' },
-    REJECTED: { bg: '#FFF5F5', text: '#C53030', border: '#FEB2B2' },
-    UNKNOWN: { bg: '#F7FAFC', text: '#718096', border: '#E2E8F0' },
+  const styles: Record<
+    VerificationStatus,
+    { bg: string; text: string; border: string }
+  > = {
+    UNVERIFIED: { bg: '#FEF2F2', text: '#DC2626', border: '#FECACA' },
+    UNDER_REVIEW: { bg: '#FFFBEB', text: '#D97706', border: '#FDE68A' },
+    VERIFIED: { bg: '#F0FDFA', text: '#0D9488', border: '#99F6E4' },
+    DISPUTED: { bg: '#FAF5FF', text: '#7E22CE', border: '#E9D5FF' },
+    REJECTED: { bg: '#FEF2F2', text: '#991B1B', border: '#FECACA' },
+    UNKNOWN: { bg: '#F8FAFC', text: '#64748B', border: '#E2E8F0' },
   };
 
   const current = styles[status] || styles.UNKNOWN;
@@ -58,6 +113,7 @@ export function VerificationBadge({ status }: { status: VerificationStatus }) {
       style={{
         display: 'inline-flex',
         alignItems: 'center',
+        gap: '4px',
         padding: '2px 8px',
         borderRadius: '4px',
         fontSize: '11px',
@@ -65,6 +121,8 @@ export function VerificationBadge({ status }: { status: VerificationStatus }) {
         backgroundColor: current.bg,
         color: current.text,
         border: `1px solid ${current.border}`,
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        letterSpacing: '0.3px',
       }}
     >
       {status === 'UNVERIFIED' && '⚠️ '}
@@ -76,12 +134,40 @@ export function VerificationBadge({ status }: { status: VerificationStatus }) {
 
 export function FreshnessBadge({ freshness }: { freshness?: FreshnessState }) {
   const state = freshness || 'UNKNOWN';
-  const styles: Record<FreshnessState, { bg: string; text: string; dot: string }> = {
-    CURRENT: { bg: '#E6FFFA', text: '#234E52', dot: '#319795' },
-    CACHED: { bg: '#EBF8FF', text: '#2A4365', dot: '#3182CE' },
-    STALE: { bg: '#FFFAF0', text: '#7B341E', dot: '#DD6B20' },
-    EXPIRED: { bg: '#FFF5F5', text: '#742A2A', dot: '#E53E3E' },
-    UNKNOWN: { bg: '#EDF2F7', text: '#4A5568', dot: '#A0AEC0' },
+  const styles: Record<
+    FreshnessState,
+    { bg: string; text: string; dot: string; border: string }
+  > = {
+    CURRENT: {
+      bg: '#F0FDF4',
+      text: '#166534',
+      dot: '#16A34A',
+      border: '#BBF7D0',
+    },
+    CACHED: {
+      bg: '#EFF6FF',
+      text: '#1E40AF',
+      dot: '#3B82F6',
+      border: '#BFDBFE',
+    },
+    STALE: {
+      bg: '#FFF7ED',
+      text: '#9A3412',
+      dot: '#EA580C',
+      border: '#FED7AA',
+    },
+    EXPIRED: {
+      bg: '#FEF2F2',
+      text: '#991B1B',
+      dot: '#DC2626',
+      border: '#FECACA',
+    },
+    UNKNOWN: {
+      bg: '#F8FAFC',
+      text: '#64748B',
+      dot: '#94A3B8',
+      border: '#E2E8F0',
+    },
   };
 
   const current = styles[state] || styles.UNKNOWN;
@@ -91,13 +177,15 @@ export function FreshnessBadge({ freshness }: { freshness?: FreshnessState }) {
       style={{
         display: 'inline-flex',
         alignItems: 'center',
-        gap: '4px',
+        gap: '5px',
         padding: '2px 8px',
         borderRadius: '12px',
         fontSize: '11px',
-        fontWeight: 500,
+        fontWeight: 600,
         backgroundColor: current.bg,
         color: current.text,
+        border: `1px solid ${current.border}`,
+        fontFamily: 'system-ui, -apple-system, sans-serif',
       }}
     >
       <span
@@ -114,12 +202,15 @@ export function FreshnessBadge({ freshness }: { freshness?: FreshnessState }) {
 }
 
 export function SeverityBadge({ severity }: { severity: SeverityLevel }) {
-  const styles: Record<SeverityLevel, { bg: string; text: string }> = {
-    LOW: { bg: '#E2E8F0', text: '#4A5568' },
-    MEDIUM: { bg: '#FEEBC8', text: '#C05621' },
-    HIGH: { bg: '#FED7D7', text: '#C53030' },
-    CRITICAL: { bg: '#9B2C2C', text: '#FFFFFF' },
-    UNKNOWN: { bg: '#EDF2F7', text: '#718096' },
+  const styles: Record<
+    SeverityLevel,
+    { bg: string; text: string; border: string }
+  > = {
+    LOW: { bg: '#EFF6FF', text: '#1D4ED8', border: '#BFDBFE' },
+    MEDIUM: { bg: '#FFFBEB', text: '#B45309', border: '#FDE68A' },
+    HIGH: { bg: '#FFF7ED', text: '#C2410C', border: '#FFEDD5' },
+    CRITICAL: { bg: '#DC2626', text: '#FFFFFF', border: '#B91C1C' },
+    UNKNOWN: { bg: '#F1F5F9', text: '#475569', border: '#CBD5E1' },
   };
 
   const current = styles[severity] || styles.UNKNOWN;
@@ -128,12 +219,16 @@ export function SeverityBadge({ severity }: { severity: SeverityLevel }) {
     <span
       style={{
         display: 'inline-flex',
+        alignItems: 'center',
         padding: '2px 8px',
         borderRadius: '4px',
         fontSize: '11px',
         fontWeight: 700,
         backgroundColor: current.bg,
         color: current.text,
+        border: `1px solid ${current.border}`,
+        fontFamily: 'system-ui, -apple-system, sans-serif',
+        letterSpacing: '0.4px',
       }}
     >
       {severity}

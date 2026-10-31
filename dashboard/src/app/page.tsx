@@ -27,22 +27,108 @@ import {
 } from '../components/Badges';
 import IncidentDetailModal from '../components/IncidentDetailModal';
 
+// Professional SVG Icons
+const Icons = {
+  Overview: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="7" height="9" rx="1" />
+      <rect x="14" y="3" width="7" height="5" rx="1" />
+      <rect x="14" y="12" width="7" height="9" rx="1" />
+      <rect x="3" y="16" width="7" height="5" rx="1" />
+    </svg>
+  ),
+  Incidents: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" />
+      <rect x="9" y="3" width="6" height="4" rx="1" />
+      <path d="M9 12h6" />
+      <path d="M9 16h4" />
+    </svg>
+  ),
+  Map: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+      <line x1="8" y1="2" x2="8" y2="18" />
+      <line x1="16" y1="6" x2="16" y2="22" />
+    </svg>
+  ),
+  Teams: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M23 21v-2a4 4 0 00-3-3.87" />
+      <path d="M16 3.13a4 4 0 010 7.75" />
+    </svg>
+  ),
+  Weather: () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M17.5 19H9a7 7 0 116.71-9h1.79a4.5 4.5 0 110 9z" />
+    </svg>
+  ),
+  Refresh: () => (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M23 4v6h-6" />
+      <path d="M1 20v-6h6" />
+      <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" />
+    </svg>
+  ),
+  Search: () => (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="11" cy="11" r="8" />
+      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    </svg>
+  ),
+  Shield: () => (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+    </svg>
+  ),
+  Menu: () => (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="3" y1="12" x2="21" y2="12" />
+      <line x1="3" y1="6" x2="21" y2="6" />
+      <line x1="3" y1="18" x2="21" y2="18" />
+    </svg>
+  ),
+  User: () => (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  ),
+};
+
 // Dynamically import MapComponent to disable server-side rendering for Leaflet
 const DynamicMap = dynamic(() => import('../components/MapComponent'), {
   ssr: false,
   loading: () => (
     <div
       style={{
-        height: '560px',
+        height: '580px',
         display: 'flex',
+        flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        background: '#EDF2F7',
-        color: '#718096',
+        background: '#F8FAFC',
+        color: '#64748B',
         borderRadius: '8px',
+        border: '1px solid #E2E8F0',
+        gap: '12px',
       }}
     >
-      Loading Interactive Map...
+      <div
+        style={{
+          width: '32px',
+          height: '32px',
+          border: '3px solid #E2E8F0',
+          borderTopColor: '#2563EB',
+          borderRadius: '50%',
+          animation: 'spin 1s linear infinite',
+        }}
+      />
+      <div style={{ fontSize: '13px', fontWeight: 600 }}>
+        Loading Situational Map...
+      </div>
     </div>
   ),
 });
@@ -53,6 +139,7 @@ export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
   const [currentUserRole, setCurrentUserRole] = useState<UserRole>('OPERATOR');
   const [currentUserName, setCurrentUserName] = useState('Demo Emergency Operator');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // Core Data State
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
@@ -63,7 +150,19 @@ export default function DashboardPage() {
 
   // UI state
   const [isLoading, setIsLoading] = useState(true);
-  const [isLiveConnected, setIsLiveConnected] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<{
+    incidents: boolean;
+    weather: boolean;
+    roads: boolean;
+    teams: boolean;
+    assignments: boolean;
+  }>({
+    incidents: false,
+    weather: false,
+    roads: false,
+    teams: false,
+    assignments: false,
+  });
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedIncident, setSelectedIncident] = useState<IncidentReport | null>(null);
@@ -95,7 +194,13 @@ export default function DashboardPage() {
       setRescueTeams(teamsRes.teams);
       setRescueAssignments(assignRes.assignments);
 
-      setIsLiveConnected(incRes.isLive);
+      setLiveStatus({
+        incidents: incRes.isLive,
+        weather: weatherRes.isLive,
+        roads: roadRes.isLive,
+        teams: teamsRes.isLive,
+        assignments: assignRes.isLive,
+      });
       setLastRefreshedAt(new Date().toLocaleTimeString());
     } catch (e: any) {
       setErrorMessage(e?.message || 'Error communicating with backend API.');
@@ -168,145 +273,141 @@ export default function DashboardPage() {
     (a) => a.status === 'ACTIVE'
   ).length;
 
+  // Transparent Connection Telemetry
+  const liveCount = [
+    liveStatus.incidents,
+    liveStatus.weather,
+    liveStatus.roads,
+    liveStatus.teams,
+    liveStatus.assignments,
+  ].filter(Boolean).length;
+  const isAllLive = liveCount === 5;
+  const isNoneLive = liveCount === 0;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
-      {/* Top Header */}
-      <header
+    <div
+      style={{
+        display: 'flex',
+        minHeight: '100vh',
+        backgroundColor: '#F8FAFC',
+        color: '#0F172A',
+        fontFamily:
+          '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+      }}
+    >
+      {/* Clean White Vertical Sidebar */}
+      <aside
         style={{
-          backgroundColor: '#0F172A',
-          color: 'white',
-          padding: '12px 24px',
+          width: '260px',
+          backgroundColor: '#FFFFFF',
+          borderRight: '1px solid #E2E8F0',
           display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          boxShadow: '0 2px 4px rgba(0,0,0,0.15)',
+          flexDirection: 'column',
+          position: 'sticky',
+          top: 0,
+          height: '100vh',
+          zIndex: 30,
+          boxShadow: '1px 0 3px rgba(0,0,0,0.02)',
         }}
       >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '20px' }}>🚨</span>
-            <h1 style={{ margin: 0, fontSize: '18px', fontWeight: 700, letterSpacing: '-0.3px' }}>
-              Disaster Management & Rescue Coordination
-            </h1>
-            <span
-              style={{
-                fontSize: '11px',
-                background: '#334155',
-                color: '#94A3B8',
-                padding: '2px 8px',
-                borderRadius: '4px',
-                fontWeight: 600,
-              }}
-            >
-              MEMBER 5 DASHBOARD
-            </span>
-          </div>
-          <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '2px' }}>
-            Government Command Center • Authorized Operations Interface
-          </div>
-        </div>
-
-        {/* Right side status & controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          {/* Live vs Mock indicator */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              fontSize: '12px',
-              padding: '4px 10px',
-              borderRadius: '20px',
-              background: isLiveConnected ? '#064E3B' : '#78350F',
-              color: isLiveConnected ? '#6EE7B7' : '#FCD34D',
-              border: `1px solid ${isLiveConnected ? '#059669' : '#D97706'}`,
-            }}
-          >
-            <span
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                background: isLiveConnected ? '#10B981' : '#F59E0B',
-              }}
-            />
-            {isLiveConnected ? 'Connected to Backend API' : 'Simulated Data (Backend Unreachable)'}
-          </div>
-
-          {/* Role selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
-            <span style={{ color: '#94A3B8' }}>User:</span>
-            <select
-              value={currentUserRole}
-              onChange={(e) => handleRoleChange(e.target.value as UserRole)}
-              style={{
-                background: '#1E293B',
-                color: 'white',
-                border: '1px solid #475569',
-                padding: '4px 8px',
-                borderRadius: '6px',
-                fontSize: '12px',
-                fontWeight: 600,
-              }}
-            >
-              <option value="OPERATOR">OPERATOR (Field Dispatch)</option>
-              <option value="ADMIN">ADMIN (Full Authority)</option>
-              <option value="CITIZEN">CITIZEN (Read Only)</option>
-            </select>
-          </div>
-
-          <button
-            onClick={loadDashboardData}
-            style={{
-              background: '#2563EB',
-              color: 'white',
-              border: 'none',
-              padding: '6px 14px',
-              borderRadius: '6px',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Refresh
-          </button>
-        </div>
-      </header>
-
-      {/* Main Container */}
-      <div style={{ display: 'flex', flex: 1 }}>
-        {/* Navigation Sidebar */}
-        <aside
+        {/* Brand / Logo Area */}
+        <div
           style={{
-            width: '230px',
-            backgroundColor: 'white',
-            borderRight: '1px solid #E2E8F0',
-            padding: '20px 12px',
+            padding: '20px 24px',
+            borderBottom: '1px solid #E2E8F0',
             display: 'flex',
-            flexDirection: 'column',
-            gap: '6px',
+            alignItems: 'center',
+            gap: '12px',
           }}
         >
+          <div
+            style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '8px',
+              backgroundColor: '#2563EB',
+              color: '#FFFFFF',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Icons.Shield />
+          </div>
+          <div>
+            <div
+              style={{
+                fontSize: '15px',
+                fontWeight: 700,
+                color: '#0F172A',
+                letterSpacing: '-0.3px',
+                lineHeight: 1.2,
+              }}
+            >
+              Disaster Management
+            </div>
+            <div
+              style={{
+                fontSize: '11px',
+                color: '#64748B',
+                fontWeight: 500,
+                marginTop: '2px',
+              }}
+            >
+              Government Platform
+            </div>
+          </div>
+        </div>
+
+        {/* Navigation Menu */}
+        <nav
+          style={{
+            padding: '20px 16px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px',
+            flex: 1,
+          }}
+        >
+          <div
+            style={{
+              fontSize: '11px',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.06em',
+              color: '#94A3B8',
+              padding: '6px 12px 10px',
+            }}
+          >
+            Command Navigation
+          </div>
+
+          {/* 1. Overview */}
           <button
             onClick={() => setActiveTab('overview')}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '10px',
+              gap: '12px',
               padding: '10px 14px',
               borderRadius: '8px',
               border: 'none',
-              background: activeTab === 'overview' ? '#EFF6FF' : 'transparent',
-              color: activeTab === 'overview' ? '#1D4ED8' : '#475569',
-              fontWeight: activeTab === 'overview' ? 700 : 500,
-              fontSize: '13px',
+              backgroundColor:
+                activeTab === 'overview' ? '#EFF6FF' : 'transparent',
+              color: activeTab === 'overview' ? '#2563EB' : '#475569',
+              fontWeight: activeTab === 'overview' ? 600 : 500,
+              fontSize: '14px',
               cursor: 'pointer',
               textAlign: 'left',
+              transition: 'all 0.15s ease',
             }}
           >
-            <span>📊</span> Overview Summary
+            <Icons.Overview />
+            <span>Overview Summary</span>
           </button>
 
+          {/* 2. Incidents */}
           <button
             onClick={() => setActiveTab('incidents')}
             style={{
@@ -316,25 +417,30 @@ export default function DashboardPage() {
               padding: '10px 14px',
               borderRadius: '8px',
               border: 'none',
-              background: activeTab === 'incidents' ? '#EFF6FF' : 'transparent',
-              color: activeTab === 'incidents' ? '#1D4ED8' : '#475569',
-              fontWeight: activeTab === 'incidents' ? 700 : 500,
-              fontSize: '13px',
+              backgroundColor:
+                activeTab === 'incidents' ? '#EFF6FF' : 'transparent',
+              color: activeTab === 'incidents' ? '#2563EB' : '#475569',
+              fontWeight: activeTab === 'incidents' ? 600 : 500,
+              fontSize: '14px',
               cursor: 'pointer',
               textAlign: 'left',
+              transition: 'all 0.15s ease',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span>📋</span> Incidents List
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <Icons.Incidents />
+              <span>Incidents List</span>
             </div>
             {totalReports > 0 && (
               <span
                 style={{
-                  background: activeTab === 'incidents' ? '#DBEAFE' : '#F1F5F9',
-                  color: activeTab === 'incidents' ? '#1E40AF' : '#64748B',
-                  padding: '2px 6px',
-                  borderRadius: '10px',
+                  backgroundColor:
+                    activeTab === 'incidents' ? '#DBEAFE' : '#F1F5F9',
+                  color: activeTab === 'incidents' ? '#1D4ED8' : '#64748B',
                   fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '2px 8px',
+                  borderRadius: '12px',
                 }}
               >
                 {totalReports}
@@ -342,286 +448,664 @@ export default function DashboardPage() {
             )}
           </button>
 
+          {/* 3. Live Map */}
           <button
             onClick={() => setActiveTab('map')}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '10px',
+              gap: '12px',
               padding: '10px 14px',
               borderRadius: '8px',
               border: 'none',
-              background: activeTab === 'map' ? '#EFF6FF' : 'transparent',
-              color: activeTab === 'map' ? '#1D4ED8' : '#475569',
-              fontWeight: activeTab === 'map' ? 700 : 500,
-              fontSize: '13px',
+              backgroundColor:
+                activeTab === 'map' ? '#EFF6FF' : 'transparent',
+              color: activeTab === 'map' ? '#2563EB' : '#475569',
+              fontWeight: activeTab === 'map' ? 600 : 500,
+              fontSize: '14px',
               cursor: 'pointer',
               textAlign: 'left',
+              transition: 'all 0.15s ease',
             }}
           >
-            <span>🗺️</span> Interactive Live Map
+            <Icons.Map />
+            <span>Interactive Live Map</span>
           </button>
 
+          {/* 4. Rescue Teams */}
           <button
             onClick={() => setActiveTab('teams')}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '10px',
+              gap: '12px',
               padding: '10px 14px',
               borderRadius: '8px',
               border: 'none',
-              background: activeTab === 'teams' ? '#EFF6FF' : 'transparent',
-              color: activeTab === 'teams' ? '#1D4ED8' : '#475569',
-              fontWeight: activeTab === 'teams' ? 700 : 500,
-              fontSize: '13px',
+              backgroundColor:
+                activeTab === 'teams' ? '#EFF6FF' : 'transparent',
+              color: activeTab === 'teams' ? '#2563EB' : '#475569',
+              fontWeight: activeTab === 'teams' ? 600 : 500,
+              fontSize: '14px',
               cursor: 'pointer',
               textAlign: 'left',
+              transition: 'all 0.15s ease',
             }}
           >
-            <span>🚑</span> Rescue Coordination
+            <Icons.Teams />
+            <span>Rescue Coordination</span>
           </button>
 
+          {/* 5. Weather & Roads */}
           <button
             onClick={() => setActiveTab('weather_roads')}
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '10px',
+              gap: '12px',
               padding: '10px 14px',
               borderRadius: '8px',
               border: 'none',
-              background: activeTab === 'weather_roads' ? '#EFF6FF' : 'transparent',
-              color: activeTab === 'weather_roads' ? '#1D4ED8' : '#475569',
-              fontWeight: activeTab === 'weather_roads' ? 700 : 500,
-              fontSize: '13px',
+              backgroundColor:
+                activeTab === 'weather_roads' ? '#EFF6FF' : 'transparent',
+              color: activeTab === 'weather_roads' ? '#2563EB' : '#475569',
+              fontWeight: activeTab === 'weather_roads' ? 600 : 500,
+              fontSize: '14px',
               cursor: 'pointer',
               textAlign: 'left',
+              transition: 'all 0.15s ease',
             }}
           >
-            <span>⛈️</span> Weather & Road Status
+            <Icons.Weather />
+            <span>Weather & Road Status</span>
           </button>
+        </nav>
 
+        {/* Bottom Doctrine & Compliance Card */}
+        <div
+          style={{
+            margin: '16px',
+            padding: '14px',
+            backgroundColor: '#F8FAFC',
+            border: '1px solid #E2E8F0',
+            borderRadius: '8px',
+          }}
+        >
           <div
             style={{
-              marginTop: 'auto',
-              padding: '12px',
-              borderRadius: '8px',
-              backgroundColor: '#F8FAFC',
-              border: '1px solid #E2E8F0',
               fontSize: '11px',
-              color: '#64748B',
-              lineHeight: '1.4',
+              fontWeight: 700,
+              color: '#0F172A',
+              marginBottom: '4px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
             }}
           >
-            <strong>Operational Rule:</strong>
-            <div style={{ marginTop: '4px' }}>
-              Unverified reports must never be treated as verified incidents. Status changes require authorized verification.
-            </div>
-            <div style={{ marginTop: '6px', fontSize: '10px', color: '#94A3B8' }}>
-              Refreshed: {lastRefreshedAt || 'Just now'}
-            </div>
+            <span
+              style={{
+                width: '6px',
+                height: '6px',
+                borderRadius: '50%',
+                backgroundColor: '#D97706',
+              }}
+            />
+            Operational Policy
           </div>
-        </aside>
+          <div
+            style={{
+              fontSize: '11px',
+              color: '#64748B',
+              lineHeight: 1.45,
+            }}
+          >
+            Unverified reports must never be treated as verified incidents. Status
+            updates require authorized verification.
+          </div>
+          <div
+            style={{
+              marginTop: '8px',
+              paddingTop: '8px',
+              borderTop: '1px solid #E2E8F0',
+              fontSize: '10px',
+              color: '#94A3B8',
+              display: 'flex',
+              justifyContent: 'space-between',
+            }}
+          >
+            <span>Telemetry Synced:</span>
+            <span style={{ fontWeight: 600, color: '#475569' }}>
+              {lastRefreshedAt || 'Just now'}
+            </span>
+          </div>
+        </div>
+      </aside>
 
-        {/* Content Area */}
-        <main style={{ flex: 1, padding: '24px', overflowY: 'auto' }}>
+      {/* Main Column: Header + Scrollable Content */}
+      <div
+        style={{
+          flex: 1,
+          display: 'flex',
+          flexDirection: 'column',
+          minWidth: 0,
+        }}
+      >
+        {/* Modern Top Navigation Bar */}
+        <header
+          style={{
+            height: '64px',
+            backgroundColor: '#FFFFFF',
+            borderBottom: '1px solid #E2E8F0',
+            padding: '0 28px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            position: 'sticky',
+            top: 0,
+            zIndex: 20,
+          }}
+        >
+          {/* Breadcrumb & Context */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <span style={{ fontSize: '13px', color: '#64748B' }}>
+              Command Center
+            </span>
+            <span style={{ color: '#CBD5E1' }}>/</span>
+            <span
+              style={{
+                fontSize: '14px',
+                fontWeight: 600,
+                color: '#0F172A',
+                textTransform: 'capitalize',
+              }}
+            >
+              {activeTab === 'weather_roads'
+                ? 'Weather & Road Hazards'
+                : activeTab}
+            </span>
+            <span
+              style={{
+                fontSize: '10px',
+                fontWeight: 700,
+                color: '#64748B',
+                backgroundColor: '#F1F5F9',
+                border: '1px solid #E2E8F0',
+                padding: '2px 8px',
+                borderRadius: '4px',
+                marginLeft: '8px',
+              }}
+            >
+              MEMBER 5 EOC
+            </span>
+          </div>
+
+          {/* Right Controls: Telemetry, Role, Refresh */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            {/* Backend Connection Status Badge */}
+            <div
+              title={`Status breakdown: Incidents: ${liveStatus.incidents ? 'Live' : 'Demo'}, Weather: ${liveStatus.weather ? 'Live' : 'Demo'}, Roads: ${liveStatus.roads ? 'Live' : 'Demo'}, Teams: ${liveStatus.teams ? 'Live' : 'Demo'}, Assignments: ${liveStatus.assignments ? 'Live' : 'Demo'}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '12px',
+                fontWeight: 600,
+                padding: '5px 12px',
+                borderRadius: '20px',
+                backgroundColor: isAllLive
+                  ? '#F0FDF4'
+                  : isNoneLive
+                  ? '#FEF2F2'
+                  : '#FFFBEB',
+                color: isAllLive
+                  ? '#166534'
+                  : isNoneLive
+                  ? '#991B1B'
+                  : '#92400E',
+                border: `1px solid ${
+                  isAllLive ? '#BBF7D0' : isNoneLive ? '#FECACA' : '#FDE68A'
+                }`,
+              }}
+            >
+              <span
+                style={{
+                  width: '7px',
+                  height: '7px',
+                  borderRadius: '50%',
+                  backgroundColor: isAllLive
+                    ? '#059669'
+                    : isNoneLive
+                    ? '#DC2626'
+                    : '#D97706',
+                }}
+              />
+              {isAllLive
+                ? 'All Data Live (Backend Connected)'
+                : isNoneLive
+                ? 'Demo Data (Backend Unreachable)'
+                : `Partially Using Demo Data (${liveCount}/5 Live)`}
+            </div>
+
+            {/* Role Selector */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                backgroundColor: '#F8FAFC',
+                border: '1px solid #E2E8F0',
+                borderRadius: '8px',
+                padding: '4px 10px',
+              }}
+            >
+              <span style={{ color: '#64748B', display: 'flex' }}>
+                <Icons.User />
+              </span>
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: '#475569',
+                }}
+              >
+                Role:
+              </span>
+              <select
+                value={currentUserRole}
+                onChange={(e) => handleRoleChange(e.target.value as UserRole)}
+                style={{
+                  background: 'transparent',
+                  color: '#0F172A',
+                  border: 'none',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  outline: 'none',
+                }}
+              >
+                <option value="OPERATOR">OPERATOR (Field Dispatch)</option>
+                <option value="ADMIN">ADMIN (Full Authority)</option>
+                <option value="CITIZEN">CITIZEN (Read Only)</option>
+              </select>
+            </div>
+
+            {/* Refresh Action Button */}
+            <button
+              onClick={loadDashboardData}
+              disabled={isLoading}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                backgroundColor: '#2563EB',
+                color: '#FFFFFF',
+                border: 'none',
+                padding: '7px 14px',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: isLoading ? 'default' : 'pointer',
+                boxShadow: '0 1px 2px rgba(37, 99, 235, 0.2)',
+                transition: 'background-color 0.15s ease',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = '#1D4ED8';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = '#2563EB';
+              }}
+            >
+              <Icons.Refresh />
+              <span>Refresh</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Page Content View Area */}
+        <main style={{ flex: 1, padding: '28px', overflowY: 'auto' }}>
           {errorMessage && (
             <div
               style={{
                 backgroundColor: '#FEF2F2',
-                color: '#B91C1C',
-                padding: '12px 16px',
+                color: '#991B1B',
+                padding: '14px 18px',
                 borderRadius: '8px',
-                border: '1px solid #FCA5A5',
-                marginBottom: '20px',
+                border: '1px solid #FECACA',
+                marginBottom: '24px',
                 fontSize: '13px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
               }}
             >
-              ⚠️ {errorMessage}
+              <span style={{ fontWeight: 700 }}>Notice:</span>
+              <div>{errorMessage}</div>
             </div>
           )}
 
-          {/* TAB 1: OVERVIEW */}
+          {/* TAB 1: OVERVIEW PAGE */}
           {activeTab === 'overview' && (
-            <div>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 16px 0', color: '#0F172A' }}>
-                Operational Situation Overview (Priority 1)
-              </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+              {/* SECTION 1: Welcome & Operational Summary Banner */}
+              <div
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: '12px',
+                  border: '1px solid #E2E8F0',
+                  padding: '24px 28px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                  flexWrap: 'wrap',
+                  gap: '16px',
+                }}
+              >
+                <div>
+                  <h1
+                    style={{
+                      margin: 0,
+                      fontSize: '20px',
+                      fontWeight: 700,
+                      color: '#0F172A',
+                      letterSpacing: '-0.3px',
+                    }}
+                  >
+                    Operational Situation Overview (Priority 1)
+                  </h1>
+                  <p
+                    style={{
+                      margin: '6px 0 0',
+                      fontSize: '13px',
+                      color: '#64748B',
+                      maxWidth: '620px',
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    Centralized command monitoring, emergency triage verification,
+                    and inter-agency rescue coordination across active regional sectors.
+                  </p>
+                </div>
 
-              {/* KPI Cards Grid */}
+                <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+                  <div
+                    style={{
+                      backgroundColor: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+                      SYSTEM TIME
+                    </div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                      {lastRefreshedAt || 'Live Sync'}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      backgroundColor: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+                      DISPATCH STATUS
+                    </div>
+                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#059669', marginTop: '2px' }}>
+                      Operational
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* SECTION 2: Compact, Visually Balanced KPI Cards */}
               <div
                 style={{
                   display: 'grid',
                   gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
                   gap: '16px',
-                  marginBottom: '24px',
                 }}
               >
+                {/* 1. TOTAL REPORTS */}
                 <div
                   style={{
-                    backgroundColor: 'white',
-                    padding: '16px',
-                    borderRadius: '8px',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '10px',
                     border: '1px solid #E2E8F0',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    padding: '18px 20px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                   }}
                 >
-                  <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>
-                    TOTAL REPORTS
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      TOTAL REPORTS
+                    </span>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#2563EB' }} />
                   </div>
-                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#0F172A', marginTop: '6px' }}>
+                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#0F172A', marginTop: '8px', letterSpacing: '-0.5px' }}>
                     {totalReports}
                   </div>
-                  <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '4px' }}>
-                    Received from citizen mobile clients
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
+                    Citizen mobile reports
                   </div>
                 </div>
 
+                {/* 2. AWAITING REVIEW */}
                 <div
                   style={{
-                    backgroundColor: 'white',
-                    padding: '16px',
-                    borderRadius: '8px',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '10px',
                     border: '1px solid #E2E8F0',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    padding: '18px 20px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                   }}
                 >
-                  <div style={{ fontSize: '12px', color: '#D97706', fontWeight: 600 }}>
-                    AWAITING REVIEW
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#D97706', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      AWAITING REVIEW
+                    </span>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#D97706' }} />
                   </div>
-                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#D97706', marginTop: '6px' }}>
+                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#D97706', marginTop: '8px', letterSpacing: '-0.5px' }}>
                     {awaitingReview}
                   </div>
-                  <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
                     Unverified citizen reports
                   </div>
                 </div>
 
+                {/* 3. VERIFIED ACTIVE */}
                 <div
                   style={{
-                    backgroundColor: 'white',
-                    padding: '16px',
-                    borderRadius: '8px',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '10px',
                     border: '1px solid #E2E8F0',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    padding: '18px 20px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                   }}
                 >
-                  <div style={{ fontSize: '12px', color: '#059669', fontWeight: 600 }}>
-                    VERIFIED ACTIVE
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#059669', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      VERIFIED ACTIVE
+                    </span>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#059669' }} />
                   </div>
-                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#059669', marginTop: '6px' }}>
+                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#059669', marginTop: '8px', letterSpacing: '-0.5px' }}>
                     {verifiedActive}
                   </div>
-                  <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
                     Confirmed by authorities
                   </div>
                 </div>
 
+                {/* 4. CRITICAL / HIGH SEVERITY */}
                 <div
                   style={{
-                    backgroundColor: 'white',
-                    padding: '16px',
-                    borderRadius: '8px',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '10px',
                     border: '1px solid #E2E8F0',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    padding: '18px 20px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                   }}
                 >
-                  <div style={{ fontSize: '12px', color: '#DC2626', fontWeight: 600 }}>
-                    CRITICAL / HIGH SEVERITY
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#DC2626', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      CRITICAL / HIGH SEVERITY
+                    </span>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#DC2626' }} />
                   </div>
-                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#DC2626', marginTop: '6px' }}>
+                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#DC2626', marginTop: '8px', letterSpacing: '-0.5px' }}>
                     {criticalHighCount}
                   </div>
-                  <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
                     Urgent action required
                   </div>
                 </div>
 
+                {/* 5. RESCUE TEAMS DEPLOYED */}
                 <div
                   style={{
-                    backgroundColor: 'white',
-                    padding: '16px',
-                    borderRadius: '8px',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '10px',
                     border: '1px solid #E2E8F0',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    padding: '18px 20px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                   }}
                 >
-                  <div style={{ fontSize: '12px', color: '#7C3AED', fontWeight: 600 }}>
-                    RESCUE TEAMS DEPLOYED
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#6366F1', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      RESCUE TEAMS DEPLOYED
+                    </span>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#6366F1' }} />
                   </div>
-                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#7C3AED', marginTop: '6px' }}>
+                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#4F46E5', marginTop: '8px', letterSpacing: '-0.5px' }}>
                     {deployedTeamsCount}
                   </div>
-                  <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
                     Active field teams dispatched
                   </div>
                 </div>
 
+                {/* 6. WEATHER WARNINGS */}
                 <div
                   style={{
-                    backgroundColor: 'white',
-                    padding: '16px',
-                    borderRadius: '8px',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '10px',
                     border: '1px solid #E2E8F0',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    padding: '18px 20px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                   }}
                 >
-                  <div style={{ fontSize: '12px', color: '#2563EB', fontWeight: 600 }}>
-                    WEATHER WARNINGS
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 700, color: '#0D9488', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      WEATHER WARNINGS
+                    </span>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#0D9488' }} />
                   </div>
-                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#2563EB', marginTop: '6px' }}>
+                  <div style={{ fontSize: '28px', fontWeight: 800, color: '#0D9488', marginTop: '8px', letterSpacing: '-0.5px' }}>
                     {activeAlertsCount}
                   </div>
-                  <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '4px' }}>
+                  <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
                     Official alerts active
                   </div>
                 </div>
               </div>
 
-              {/* Two Column Layout: Recent Critical Incidents & Active Weather Warnings */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+              {/* SECTION 3: Two-Column Operational Layout */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
+                  gap: '24px',
+                }}
+              >
+                {/* Left Column: Recent Emergency Reports Table */}
                 <div
                   style={{
-                    backgroundColor: 'white',
-                    padding: '18px',
-                    borderRadius: '8px',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '10px',
                     border: '1px solid #E2E8F0',
+                    padding: '20px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                      Recent Incoming Emergency Reports
-                    </h3>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '16px',
+                      paddingBottom: '12px',
+                      borderBottom: '1px solid #E2E8F0',
+                    }}
+                  >
+                    <div>
+                      <h3
+                        style={{
+                          margin: 0,
+                          fontSize: '15px',
+                          fontWeight: 700,
+                          color: '#0F172A',
+                        }}
+                      >
+                        Recent Incoming Emergency Reports
+                      </h3>
+                      <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                        Latest reports from citizen clients
+                      </div>
+                    </div>
                     <button
                       onClick={() => setActiveTab('incidents')}
-                      style={{ background: 'none', border: 'none', color: '#2563EB', fontSize: '12px', cursor: 'pointer', fontWeight: 600 }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#2563EB',
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                      }}
                     >
                       View All ➔
                     </button>
                   </div>
 
                   {incidents.length === 0 ? (
-                    <div style={{ fontSize: '13px', color: '#94A3B8', padding: '16px 0' }}>
+                    <div style={{ fontSize: '13px', color: '#64748B', padding: '24px 0', textAlign: 'center' }}>
                       No incidents reported yet.
                     </div>
                   ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {incidents.slice(0, 4).map((inc) => (
                         <div
                           key={inc.id}
                           onClick={() => setSelectedIncident(inc)}
                           style={{
-                            padding: '10px 12px',
-                            borderRadius: '6px',
+                            padding: '12px 14px',
+                            borderRadius: '8px',
                             border: '1px solid #F1F5F9',
                             backgroundColor: '#F8FAFC',
                             cursor: 'pointer',
+                            transition: 'all 0.15s ease',
+                          }}
+                          onMouseEnter={(e) => {
+                            e.currentTarget.style.borderColor = '#CBD5E1';
+                            e.currentTarget.style.backgroundColor = '#FFFFFF';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.currentTarget.style.borderColor = '#F1F5F9';
+                            e.currentTarget.style.backgroundColor = '#F8FAFC';
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span style={{ fontSize: '12px', fontWeight: 700 }}>{inc.incidentType}</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <span style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
+                                {inc.incidentType}
+                              </span>
                               <SeverityBadge severity={inc.severity} />
                               <VerificationBadge status={inc.verificationStatus} />
                             </div>
@@ -629,7 +1113,16 @@ export default function DashboardPage() {
                               {new Date(inc.createdAt).toLocaleTimeString()}
                             </span>
                           </div>
-                          <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          <div
+                            style={{
+                              fontSize: '12px',
+                              color: '#475569',
+                              marginTop: '6px',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
                             {inc.description}
                           </div>
                         </div>
@@ -638,28 +1131,58 @@ export default function DashboardPage() {
                   )}
                 </div>
 
+                {/* Right Column: Active Weather Warnings */}
                 <div
                   style={{
-                    backgroundColor: 'white',
-                    padding: '18px',
-                    borderRadius: '8px',
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '10px',
                     border: '1px solid #E2E8F0',
+                    padding: '20px',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                    <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                      Active Weather Warnings (IMD / External)
-                    </h3>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginBottom: '16px',
+                      paddingBottom: '12px',
+                      borderBottom: '1px solid #E2E8F0',
+                    }}
+                  >
+                    <div>
+                      <h3
+                        style={{
+                          margin: 0,
+                          fontSize: '15px',
+                          fontWeight: 700,
+                          color: '#0F172A',
+                        }}
+                      >
+                        Active Weather Warnings (IMD / External)
+                      </h3>
+                      <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                        Official meteorological hazard alerts
+                      </div>
+                    </div>
                     <button
                       onClick={() => setActiveTab('weather_roads')}
-                      style={{ background: 'none', border: 'none', color: '#2563EB', fontSize: '12px', cursor: 'pointer', fontWeight: 600 }}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#2563EB',
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                      }}
                     >
                       View All ➔
                     </button>
                   </div>
 
                   {weatherAlerts.length === 0 ? (
-                    <div style={{ fontSize: '13px', color: '#94A3B8', padding: '16px 0' }}>
+                    <div style={{ fontSize: '13px', color: '#64748B', padding: '24px 0', textAlign: 'center' }}>
                       No active weather alerts reported.
                     </div>
                   ) : (
@@ -668,24 +1191,33 @@ export default function DashboardPage() {
                         <div
                           key={alert.id}
                           style={{
-                            padding: '10px 12px',
-                            borderRadius: '6px',
+                            padding: '12px 14px',
+                            borderRadius: '8px',
                             border: '1px solid #FEE2E2',
                             backgroundColor: '#FEF2F2',
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontSize: '12px', fontWeight: 700, color: '#991B1B' }}>
+                            <span style={{ fontSize: '13px', fontWeight: 700, color: '#991B1B' }}>
                               {alert.headline || `${alert.alertType} Alert`}
                             </span>
-                            <span style={{ fontSize: '10px', background: '#F87171', color: 'white', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                background: '#DC2626',
+                                color: 'white',
+                                padding: '1px 6px',
+                                borderRadius: '4px',
+                                fontWeight: 700,
+                              }}
+                            >
                               {alert.severity}
                             </span>
                           </div>
-                          <div style={{ fontSize: '11px', color: '#7F1D1D', marginTop: '4px' }}>
+                          <div style={{ fontSize: '12px', color: '#7F1D1D', marginTop: '4px' }}>
                             {alert.description || alert.areaDescription}
                           </div>
-                          <div style={{ fontSize: '10px', color: '#B91C1C', marginTop: '4px' }}>
+                          <div style={{ fontSize: '11px', color: '#B91C1C', marginTop: '6px' }}>
                             Source: {alert.source} • Valid until {new Date(alert.expiresAt).toLocaleTimeString()}
                           </div>
                         </div>
@@ -694,58 +1226,141 @@ export default function DashboardPage() {
                   )}
                 </div>
               </div>
+
+              {/* SECTION 4: Integrated Live Incident Map & Fleet Status */}
+              <div
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: '10px',
+                  border: '1px solid #E2E8F0',
+                  padding: '20px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginBottom: '16px',
+                  }}
+                >
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0F172A' }}>
+                      Geospatial Situational Overview
+                    </h3>
+                    <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                      Live incident locations and recorded road hazard closures
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab('map')}
+                    style={{
+                      background: '#EFF6FF',
+                      border: '1px solid #BFDBFE',
+                      color: '#1D4ED8',
+                      fontSize: '12px',
+                      padding: '5px 12px',
+                      borderRadius: '6px',
+                      cursor: 'pointer',
+                      fontWeight: 600,
+                    }}
+                  >
+                    Open Fullscreen Map ➔
+                  </button>
+                </div>
+
+                <DynamicMap
+                  incidents={incidents}
+                  roadClosures={roadClosures}
+                  onSelectIncident={(inc) => setSelectedIncident(inc)}
+                />
+              </div>
             </div>
           )}
 
-          {/* TAB 2: INCIDENT MANAGEMENT */}
+          {/* TAB 2: INCIDENTS PAGE */}
           {activeTab === 'incidents' && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0, color: '#0F172A' }}>
-                  Incident Operations & Verification (Priority 2)
-                </h2>
-                <div style={{ fontSize: '12px', color: '#64748B' }}>
-                  Showing {filteredIncidents.length} of {incidents.length} incident reports
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {/* Header and Telemetry */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <h2
+                    style={{
+                      fontSize: '20px',
+                      fontWeight: 700,
+                      margin: 0,
+                      color: '#0F172A',
+                      letterSpacing: '-0.3px',
+                    }}
+                  >
+                    Incident Operations & Verification (Priority 2)
+                  </h2>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      padding: '3px 10px',
+                      borderRadius: '12px',
+                      background: liveStatus.incidents ? '#DCFCE7' : '#FEF3C7',
+                      color: liveStatus.incidents ? '#166534' : '#92400E',
+                      fontWeight: 700,
+                      border: `1px solid ${liveStatus.incidents ? '#BBF7D0' : '#FDE68A'}`,
+                    }}
+                  >
+                    {liveStatus.incidents ? '● Live Incidents API' : '⚠️ Demo Incidents Fallback'}
+                  </span>
+                </div>
+                <div style={{ fontSize: '13px', color: '#64748B' }}>
+                  Showing <strong style={{ color: '#0F172A' }}>{filteredIncidents.length}</strong> of {incidents.length} incident reports
                 </div>
               </div>
 
-              {/* Search & Filters Controls */}
+              {/* Search and Filters Toolbar */}
               <div
                 style={{
-                  backgroundColor: 'white',
-                  padding: '14px',
-                  borderRadius: '8px',
+                  backgroundColor: '#FFFFFF',
+                  padding: '16px 20px',
+                  borderRadius: '10px',
                   border: '1px solid #E2E8F0',
                   display: 'flex',
                   gap: '12px',
                   alignItems: 'center',
                   flexWrap: 'wrap',
-                  marginBottom: '16px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                 }}
               >
-                <input
-                  type="text"
-                  placeholder="Search by ID, keyword, or type..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{
-                    flex: '1 1 200px',
-                    padding: '8px 12px',
-                    borderRadius: '6px',
-                    border: '1px solid #CBD5E0',
-                    fontSize: '13px',
-                  }}
-                />
+                <div style={{ position: 'relative', flex: '1 1 240px' }}>
+                  <input
+                    type="text"
+                    placeholder="Search by ID, keyword, or type..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    style={{
+                      width: '100%',
+                      boxSizing: 'border-box',
+                      padding: '9px 14px',
+                      borderRadius: '6px',
+                      border: '1px solid #CBD5E1',
+                      fontSize: '13px',
+                      outline: 'none',
+                      backgroundColor: '#FFFFFF',
+                      color: '#0F172A',
+                    }}
+                  />
+                </div>
 
                 <select
                   value={filterType}
                   onChange={(e) => setFilterType(e.target.value)}
                   style={{
-                    padding: '8px 10px',
+                    padding: '9px 12px',
                     borderRadius: '6px',
-                    border: '1px solid #CBD5E0',
-                    fontSize: '12px',
-                    background: 'white',
+                    border: '1px solid #CBD5E1',
+                    fontSize: '13px',
+                    background: '#FFFFFF',
+                    color: '#0F172A',
+                    cursor: 'pointer',
+                    outline: 'none',
                   }}
                 >
                   <option value="ALL">All Types</option>
@@ -761,11 +1376,14 @@ export default function DashboardPage() {
                   value={filterSeverity}
                   onChange={(e) => setFilterSeverity(e.target.value)}
                   style={{
-                    padding: '8px 10px',
+                    padding: '9px 12px',
                     borderRadius: '6px',
-                    border: '1px solid #CBD5E0',
-                    fontSize: '12px',
-                    background: 'white',
+                    border: '1px solid #CBD5E1',
+                    fontSize: '13px',
+                    background: '#FFFFFF',
+                    color: '#0F172A',
+                    cursor: 'pointer',
+                    outline: 'none',
                   }}
                 >
                   <option value="ALL">All Severities</option>
@@ -779,11 +1397,14 @@ export default function DashboardPage() {
                   value={filterStatus}
                   onChange={(e) => setFilterStatus(e.target.value)}
                   style={{
-                    padding: '8px 10px',
+                    padding: '9px 12px',
                     borderRadius: '6px',
-                    border: '1px solid #CBD5E0',
-                    fontSize: '12px',
-                    background: 'white',
+                    border: '1px solid #CBD5E1',
+                    fontSize: '13px',
+                    background: '#FFFFFF',
+                    color: '#0F172A',
+                    cursor: 'pointer',
+                    outline: 'none',
                   }}
                 >
                   <option value="ALL">All Statuses</option>
@@ -796,7 +1417,10 @@ export default function DashboardPage() {
                   <option value="REJECTED">REJECTED</option>
                 </select>
 
-                {(filterType !== 'ALL' || filterSeverity !== 'ALL' || filterStatus !== 'ALL' || searchQuery) && (
+                {(filterType !== 'ALL' ||
+                  filterSeverity !== 'ALL' ||
+                  filterStatus !== 'ALL' ||
+                  searchQuery) && (
                   <button
                     onClick={() => {
                       setFilterType('ALL');
@@ -806,12 +1430,13 @@ export default function DashboardPage() {
                     }}
                     style={{
                       background: '#F1F5F9',
-                      border: '1px solid #CBD5E0',
-                      padding: '8px 12px',
+                      border: '1px solid #CBD5E1',
+                      padding: '9px 14px',
                       borderRadius: '6px',
                       fontSize: '12px',
                       cursor: 'pointer',
                       color: '#475569',
+                      fontWeight: 600,
                     }}
                   >
                     Reset Filters
@@ -822,148 +1447,315 @@ export default function DashboardPage() {
               {/* Incidents Table */}
               <div
                 style={{
-                  backgroundColor: 'white',
-                  borderRadius: '8px',
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: '10px',
                   border: '1px solid #E2E8F0',
                   overflow: 'hidden',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
                 }}
               >
                 {filteredIncidents.length === 0 ? (
-                  <div style={{ padding: '32px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
+                  <div style={{ padding: '48px', textAlign: 'center', color: '#64748B', fontSize: '14px' }}>
                     No incident reports match your selected criteria.
                   </div>
                 ) : (
-                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
-                    <thead>
-                      <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#64748B' }}>
-                        <th style={{ padding: '10px 14px' }}>ID / Type</th>
-                        <th style={{ padding: '10px 14px' }}>Severity</th>
-                        <th style={{ padding: '10px 14px' }}>Description</th>
-                        <th style={{ padding: '10px 14px' }}>Coordinates</th>
-                        <th style={{ padding: '10px 14px' }}>Status</th>
-                        <th style={{ padding: '10px 14px' }}>Verification</th>
-                        <th style={{ padding: '10px 14px' }}>Freshness</th>
-                        <th style={{ padding: '10px 14px' }}>Reported</th>
-                        <th style={{ padding: '10px 14px', textAlign: 'right' }}>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredIncidents.map((inc) => (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table
+                      style={{
+                        width: '100%',
+                        borderCollapse: 'collapse',
+                        textAlign: 'left',
+                        fontSize: '13px',
+                      }}
+                    >
+                      <thead>
                         <tr
-                          key={inc.id}
-                          style={{ borderBottom: '1px solid #F1F5F9', cursor: 'pointer' }}
-                          onClick={() => setSelectedIncident(inc)}
+                          style={{
+                            backgroundColor: '#F8FAFC',
+                            borderBottom: '1px solid #E2E8F0',
+                            color: '#64748B',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            letterSpacing: '0.04em',
+                            textTransform: 'uppercase',
+                          }}
                         >
-                          <td style={{ padding: '12px 14px', fontWeight: 600 }}>
-                            <div style={{ color: '#0F172A' }}>{inc.incidentType}</div>
-                            <div style={{ fontSize: '10px', color: '#94A3B8', fontFamily: 'monospace' }}>
-                              {inc.id.substring(0, 16)}...
-                            </div>
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <SeverityBadge severity={inc.severity} />
-                          </td>
-                          <td style={{ padding: '12px 14px', maxWidth: '240px', color: '#334155' }}>
-                            <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {inc.description}
-                            </div>
-                          </td>
-                          <td style={{ padding: '12px 14px', fontFamily: 'monospace', fontSize: '11px', color: '#475569' }}>
-                            {inc.latitude != null && inc.longitude != null
-                              ? `${inc.latitude.toFixed(4)}, ${inc.longitude.toFixed(4)}`
-                              : <span style={{ color: '#DC2626' }}>None</span>}
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <StatusBadge status={inc.status} />
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <VerificationBadge status={inc.verificationStatus} />
-                          </td>
-                          <td style={{ padding: '12px 14px' }}>
-                            <FreshnessBadge freshness={inc.freshness} />
-                          </td>
-                          <td style={{ padding: '12px 14px', color: '#64748B', whiteSpace: 'nowrap' }}>
-                            {new Date(inc.createdAt).toLocaleString(undefined, {
-                              month: 'short',
-                              day: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </td>
-                          <td style={{ padding: '12px 14px', textAlign: 'right' }}>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedIncident(inc);
-                              }}
+                          <th style={{ padding: '12px 16px' }}>ID / Type</th>
+                          <th style={{ padding: '12px 16px' }}>Severity</th>
+                          <th style={{ padding: '12px 16px' }}>Description</th>
+                          <th style={{ padding: '12px 16px' }}>Coordinates</th>
+                          <th style={{ padding: '12px 16px' }}>Status</th>
+                          <th style={{ padding: '12px 16px' }}>Verification</th>
+                          <th style={{ padding: '12px 16px' }}>Freshness</th>
+                          <th style={{ padding: '12px 16px' }}>Reported</th>
+                          <th style={{ padding: '12px 16px', textAlign: 'right' }}>
+                            Action
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredIncidents.map((inc) => (
+                          <tr
+                            key={inc.id}
+                            style={{
+                              borderBottom: '1px solid #F1F5F9',
+                              cursor: 'pointer',
+                              transition: 'background-color 0.15s ease',
+                            }}
+                            onClick={() => setSelectedIncident(inc)}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.backgroundColor = '#F8FAFC';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.backgroundColor = 'transparent';
+                            }}
+                          >
+                            <td style={{ padding: '14px 16px', fontWeight: 600 }}>
+                              <div style={{ color: '#0F172A', fontSize: '13px' }}>
+                                {inc.incidentType}
+                              </div>
+                              <div
+                                style={{
+                                  fontSize: '11px',
+                                  color: '#94A3B8',
+                                  fontFamily: 'monospace',
+                                  marginTop: '2px',
+                                }}
+                              >
+                                {inc.id.substring(0, 16)}...
+                              </div>
+                            </td>
+                            <td style={{ padding: '14px 16px' }}>
+                              <SeverityBadge severity={inc.severity} />
+                            </td>
+                            <td
                               style={{
-                                backgroundColor: '#EFF6FF',
-                                color: '#1D4ED8',
-                                border: '1px solid #BFDBFE',
-                                padding: '4px 8px',
-                                borderRadius: '4px',
-                                fontSize: '11px',
-                                fontWeight: 600,
-                                cursor: 'pointer',
+                                padding: '14px 16px',
+                                maxWidth: '240px',
+                                color: '#334155',
                               }}
                             >
-                              Manage
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                              <div
+                                style={{
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {inc.description}
+                              </div>
+                            </td>
+                            <td
+                              style={{
+                                padding: '14px 16px',
+                                fontFamily: 'monospace',
+                                fontSize: '11px',
+                                color: '#475569',
+                              }}
+                            >
+                              {inc.latitude != null && inc.longitude != null ? (
+                                `${inc.latitude.toFixed(4)}, ${inc.longitude.toFixed(4)}`
+                              ) : (
+                                <span style={{ color: '#DC2626' }}>None</span>
+                              )}
+                            </td>
+                            <td style={{ padding: '14px 16px' }}>
+                              <StatusBadge status={inc.status} />
+                            </td>
+                            <td style={{ padding: '14px 16px' }}>
+                              <VerificationBadge status={inc.verificationStatus} />
+                            </td>
+                            <td style={{ padding: '14px 16px' }}>
+                              <FreshnessBadge freshness={inc.freshness} />
+                            </td>
+                            <td
+                              style={{
+                                padding: '14px 16px',
+                                color: '#64748B',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {new Date(inc.createdAt).toLocaleString(undefined, {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </td>
+                            <td style={{ padding: '14px 16px', textAlign: 'right' }}>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedIncident(inc);
+                                }}
+                                style={{
+                                  backgroundColor: '#EFF6FF',
+                                  color: '#1D4ED8',
+                                  border: '1px solid #BFDBFE',
+                                  padding: '5px 12px',
+                                  borderRadius: '6px',
+                                  fontSize: '12px',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Manage
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </div>
             </div>
           )}
 
-          {/* TAB 3: LIVE MAP */}
+          {/* TAB 3: LIVE MAP PAGE */}
           {activeTab === 'map' && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0, color: '#0F172A' }}>
-                  Interactive Incident & Hazard Map (Priority 3)
-                </h2>
-                <div style={{ fontSize: '12px', color: '#64748B' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <h2
+                    style={{
+                      fontSize: '20px',
+                      fontWeight: 700,
+                      margin: 0,
+                      color: '#0F172A',
+                      letterSpacing: '-0.3px',
+                    }}
+                  >
+                    Interactive Incident & Hazard Map (Priority 3)
+                  </h2>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      padding: '3px 10px',
+                      borderRadius: '12px',
+                      background:
+                        liveStatus.incidents && liveStatus.roads
+                          ? '#DCFCE7'
+                          : '#FEF3C7',
+                      color:
+                        liveStatus.incidents && liveStatus.roads
+                          ? '#166534'
+                          : '#92400E',
+                      border: `1px solid ${
+                        liveStatus.incidents && liveStatus.roads
+                          ? '#BBF7D0'
+                          : '#FDE68A'
+                      }`,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {liveStatus.incidents && liveStatus.roads
+                      ? '● Live Spatial Layers'
+                      : '⚠️ Contains Demo Spatial Data'}
+                  </span>
+                </div>
+                <div style={{ fontSize: '13px', color: '#64748B' }}>
                   Mapping active verified/unverified incidents & recorded road closures
                 </div>
               </div>
 
-              <DynamicMap
-                incidents={incidents}
-                roadClosures={roadClosures}
-                onSelectIncident={(inc) => setSelectedIncident(inc)}
-              />
+              <div
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: '10px',
+                  border: '1px solid #E2E8F0',
+                  padding: '16px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                }}
+              >
+                <DynamicMap
+                  incidents={incidents}
+                  roadClosures={roadClosures}
+                  onSelectIncident={(inc) => setSelectedIncident(inc)}
+                />
+              </div>
             </div>
           )}
 
-          {/* TAB 4: RESCUE TEAMS */}
+          {/* TAB 4: RESCUE TEAMS PAGE */}
           {activeTab === 'teams' && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0, color: '#0F172A' }}>
-                  Rescue Team Coordination (Priority 4)
-                </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <h2
+                    style={{
+                      fontSize: '20px',
+                      fontWeight: 700,
+                      margin: 0,
+                      color: '#0F172A',
+                      letterSpacing: '-0.3px',
+                    }}
+                  >
+                    Rescue Team Coordination (Priority 4)
+                  </h2>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      padding: '3px 10px',
+                      borderRadius: '12px',
+                      background:
+                        liveStatus.teams && liveStatus.assignments
+                          ? '#DCFCE7'
+                          : '#FEF3C7',
+                      color:
+                        liveStatus.teams && liveStatus.assignments
+                          ? '#166534'
+                          : '#92400E',
+                      border: `1px solid ${
+                        liveStatus.teams && liveStatus.assignments
+                          ? '#BBF7D0'
+                          : '#FDE68A'
+                      }`,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {liveStatus.teams && liveStatus.assignments
+                      ? '● Live Teams & Dispatch API'
+                      : '⚠️ Demo Teams Fallback'}
+                  </span>
+                </div>
               </div>
 
-              {/* Grid: Rescue Teams & Assignments */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
-                {/* Registered Rescue Teams */}
-                <div style={{ backgroundColor: 'white', padding: '18px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
-                  <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                    Registered Rescue Units
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
+                  gap: '24px',
+                }}
+              >
+                {/* Registered Rescue Units */}
+                <div
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    padding: '20px',
+                    borderRadius: '10px',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                  }}
+                >
+                  <h3
+                    style={{
+                      margin: '0 0 16px 0',
+                      fontSize: '15px',
+                      fontWeight: 700,
+                      color: '#0F172A',
+                    }}
+                  >
+                    Registered Rescue Units ({rescueTeams.length})
                   </h3>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     {rescueTeams.map((team) => (
                       <div
                         key={team.id}
                         style={{
-                          padding: '12px',
-                          borderRadius: '6px',
-                          border: '1px solid #F1F5F9',
+                          padding: '14px 16px',
+                          borderRadius: '8px',
+                          border: '1px solid #E2E8F0',
                           backgroundColor: '#F8FAFC',
                           display: 'flex',
                           justifyContent: 'space-between',
@@ -971,24 +1763,31 @@ export default function DashboardPage() {
                         }}
                       >
                         <div>
-                          <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>{team.name}</div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
+                          <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>
+                            {team.name}
+                          </div>
+                          <div style={{ fontSize: '12px', color: '#64748B', marginTop: '3px' }}>
                             Type: {team.teamType} • Base: {team.baseLocation || 'Central Depot'}
                           </div>
                           {team.contactInfo && (
-                            <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                            <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
                               Contact: {team.contactInfo}
                             </div>
                           )}
                         </div>
                         <span
                           style={{
-                            padding: '3px 8px',
+                            padding: '3px 10px',
                             borderRadius: '12px',
                             fontSize: '11px',
                             fontWeight: 700,
-                            backgroundColor: team.status === 'AVAILABLE' ? '#D1FAE5' : '#FEF3C7',
-                            color: team.status === 'AVAILABLE' ? '#065F46' : '#92400E',
+                            backgroundColor:
+                              team.status === 'AVAILABLE' ? '#DCFCE7' : '#FEF3C7',
+                            color:
+                              team.status === 'AVAILABLE' ? '#166534' : '#92400E',
+                            border: `1px solid ${
+                              team.status === 'AVAILABLE' ? '#BBF7D0' : '#FDE68A'
+                            }`,
                           }}
                         >
                           {team.status}
@@ -998,13 +1797,28 @@ export default function DashboardPage() {
                   </div>
                 </div>
 
-                {/* Active Assignments */}
-                <div style={{ backgroundColor: 'white', padding: '18px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
-                  <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
-                    Active Field Assignments
+                {/* Active Field Assignments */}
+                <div
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    padding: '20px',
+                    borderRadius: '10px',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                  }}
+                >
+                  <h3
+                    style={{
+                      margin: '0 0 16px 0',
+                      fontSize: '15px',
+                      fontWeight: 700,
+                      color: '#0F172A',
+                    }}
+                  >
+                    Active Field Assignments ({rescueAssignments.length})
                   </h3>
                   {rescueAssignments.length === 0 ? (
-                    <div style={{ color: '#94A3B8', fontSize: '13px', padding: '16px 0' }}>
+                    <div style={{ color: '#64748B', fontSize: '13px', padding: '24px 0', textAlign: 'center' }}>
                       No active team assignments. Open an incident in the Incident Management tab to dispatch a team.
                     </div>
                   ) : (
@@ -1013,14 +1827,14 @@ export default function DashboardPage() {
                         <div
                           key={assign.id}
                           style={{
-                            padding: '12px',
-                            borderRadius: '6px',
+                            padding: '14px 16px',
+                            borderRadius: '8px',
                             border: '1px solid #E2E8F0',
                             backgroundColor: '#F8FAFC',
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontWeight: 700, fontSize: '12px', color: '#1E293B' }}>
+                            <span style={{ fontWeight: 700, fontSize: '12px', color: '#0F172A', fontFamily: 'monospace' }}>
                               Assignment ID: {assign.id.substring(0, 16)}...
                             </span>
                             <span
@@ -1029,22 +1843,23 @@ export default function DashboardPage() {
                                 borderRadius: '4px',
                                 fontSize: '11px',
                                 fontWeight: 700,
-                                backgroundColor: '#E0E7FF',
-                                color: '#3730A3',
+                                backgroundColor: '#EFF6FF',
+                                color: '#1D4ED8',
+                                border: '1px solid #BFDBFE',
                               }}
                             >
                               {assign.status}
                             </span>
                           </div>
-                          <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>
+                          <div style={{ fontSize: '12px', color: '#475569', marginTop: '6px' }}>
                             Incident: {assign.incidentId} | Team: {assign.teamId}
                           </div>
                           {assign.notes && (
-                            <div style={{ fontSize: '11px', color: '#334155', marginTop: '4px', fontStyle: 'italic' }}>
+                            <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px', fontStyle: 'italic' }}>
                               Notes: {assign.notes}
                             </div>
                           )}
-                          <div style={{ fontSize: '10px', color: '#94A3B8', marginTop: '4px' }}>
+                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '6px' }}>
                             Assigned: {new Date(assign.assignedAt).toLocaleString()}
                           </div>
                         </div>
@@ -1056,35 +1871,102 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* TAB 5: WEATHER & ROADS */}
+          {/* TAB 5: WEATHER & ROAD STATUS PAGE */}
           {activeTab === 'weather_roads' && (
-            <div>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 16px 0', color: '#0F172A' }}>
-                Weather Warnings & Road Hazards (Priority 5)
-              </h2>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <h2
+                    style={{
+                      fontSize: '20px',
+                      fontWeight: 700,
+                      margin: 0,
+                      color: '#0F172A',
+                      letterSpacing: '-0.3px',
+                    }}
+                  >
+                    Weather Warnings & Road Hazards (Priority 5)
+                  </h2>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      padding: '3px 10px',
+                      borderRadius: '12px',
+                      background:
+                        liveStatus.weather && liveStatus.roads
+                          ? '#DCFCE7'
+                          : '#FEF3C7',
+                      color:
+                        liveStatus.weather && liveStatus.roads
+                          ? '#166534'
+                          : '#92400E',
+                      border: `1px solid ${
+                        liveStatus.weather && liveStatus.roads
+                          ? '#BBF7D0'
+                          : '#FDE68A'
+                      }`,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {liveStatus.weather && liveStatus.roads
+                      ? '● Live Hazard Telemetry'
+                      : '⚠️ Contains Demo Hazard Fallback'}
+                  </span>
+                </div>
+              </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
+                  gap: '24px',
+                }}
+              >
                 {/* Weather Alerts List */}
-                <div style={{ backgroundColor: 'white', padding: '18px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
-                  <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                <div
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    padding: '20px',
+                    borderRadius: '10px',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                  }}
+                >
+                  <h3
+                    style={{
+                      margin: '0 0 16px 0',
+                      fontSize: '15px',
+                      fontWeight: 700,
+                      color: '#0F172A',
+                    }}
+                  >
                     External Weather Alerts ({weatherAlerts.length})
                   </h3>
                   {weatherAlerts.map((w) => (
                     <div
                       key={w.id}
                       style={{
-                        padding: '12px',
-                        borderRadius: '6px',
+                        padding: '14px 16px',
+                        borderRadius: '8px',
                         border: '1px solid #FEE2E2',
                         backgroundColor: '#FEF2F2',
-                        marginBottom: '10px',
+                        marginBottom: '12px',
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ fontWeight: 700, fontSize: '13px', color: '#991B1B' }}>
                           {w.headline || `${w.alertType} Warning`}
                         </span>
-                        <span style={{ background: '#DC2626', color: 'white', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 700 }}>
+                        <span
+                          style={{
+                            background: '#DC2626',
+                            color: 'white',
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                          }}
+                        >
                           {w.severity}
                         </span>
                       </div>
@@ -1102,30 +1984,54 @@ export default function DashboardPage() {
                 </div>
 
                 {/* Road Closures List */}
-                <div style={{ backgroundColor: 'white', padding: '18px', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
-                  <h3 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
+                <div
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    padding: '20px',
+                    borderRadius: '10px',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                  }}
+                >
+                  <h3
+                    style={{
+                      margin: '0 0 16px 0',
+                      fontSize: '15px',
+                      fontWeight: 700,
+                      color: '#0F172A',
+                    }}
+                  >
                     Active Road Blockages & Closures ({roadClosures.length})
                   </h3>
                   {roadClosures.map((r) => (
                     <div
                       key={r.id}
                       style={{
-                        padding: '12px',
-                        borderRadius: '6px',
+                        padding: '14px 16px',
+                        borderRadius: '8px',
                         border: '1px solid #FED7AA',
                         backgroundColor: '#FFF7ED',
-                        marginBottom: '10px',
+                        marginBottom: '12px',
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <span style={{ fontWeight: 700, fontSize: '13px', color: '#9A3412' }}>
                           ⛔ {r.locationDescription}
                         </span>
-                        <span style={{ background: '#EA580C', color: 'white', padding: '1px 6px', borderRadius: '4px', fontSize: '10px', fontWeight: 700 }}>
+                        <span
+                          style={{
+                            background: '#EA580C',
+                            color: 'white',
+                            padding: '2px 8px',
+                            borderRadius: '4px',
+                            fontSize: '10px',
+                            fontWeight: 700,
+                          }}
+                        >
                           {r.status}
                         </span>
                       </div>
-                      <div style={{ fontSize: '11px', color: '#7C2D12', marginTop: '4px' }}>
+                      <div style={{ fontSize: '12px', color: '#7C2D12', marginTop: '4px', fontFamily: 'monospace' }}>
                         Coordinates: {r.latitude.toFixed(4)}, {r.longitude.toFixed(4)} (Radius: {r.radiusMeters}m)
                       </div>
                       <div style={{ fontSize: '10px', color: '#9A3412', marginTop: '4px' }}>

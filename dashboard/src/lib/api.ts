@@ -86,15 +86,21 @@ async function request<T>(
   }
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
+    // In browser environment use AbortController timeout; avoid JSDOM polyfill conflict with Node fetch during test runs
+    let signal: any = options.signal;
+    let timeout: any = null;
+    if (!signal && typeof window !== 'undefined' && !(globalThis as any).process?.env?.VITEST) {
+      const controller = new AbortController();
+      timeout = setTimeout(() => controller.abort(), 6000);
+      signal = controller.signal;
+    }
 
     const response = await fetch(url, {
       ...options,
       headers,
-      signal: controller.signal,
+      signal,
     });
-    clearTimeout(timeout);
+    if (timeout) clearTimeout(timeout);
 
     if (!response.ok) {
       const errorBody = await response.json().catch(() => ({}));
@@ -233,15 +239,56 @@ export async function updateIncidentStatus(
 }
 
 /**
+ * Small reusable, properly typed helper that supports:
+ * 1. Direct array responses, if supported by existing contracts.
+ * 2. Backend envelope responses containing data.items.
+ * Returns null if data is null, undefined, or missing an items array.
+ */
+export function extractCollectionItems<T>(data: unknown): T[] | null {
+  if (data === null || data === undefined) {
+    return null;
+  }
+  if (Array.isArray(data)) {
+    return data as T[];
+  }
+  if (typeof data === 'object' && data !== null && 'items' in data) {
+    const items = (data as { items: unknown }).items;
+    if (Array.isArray(items)) {
+      return items as T[];
+    }
+  }
+  return null;
+}
+
+/**
  * Priority 6: Incident Status History (Audit Trail)
  */
 export async function getIncidentHistory(
   id: string
 ): Promise<{ history: IncidentStatusHistory[]; isLive: boolean; error?: string }> {
-  const result = await request<any[]>(`/emergencies/${id}/history`);
+  const result = await request<any>(`/emergencies/${id}/history`);
 
-  if (!result.error && Array.isArray(result.data)) {
-    return { history: result.data, isLive: true };
+  if (!result.error) {
+    const items = extractCollectionItems<any>(result.data);
+    if (items !== null) {
+      const history: IncidentStatusHistory[] = items.map((raw: any) => ({
+        id: raw.id,
+        incidentId: raw.incidentId,
+        previousStatus: raw.previousStatus ?? raw.fromStatus ?? null,
+        newStatus: raw.newStatus || raw.toStatus || 'RECEIVED',
+        changedByUserId: raw.changedByUserId,
+        changedByUser: raw.changedByUser || null,
+        reason: raw.reason || null,
+        requestId: raw.requestId || null,
+        createdAt: raw.createdAt || new Date().toISOString(),
+      }));
+      return { history, isLive: true };
+    }
+    return {
+      history: [],
+      isLive: false,
+      error: 'Malformed history response from backend: expected array or items collection',
+    };
   }
 
   return {
@@ -296,20 +343,29 @@ export async function getRoadClosures(): Promise<{
   isLive: boolean;
   error?: string;
 }> {
-  const result = await request<any[]>(`/road-closures`);
+  const result = await request<any>(`/road-closures`);
 
-  if (!result.error && Array.isArray(result.data)) {
-    const closures: RoadClosure[] = result.data.map((raw: any) => ({
-      id: raw.id,
-      locationDescription: raw.locationDescription || 'Road segment blocked',
-      latitude: Number(raw.latitude),
-      longitude: Number(raw.longitude),
-      radiusMeters: Number(raw.radiusMeters || 100),
-      status: raw.status || 'CONFIRMED',
-      reportedAt: raw.reportedAt || raw.createdAt,
-      clearedAt: raw.clearedAt,
-    }));
-    return { closures, isLive: true };
+  if (!result.error) {
+    const items = extractCollectionItems<any>(result.data);
+    if (items !== null) {
+      const closures: RoadClosure[] = items.map((raw: any) => ({
+        id: raw.id,
+        locationDescription:
+          raw.description || raw.locationDescription || 'Road segment blocked',
+        latitude: Number(raw.latitude),
+        longitude: Number(raw.longitude),
+        radiusMeters: Number(raw.radiusMeters || 100),
+        status: raw.status || 'CONFIRMED',
+        reportedAt: raw.reportedAt || raw.createdAt || new Date().toISOString(),
+        clearedAt: raw.clearedAt,
+      }));
+      return { closures, isLive: true };
+    }
+    return {
+      closures: [],
+      isLive: false,
+      error: 'Malformed road closures response from backend: expected array or items collection',
+    };
   }
 
   return { closures: MOCK_ROAD_CLOSURES, isLive: false, error: result.error };
@@ -323,10 +379,26 @@ export async function getRescueTeams(): Promise<{
   isLive: boolean;
   error?: string;
 }> {
-  const result = await request<any[]>(`/rescue-teams`);
+  const result = await request<any>(`/rescue-teams`);
 
-  if (!result.error && Array.isArray(result.data)) {
-    return { teams: result.data, isLive: true };
+  if (!result.error) {
+    const items = extractCollectionItems<any>(result.data);
+    if (items !== null) {
+      const teams: RescueTeam[] = items.map((raw: any) => ({
+        id: raw.id,
+        name: raw.name,
+        teamType: raw.teamType || 'GENERAL',
+        status: raw.status || (raw.isActive ? 'AVAILABLE' : 'OFFLINE'),
+        contactInfo: raw.contactInfo || null,
+        baseLocation: raw.baseLocation || null,
+      }));
+      return { teams, isLive: true };
+    }
+    return {
+      teams: [],
+      isLive: false,
+      error: 'Malformed rescue teams response from backend: expected array or items collection',
+    };
   }
 
   return { teams: MOCK_RESCUE_TEAMS, isLive: false, error: result.error };
@@ -340,10 +412,37 @@ export async function getRescueAssignments(): Promise<{
   isLive: boolean;
   error?: string;
 }> {
-  const result = await request<any[]>(`/rescue-assignments`);
+  const result = await request<any>(`/rescue-assignments`);
 
-  if (!result.error && Array.isArray(result.data)) {
-    return { assignments: result.data, isLive: true };
+  if (!result.error) {
+    const items = extractCollectionItems<any>(result.data);
+    if (items !== null) {
+      const assignments: RescueAssignment[] = items.map((raw: any) => ({
+        id: raw.id,
+        incidentId: raw.incidentId,
+        teamId: raw.rescueTeamId || raw.teamId || raw.rescueTeam?.id || '',
+        status: raw.status || 'ASSIGNED',
+        assignedAt: raw.assignedAt || raw.createdAt || new Date().toISOString(),
+        acknowledgedAt: raw.acknowledgedAt,
+        completedAt: raw.completedAt,
+        notes: raw.notes || null,
+        incident: raw.incident,
+        team: raw.rescueTeam
+          ? {
+              id: raw.rescueTeam.id,
+              name: raw.rescueTeam.name,
+              teamType: raw.rescueTeam.teamType,
+              status: 'DISPATCHED',
+            }
+          : undefined,
+      }));
+      return { assignments, isLive: true };
+    }
+    return {
+      assignments: [],
+      isLive: false,
+      error: 'Malformed rescue assignments response from backend: expected array or items collection',
+    };
   }
 
   return { assignments: MOCK_RESCUE_ASSIGNMENTS, isLive: false, error: result.error };
@@ -359,7 +458,11 @@ export async function createRescueAssignment(
 ): Promise<{ success: boolean; data?: any; error?: string }> {
   const result = await request<any>(`/rescue-assignments`, {
     method: 'POST',
-    body: JSON.stringify({ incidentId, teamId, notes }),
+    body: JSON.stringify({
+      incidentId,
+      rescueTeamId: teamId,
+      notes: notes || undefined,
+    }),
   });
 
   if (result.error) {

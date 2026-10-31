@@ -118,13 +118,13 @@ export default function IncidentDetailModal({
     setIsAssigning(false);
     if (res.success) {
       setStatusMessage({
-        text: `Rescue team dispatched successfully!`,
+        text: `Team assignment successfully dispatched to field unit`,
         isError: false,
       });
       onStatusUpdated();
     } else {
       setStatusMessage({
-        text: `Assignment failed: ${res.error || 'Server error'}`,
+        text: `Dispatch rejected: ${res.error || 'Failed to dispatch rescue unit'}`,
         isError: true,
       });
     }
@@ -135,8 +135,9 @@ export default function IncidentDetailModal({
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.5)',
-        zIndex: 2000,
+        zIndex: 9999,
+        backgroundColor: 'rgba(11, 18, 32, 0.7)',
+        backdropFilter: 'blur(4px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -146,14 +147,15 @@ export default function IncidentDetailModal({
     >
       <div
         style={{
-          background: 'white',
+          backgroundColor: '#FFFFFF',
           borderRadius: '12px',
           width: '100%',
-          maxWidth: '750px',
-          maxHeight: '90vh',
+          maxWidth: '820px',
+          maxHeight: '92vh',
           overflowY: 'auto',
-          boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
-          padding: '24px',
+          boxShadow: '0 25px 50px -12px rgba(11, 18, 32, 0.3)',
+          border: '1px solid #CBD5E1',
+          padding: '24px 28px',
           fontFamily: 'system-ui, -apple-system, sans-serif',
         }}
         onClick={(e) => e.stopPropagation()}
@@ -166,12 +168,13 @@ export default function IncidentDetailModal({
             alignItems: 'flex-start',
             borderBottom: '1px solid #E2E8F0',
             paddingBottom: '16px',
-            marginBottom: '16px',
+            marginBottom: '20px',
           }}
         >
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <h2 style={{ margin: 0, fontSize: '20px', color: '#1A202C' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '18px' }}>🚨</span>
+              <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 800, color: '#0F172A', letterSpacing: '-0.3px' }}>
                 {incident.incidentType} Emergency
               </h2>
               <SeverityBadge severity={incident.severity} />
@@ -181,7 +184,7 @@ export default function IncidentDetailModal({
             <div
               style={{
                 fontSize: '12px',
-                color: '#718096',
+                color: '#64748B',
                 marginTop: '6px',
                 fontFamily: 'monospace',
               }}
@@ -193,11 +196,18 @@ export default function IncidentDetailModal({
           <button
             onClick={onClose}
             style={{
-              background: 'none',
+              background: '#F1F5F9',
               border: 'none',
-              fontSize: '20px',
+              borderRadius: '6px',
+              width: '32px',
+              height: '32px',
+              fontSize: '16px',
               cursor: 'pointer',
-              color: '#A0AEC0',
+              color: '#475569',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontWeight: 700,
             }}
           >
             ✕
@@ -208,16 +218,14 @@ export default function IncidentDetailModal({
         {statusMessage && (
           <div
             style={{
-              padding: '10px 14px',
-              borderRadius: '6px',
+              padding: '12px 16px',
+              borderRadius: '8px',
               fontSize: '13px',
-              fontWeight: 500,
-              marginBottom: '16px',
-              backgroundColor: statusMessage.isError ? '#FFF5F5' : '#F0FFF4',
-              color: statusMessage.isError ? '#C53030' : '#22543D',
-              border: `1px solid ${
-                statusMessage.isError ? '#FEB2B2' : '#9AE6B4'
-              }`,
+              fontWeight: 600,
+              marginBottom: '20px',
+              backgroundColor: statusMessage.isError ? '#FEF2F2' : '#F0FDF4',
+              color: statusMessage.isError ? '#991B1B' : '#166534',
+              border: `1px solid ${statusMessage.isError ? '#FECACA' : '#BBF7D0'}`,
             }}
           >
             {statusMessage.text}
@@ -228,25 +236,27 @@ export default function IncidentDetailModal({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '16px',
-            marginBottom: '20px',
+            gridTemplateColumns: '1.2fr 0.8fr',
+            gap: '18px',
+            marginBottom: '22px',
           }}
         >
           <div
             style={{
-              background: '#F7FAFC',
-              padding: '14px',
+              background: '#F8FAFC',
+              padding: '16px',
               borderRadius: '8px',
-              border: '1px solid #EDF2F7',
+              border: '1px solid #E2E8F0',
             }}
           >
             <div
               style={{
-                fontSize: '12px',
-                fontWeight: 600,
-                color: '#4A5568',
-                marginBottom: '6px',
+                fontSize: '11px',
+                fontWeight: 700,
+                color: '#475569',
+                textTransform: 'uppercase',
+                letterSpacing: '0.5px',
+                marginBottom: '8px',
               }}
             >
               Description of Emergency
@@ -255,8 +265,8 @@ export default function IncidentDetailModal({
               style={{
                 margin: 0,
                 fontSize: '13px',
-                color: '#2D3748',
-                lineHeight: '1.5',
+                color: '#1E293B',
+                lineHeight: '1.6',
                 whiteSpace: 'pre-wrap',
               }}
             >
@@ -266,23 +276,25 @@ export default function IncidentDetailModal({
 
           <div
             style={{
-              background: '#F7FAFC',
-              padding: '14px',
+              background: '#F8FAFC',
+              padding: '16px',
               borderRadius: '8px',
-              border: '1px solid #EDF2F7',
+              border: '1px solid #E2E8F0',
             }}
           >
             <div
               style={{
-                fontSize: '12px',
-                fontWeight: 600,
-                color: '#4A5568',
-                marginBottom: '6px',
+                fontSize: '11px',
+                fontWeight: 700,
+                color: '#475569',
+                textTransform: 'uppercase',
+                letterSpacing: '0.5px',
+                marginBottom: '8px',
               }}
             >
               Location & Spatial Metadata
             </div>
-            <div style={{ fontSize: '12px', color: '#2D3748', lineHeight: '1.6' }}>
+            <div style={{ fontSize: '12px', color: '#1E293B', lineHeight: '1.8' }}>
               <div>
                 <strong>Coordinates:</strong>{' '}
                 {incident.latitude != null &&
@@ -305,7 +317,7 @@ export default function IncidentDetailModal({
                   ? new Date(incident.locationCapturedAt).toLocaleString()
                   : 'Unknown'}
               </div>
-              <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
                 <strong>Data Freshness:</strong>{' '}
                 <FreshnessBadge freshness={incident.freshness} />
               </div>
@@ -316,10 +328,10 @@ export default function IncidentDetailModal({
         {/* Role-Based Authority Action Panel (§6 Page 2 / §7) */}
         <div
           style={{
-            border: '1px solid #CBD5E0',
+            border: '1px solid #E2E8F0',
             borderRadius: '8px',
-            padding: '16px',
-            backgroundColor: '#EDF2F7',
+            padding: '18px',
+            backgroundColor: '#F8FAFC',
             marginBottom: '20px',
           }}
         >
@@ -328,20 +340,21 @@ export default function IncidentDetailModal({
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              marginBottom: '12px',
+              marginBottom: '14px',
             }}
           >
-            <div style={{ fontWeight: 600, fontSize: '14px', color: '#2D3748' }}>
+            <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
               Operational Actions & Status Lifecycle
             </div>
             <span
               style={{
                 fontSize: '11px',
-                padding: '2px 8px',
+                padding: '3px 10px',
                 borderRadius: '4px',
-                background: isAuthorized ? '#C6F6D5' : '#FED7D7',
-                color: isAuthorized ? '#22543D' : '#9B2C2C',
-                fontWeight: 600,
+                background: isAuthorized ? '#DCFCE7' : '#FEF2F2',
+                color: isAuthorized ? '#166534' : '#991B1B',
+                fontWeight: 700,
+                border: `1px solid ${isAuthorized ? '#BBF7D0' : '#FECACA'}`,
               }}
             >
               Role: {currentUserRole} {isAuthorized ? '(Authorized)' : '(Read Only)'}
@@ -349,17 +362,18 @@ export default function IncidentDetailModal({
           </div>
 
           {isAuthorized ? (
-            <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               <select
                 value={selectedStatus}
                 onChange={(e) => setSelectedStatus(e.target.value as IncidentStatus)}
                 style={{
-                  padding: '8px 12px',
+                  padding: '9px 12px',
                   borderRadius: '6px',
-                  border: '1px solid #CBD5E0',
+                  border: '1px solid #CBD5E1',
                   fontSize: '13px',
-                  fontWeight: 500,
+                  fontWeight: 600,
                   backgroundColor: 'white',
+                  color: '#0F172A',
                 }}
               >
                 <option value="RECEIVED">RECEIVED</option>
@@ -379,9 +393,10 @@ export default function IncidentDetailModal({
                 onChange={(e) => setUpdateReason(e.target.value)}
                 style={{
                   flex: 1,
-                  padding: '8px 12px',
+                  minWidth: '240px',
+                  padding: '9px 12px',
                   borderRadius: '6px',
-                  border: '1px solid #CBD5E0',
+                  border: '1px solid #CBD5E1',
                   fontSize: '13px',
                 }}
               />
@@ -391,22 +406,23 @@ export default function IncidentDetailModal({
                 disabled={isUpdating || selectedStatus === incident.status}
                 style={{
                   backgroundColor:
-                    selectedStatus === incident.status ? '#CBD5E0' : '#2B6CB0',
+                    selectedStatus === incident.status ? '#CBD5E1' : '#2563EB',
                   color: 'white',
                   border: 'none',
-                  padding: '8px 16px',
+                  padding: '9px 18px',
                   borderRadius: '6px',
-                  fontWeight: 600,
+                  fontWeight: 700,
                   fontSize: '13px',
                   cursor:
                     selectedStatus === incident.status ? 'not-allowed' : 'pointer',
+                  transition: 'background 0.2s',
                 }}
               >
                 {isUpdating ? 'Updating...' : 'Update Status'}
               </button>
             </div>
           ) : (
-            <div style={{ fontSize: '12px', color: '#718096' }}>
+            <div style={{ fontSize: '12px', color: '#64748B', lineHeight: '1.5' }}>
               Notice: Citizens and non-operator roles cannot change operational status.
               Log in as an OPERATOR or ADMIN to perform lifecycle transitions.
             </div>
@@ -419,24 +435,27 @@ export default function IncidentDetailModal({
             style={{
               border: '1px solid #E2E8F0',
               borderRadius: '8px',
-              padding: '16px',
-              backgroundColor: '#F7FAFC',
+              padding: '18px',
+              backgroundColor: '#F8FAFC',
               marginBottom: '20px',
             }}
           >
-            <div style={{ fontWeight: 600, fontSize: '13px', color: '#2D3748', marginBottom: '8px' }}>
+            <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
               Dispatch Rescue Team (Priority 4)
             </div>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               <select
                 value={selectedTeamId}
                 onChange={(e) => setSelectedTeamId(e.target.value)}
                 style={{
-                  padding: '6px 10px',
+                  padding: '8px 12px',
                   borderRadius: '6px',
-                  border: '1px solid #CBD5E0',
+                  border: '1px solid #CBD5E1',
                   fontSize: '12px',
+                  fontWeight: 600,
                   flex: 1,
+                  minWidth: '220px',
+                  backgroundColor: 'white',
                 }}
               >
                 {teams.map((t) => (
@@ -452,9 +471,10 @@ export default function IncidentDetailModal({
                 onChange={(e) => setAssignmentNotes(e.target.value)}
                 style={{
                   flex: 1,
-                  padding: '6px 10px',
+                  minWidth: '220px',
+                  padding: '8px 12px',
                   borderRadius: '6px',
-                  border: '1px solid #CBD5E0',
+                  border: '1px solid #CBD5E1',
                   fontSize: '12px',
                 }}
               />
@@ -462,14 +482,15 @@ export default function IncidentDetailModal({
                 onClick={handleAssignTeam}
                 disabled={isAssigning}
                 style={{
-                  backgroundColor: '#805AD5',
+                  backgroundColor: '#2563EB',
                   color: 'white',
                   border: 'none',
-                  padding: '6px 14px',
+                  padding: '8px 18px',
                   borderRadius: '6px',
-                  fontWeight: 600,
+                  fontWeight: 700,
                   fontSize: '12px',
-                  cursor: 'pointer',
+                  cursor: isAssigning ? 'not-allowed' : 'pointer',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {isAssigning ? 'Dispatching...' : 'Dispatch Team'}
@@ -483,34 +504,48 @@ export default function IncidentDetailModal({
           <div
             style={{
               fontSize: '13px',
-              fontWeight: 600,
-              color: '#2D3748',
-              marginBottom: '8px',
+              fontWeight: 700,
+              color: '#0F172A',
+              marginBottom: '12px',
+              textTransform: 'uppercase',
+              letterSpacing: '0.4px',
             }}
           >
             Status History & Audit Trail (Priority 6)
           </div>
           {historyLoading ? (
-            <div style={{ fontSize: '12px', color: '#718096' }}>Loading audit trail...</div>
+            <div style={{ fontSize: '12px', color: '#64748B' }}>Loading audit trail...</div>
           ) : history.length === 0 ? (
-            <div style={{ fontSize: '12px', color: '#718096' }}>
+            <div style={{ fontSize: '12px', color: '#64748B' }}>
               No status changes recorded yet for this incident.
             </div>
           ) : (
-            <div style={{ borderLeft: '2px solid #CBD5E0', paddingLeft: '12px' }}>
+            <div style={{ borderLeft: '2px solid #CBD5E1', paddingLeft: '14px', marginLeft: '6px' }}>
               {history.map((h) => (
-                <div key={h.id} style={{ marginBottom: '10px' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#2B6CB0' }}>
+                <div key={h.id} style={{ marginBottom: '14px', position: 'relative' }}>
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: '-19px',
+                      top: '4px',
+                      width: '8px',
+                      height: '8px',
+                      borderRadius: '50%',
+                      background: '#2563EB',
+                      border: '2px solid white',
+                    }}
+                  />
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>
                     {h.previousStatus ? `${h.previousStatus} ➔ ` : 'Initial: '}
                     {h.newStatus}
                   </div>
-                  <div style={{ fontSize: '11px', color: '#718096' }}>
+                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
                     By: {h.changedByUser?.displayName || 'System'} (
                     {h.changedByUser?.role || 'SYSTEM'}) •{' '}
                     {new Date(h.createdAt).toLocaleString()}
                   </div>
                   {h.reason && (
-                    <div style={{ fontSize: '11px', color: '#4A5568', marginTop: '2px' }}>
+                    <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px', fontStyle: 'italic' }}>
                       Reason: {h.reason}
                     </div>
                   )}
@@ -525,4 +560,3 @@ export default function IncidentDetailModal({
 }
 
 export { IncidentDetailModal };
-
