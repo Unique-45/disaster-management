@@ -245,6 +245,27 @@ class EmergencyReport {
     );
   }
 
+  /// Full JSON representation for local persistence
+  Map<String, dynamic> toJson() {
+    return {
+      'client_report_id': clientReportId,
+      'incident_id': incidentId,
+      'type': type.toApiString(),
+      'severity': severity.toApiString(),
+      'description': description,
+      'location': location?.toJson(),
+      'photo_local_path': photoLocalPath,
+      'photo_upload_id': photoUploadId,
+      'created_at': DateTimeUtils.toIso8601Utc(createdAt),
+      'updated_at': DateTimeUtils.toIso8601Utc(updatedAt),
+      'sync_state': syncState.toApiString(),
+      'verification_status': verificationStatus.toApiString(),
+      'incident_status': incidentStatus.toApiString(),
+      'server_received_at': serverReceivedAt,
+      'last_error_code': lastErrorCode,
+    };
+  }
+
   /// JSON payload format for POST /api/emergencies per README §6.1
   Map<String, dynamic> toApiJson() {
     return {

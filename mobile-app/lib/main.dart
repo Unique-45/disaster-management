@@ -2,6 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'app.dart';
+import 'core/config/app_config.dart';
+import 'data/local/local_report_store.dart';
+import 'data/remote/api_client.dart';
+import 'data/remote/remote_alert_repository.dart';
+import 'data/remote/remote_assistance_repository.dart';
+import 'data/remote/remote_emergency_repository.dart';
+import 'data/remote/remote_route_repository.dart';
 import 'data/repositories/alert_repository.dart';
 import 'data/repositories/assistance_repository.dart';
 import 'data/repositories/emergency_repository.dart';
@@ -24,11 +31,32 @@ import 'services/speech_service.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Instantiate mock repositories & services per README §1.1 & §7.4
-  final emergencyRepo = MockEmergencyRepository(isSimulatedOnline: true);
-  final alertRepo = MockAlertRepository();
-  final routeRepo = MockRouteRepository();
-  final assistanceRepo = MockAssistanceRepository();
+  // Load configuration (defaults to real HTTP repositories connecting to backend)
+  const useMock = bool.fromEnvironment('USE_MOCK', defaultValue: false);
+  final config = AppConfig.development(useMock: useMock);
+
+  final EmergencyRepository emergencyRepo;
+  final AlertRepository alertRepo;
+  final RouteRepository routeRepo;
+  final AssistanceRepository assistanceRepo;
+
+  if (config.useMockRepositories) {
+    emergencyRepo = MockEmergencyRepository(isSimulatedOnline: true);
+    alertRepo = MockAlertRepository();
+    routeRepo = MockRouteRepository();
+    assistanceRepo = MockAssistanceRepository();
+  } else {
+    final apiClient = ApiClient(baseUrl: config.apiBaseUrl);
+    final localStore = FileReportStore.defaultStore();
+    emergencyRepo = RemoteEmergencyRepository(
+      apiClient: apiClient,
+      localStore: localStore,
+    );
+    alertRepo = RemoteAlertRepository(apiClient: apiClient);
+    routeRepo = RemoteRouteRepository(apiClient: apiClient);
+    assistanceRepo = RemoteAssistanceRepository(apiClient: apiClient);
+  }
+
   final locationService = MockLocationService();
   final photoService = MockPhotoService();
   final speechService = AppSpeechService();
