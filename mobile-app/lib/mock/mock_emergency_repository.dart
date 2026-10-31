@@ -12,6 +12,52 @@ class MockEmergencyRepository implements EmergencyRepository {
 
   bool isSimulatedOnline;
 
+  @override
+  bool get isOnline => isSimulatedOnline;
+
+  @override
+  void setOnline(bool online) {
+    isSimulatedOnline = online;
+  }
+
+  @override
+  Future<List<EmergencyReport>> syncPendingReports() async {
+    if (!isSimulatedOnline) return [];
+
+    final pending = _myReports
+        .where((r) =>
+            r.syncState == SyncState.pending ||
+            r.syncState == SyncState.retryRequired ||
+            r.syncState == SyncState.localOnly)
+        .toList();
+
+    final synced = <EmergencyReport>[];
+    for (final r in pending) {
+      final index = _myReports.indexWhere(
+          (item) => item.clientReportId == r.clientReportId);
+      final serverId =
+          'inc_${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+      final updated = r.copyWith(
+        incidentId: r.incidentId ?? serverId,
+        syncState: SyncState.serverAcknowledged,
+        verificationStatus: VerificationStatus.unverified,
+        serverReceivedAt: DateTime.now().toIso8601String(),
+        updatedAt: DateTime.now(),
+      );
+      if (index >= 0) {
+        _myReports[index] = updated;
+      }
+      final nearbyIndex = _nearbyIncidents.indexWhere(
+          (item) => item.clientReportId == r.clientReportId);
+      if (nearbyIndex >= 0) {
+        _nearbyIncidents[nearbyIndex] = updated;
+      }
+      synced.add(updated);
+    }
+    _notifyPendingCount();
+    return synced;
+  }
+
   MockEmergencyRepository({this.isSimulatedOnline = true}) {
     _populateInitialIncidents();
     _notifyPendingCount();

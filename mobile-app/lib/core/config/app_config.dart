@@ -13,12 +13,19 @@ class AppConfig {
     this.enableDebugLogging = true,
   });
 
+  /// Configurable default URL for local development:
+  /// Pass `--dart-define=BACKEND_URL=http://<IP>:3000/api`
+  /// Defaults to Mac Wi-Fi IP `http://192.168.0.101:3000/api` for physical Android phones
+  static const String defaultDevelopmentBaseUrl = String.fromEnvironment(
+    'BACKEND_URL',
+    defaultValue: 'http://192.168.0.101:3000/api',
+  );
+
   /// Default configuration for local development and demos
-  factory AppConfig.development({bool useMock = true}) {
+  factory AppConfig.development({bool useMock = false, String? baseUrl}) {
     return AppConfig(
       environment: Environment.development,
-      // Default to 10.0.2.2 for Android emulator, or localhost for desktop/web
-      apiBaseUrl: 'http://10.0.2.2:3000/api',
+      apiBaseUrl: baseUrl ?? defaultDevelopmentBaseUrl,
       useMockRepositories: useMock,
       enableDebugLogging: true,
     );

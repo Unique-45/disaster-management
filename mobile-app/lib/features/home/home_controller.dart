@@ -36,6 +36,9 @@ class HomeController extends ChangeNotifier {
   }) : _emergencyRepo = emergencyRepository,
        _alertRepo = alertRepository,
        _locationService = locationService {
+    _connectivity = _emergencyRepo.isOnline
+        ? ConnectivityStatus.online
+        : ConnectivityStatus.offline;
     _init();
   }
 
@@ -59,8 +62,16 @@ class HomeController extends ChangeNotifier {
   }
 
   void setConnectivity(ConnectivityStatus status) {
+    final wasOffline = !_emergencyRepo.isOnline;
     _connectivity = status;
+    final isOnline = status == ConnectivityStatus.online;
+    _emergencyRepo.setOnline(isOnline);
     notifyListeners();
+
+    if (wasOffline && isOnline) {
+      // Reconnected: trigger automatic synchronization of pending offline reports
+      syncPendingReports();
+    }
   }
 
   Future<void> loadDashboard() async {
@@ -83,13 +94,18 @@ class HomeController extends ChangeNotifier {
   }
 
   Future<void> syncPendingReports() async {
-    final myReports = await _emergencyRepo.getMyReports();
-    for (final r in myReports) {
-      if (r.syncState == SyncState.pending) {
-        await _emergencyRepo.retrySyncReport(r.clientReportId);
-      }
+    if (!_emergencyRepo.isOnline) {
+      // Cannot sync while in offline mode
+      return;
     }
-    await loadDashboard();
+
+    try {
+      await _emergencyRepo.syncPendingReports();
+      await loadDashboard();
+    } catch (_) {
+      _errorMessage = 'Synchronization incomplete. Will retry when connected.';
+      notifyListeners();
+    }
   }
 
   /// Feature B: Double-Click Quick SOS Action.
