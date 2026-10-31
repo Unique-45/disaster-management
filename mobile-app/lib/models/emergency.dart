@@ -17,7 +17,7 @@ enum EmergencyType {
     EmergencyType.earthquake => 'Earthquake',
     EmergencyType.buildingCollapse => 'Building Collapse',
     EmergencyType.roadBlockage => 'Road Blockage',
-    EmergencyType.severeWeather => 'Severe Weather',
+    EmergencyType.severeWeather => 'Storm / Cyclone',
     EmergencyType.other => 'Other Emergency',
   };
 
@@ -29,7 +29,7 @@ enum EmergencyType {
       'EARTHQUAKE' => EmergencyType.earthquake,
       'BUILDING_COLLAPSE' => EmergencyType.buildingCollapse,
       'ROAD_BLOCKAGE' => EmergencyType.roadBlockage,
-      'SEVERE_WEATHER' => EmergencyType.severeWeather,
+      'SEVERE_WEATHER' || 'STORM' || 'CYCLONE' => EmergencyType.severeWeather,
       _ => EmergencyType.other,
     };
   }

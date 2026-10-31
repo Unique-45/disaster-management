@@ -62,7 +62,8 @@ class AssistanceController extends ChangeNotifier {
       );
 
       await _assistanceRepo.submitOffer(offer);
-      _successMessage = 'Assistance offer recorded. Thank you for supporting your community safely.';
+      _successMessage =
+          'Assistance offer recorded. Thank you for supporting your community safely.';
       await loadMyOffers();
       return true;
     } catch (e) {

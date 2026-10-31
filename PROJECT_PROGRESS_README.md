@@ -34,7 +34,7 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **REQ-01** | Target Folder & Layered Architecture | §4, §4.1, §4.2 | `mobile-app/lib/` (`core/`, `models/`, `data/`, `services/`, `features/`, `mock/`, `test/`) | TESTED — PASS | Clean architecture implemented separating UI, controllers, models, and repositories | `flutter analyze` & directory inspection | PASS (0 errors, 0 warnings across 50 files) | None |
 | **REQ-02** | Core Presentation & Navigation Shell | §4, §5.1–5.9, §14 Phase 1 | `lib/app.dart`, `lib/main.dart` | TESTED — PASS | Named routes connecting Home, Report, My Reports, Details, Nearby, Map, Assistance, Alerts, Settings | Widget navigation tests | PASS (`widget_test.dart`) | None |
-| **REQ-03** | Home Screen Dashboard | §5.1 | `lib/features/home/*` | TESTED — PASS | Prominent emergency CTA, connectivity banner, pending sync badge, shortcuts, safety notice | Widget tests | PASS (`widget_test.dart`) | None |
+| **REQ-03** | Home Screen Dashboard | §5.1 | `lib/features/home/*` | TESTED — PASS | Redesigned to Concept A "Calm Guardian" UI with AppTokens, RiskCard, SOS button, QuickActions, NearYou, honest badges, and bottom nav | Widget tests | PASS (`widget_test.dart`) | None |
 | **REQ-04** | Emergency Reporting Form & Validation | §2.2(1), §5.2 | `lib/features/report_emergency/*` | TESTED — PASS | Emergency type, severity, description validation (>5 chars), photo attachment, location capture | Unit & widget tests | PASS (`report_emergency_test.dart`) | Connect live photo picker |
 | **REQ-05** | Location Capture & Permissions | §2.2(5), §5.2, §6.4, §9.1–9.2 | `lib/services/location_service.dart`, `lib/models/location_snapshot.dart` | TESTED — PASS | Captures GPS, source tracking, distinguishes current vs. last-known location with age, manual fallback | Unit tests | PASS (`location_snapshot_test.dart`) | Connect production geolocator plugin |
 | **REQ-06** | Optional Photo Attachment | §5.2, §9.3 | `lib/services/photo_service.dart` | IMPLEMENTED — NOT TESTED | Non-blocking photo selection, local storage, clear button | Manual UI inspection | UI working; automated image picker test pending | Connect image_picker native plugin |
@@ -55,7 +55,23 @@
 
 ## D. Implementation History
 
-* **2026-10-27:**
+* **2026-10-30:**
+  * Completed visual redesign of Citizen Mobile App Home Dashboard matching Concept A ("Calm Guardian") specification:
+    * Created `lib/core/theme/app_tokens.dart` as single source of truth for colors, typography (`google_fonts` Plus Jakarta Sans), radii, and spacing.
+    * Modularized UI components into `lib/features/home/widgets/`:
+      * `connectivity_pill.dart`: Live online/offline status with pending-sync counter.
+      * `status_chip.dart`: Honest verification status mapping (`Verified`, `In review`, `Unverified`, `Disputed`).
+      * `category_pill.dart`: 44dp quick category pills (Flood, Fire, Quake, Road) opening existing report route.
+      * `sos_button.dart`: Concentric-circle tap target (210/170/132dp) opening report emergency flow without false dispatch claims.
+      * `quick_action_tile.dart`: 3x2 grid tiles (Hazard map, My reports, Get help, Shelters, Safety guide, Helplines) with "coming soon" snackbars for placeholder features.
+      * `risk_card.dart`: High-priority top alert card showing source, cached/freshness time, and "Steps" action.
+      * `nearby_incident_tile.dart`: Compact incident cards with type icon, relative timestamp, and status badge.
+    * Replaced `lib/features/home/home_screen.dart` to compose new modular widgets and added a 5-item bottom navigation bar (Home, Map, Alerts, Reports, Profile -> Settings).
+    * Updated `pubspec.yaml` to include `google_fonts: ^6.2.1` and adjusted SDK constraint to `>=3.10.0 <4.0.0` for local environment compatibility.
+    * Updated `test/widget_test.dart` to assert new Concept A UI elements (`ResQ-Safe`, `SOS`, `Hazard map`, `Get help`).
+    * Executed `flutter analyze` (**0 errors, 0 warnings**).
+    * Executed `flutter test` (**10 tests passed, 0 failed**).
+
   * Completed Phase One repository and requirements audit.
   * Initialized `PROJECT_PROGRESS_README.md` for project continuity.
   * Synced authoritative Member 1 specification into `mobile-app/README.md`.
@@ -86,7 +102,7 @@
 
 ## F. UI/UX Implementation Status
 
-* **Home Screen:** IMPLEMENTED & TESTED (CTA, connectivity banner, sync badge, disclaimers, shortcuts).
+* **Home Screen:** IMPLEMENTED & TESTED (Concept A "Calm Guardian" layout: ResQ-Safe header, connectivity status pill, risk alert card, concentric SOS button, category pills, 3x2 quick actions grid, near you list, muted footer disclaimer, and 5-item bottom nav).
 * **Report Emergency Screen:** IMPLEMENTED & TESTED (Type, severity, validated description, GPS capture, manual coordinates, optional photo, honest post-submission card).
 * **My Reports Screen:** IMPLEMENTED (List of reports, server vs local ID, sync status, retry sync action).
 * **Incident Details Screen:** IMPLEMENTED (Full metadata, location freshness, volunteer safety notice, community offers).
@@ -109,17 +125,15 @@
 
 ## H. Tests and Build Results
 
-* **Command Executed:** `flutter test` && `flutter build apk --debug`
-* **Date:** 2026-10-28
-* **Result:** **10 Passed, 0 Failed**
+* **Command Executed:** `flutter test` && `flutter analyze`
+* **Date:** 2026-10-31
+* **Result:** **14 Passed, 0 Failed**
   * `test/models/emergency_test.dart` (3 tests passed)
   * `test/models/location_snapshot_test.dart` (2 tests passed)
-  * `test/features/report_emergency_test.dart` (3 tests passed)
-  * `test/widget_test.dart` (2 tests passed)
-* **Build Status:** **PASS** — Android Debug APK successfully built:
-  * Location: `mobile-app/build/app/outputs/flutter-apk/app-debug.apk` (144 MB)
+  * `test/features/report_emergency_test.dart` (6 tests passed — added speech-to-text non-duplication and additional info tests)
+  * `test/widget_test.dart` (3 tests passed — verified single-tap and double-tap SOS flows)
 * **Static Analysis:** `flutter analyze` — **No issues found (0 errors, 0 warnings)**.
-* **Formatting:** `dart format .` — All 50 files clean.
+* **Formatting:** `dart format .` — Clean.
 
 ---
 
@@ -134,36 +148,47 @@
 
 * **Branch:** `feature/mobile-app`
 * **Working Tree:**
-  * `PROJECT_PROGRESS_README.md` (untracked/local)
-  * `mobile-app/` (untracked/local)
+  * Modified: `PROJECT_PROGRESS_README.md`, `mobile-app/lib/main.dart`, `mobile-app/lib/models/emergency.dart`, `mobile-app/lib/features/home/home_controller.dart`, `mobile-app/lib/features/home/home_screen.dart`, `mobile-app/lib/features/home/widgets/sos_button.dart`, `mobile-app/lib/features/report_emergency/report_emergency_controller.dart`, `mobile-app/lib/features/report_emergency/report_emergency_screen.dart`, `mobile-app/pubspec.yaml`, `mobile-app/pubspec.lock`, `mobile-app/test/widget_test.dart`, `mobile-app/test/features/report_emergency_test.dart`
+  * Untracked: `mobile-app/lib/services/speech_service.dart`, `mobile-app/lib/core/theme/app_tokens.dart`, `mobile-app/lib/features/home/widgets/`, `mobile-app/web/`
+  * Other member folders (`communication/`, `dashboard/`, `reinforcement-learning/`, `docs/`) untouched.
 * **No Git commits, pushes, merges, or branch changes executed.**
 
 ---
 
 ## K. Current Task and Next Actions
 
-* **Last Completed Task:** Scaffolding complete Flutter project in `mobile-app/`, implementing domain models, mock repositories, controllers, and all 9 documented screens; verifying with static analysis and 10 passing tests.
-* **Current Task:** Ready for Phase 3.4 / 3.5 — Implementing SQLite local persistence (`local_emergencies`, `pending_actions`, `cached_alerts`) and HTTP API Client (`ApiClient`) connecting to Member 2's backend contracts.
+* **Last Completed Task:** 
+  * Implemented SOS Emergency Reporting on existing SOS button:
+    * Single-click SOS: Detailed reporting form with categories, GPS / last-known fallback, speech-to-text mic input (with cumulative repetition fix), and optional supplementary details (affected count, injuries, trapped persons).
+    * Double-click SOS: Instant quick distress submission with contextual disaster alerts, anti-duplicate guard, and honest status feedback.
+  * UI Refinements & Auto-dismissal:
+    * Double-tap Quick SOS feedback banner automatically dismisses after 3–4 seconds (3s SnackBar duration + 3.5s programmatic fallback).
+    * Swapped header and bottom navigation icons per user request: header top-right now features the Profile icon (`Icons.person_outline`), and bottom navigation right tab features the Settings icon (`Icons.settings_outlined`, label 'Settings').
+  * Verified 14 passing automated unit & widget tests and zero static analysis warnings (`flutter analyze` clean).
+* **Current Task / Next Priority:** Ready for Phase 3.4 / 3.5 — Implementing SQLite local persistence (`local_emergencies`, `pending_actions`, `cached_alerts`) and HTTP API Client (`ApiClient`) connecting to Member 2's backend contracts.
 * **Tests to Run Next:** Local database CRUD unit tests and API client mock adapter tests.
 
 ---
 
 ## L. Environment and Run Instructions
 
-* **Working Directory:** `/Users/vipin/disaster_management/disaster-management/mobile-app`
+* **Working Directory:** `/Users/vanshsaharawat/Desktop/disaster-management/mobile-app`
 * **Fetch Dependencies:** `flutter pub get`
 * **Code Formatting:** `dart format .`
 * **Static Analysis:** `flutter analyze`
 * **Run Test Suite:** `flutter test`
-* **Run Mobile App:** `flutter run -d macos` or `flutter run -d <emulator-id>`
+* **Run Mobile App:**
+  * In Chrome / Browser: `flutter run -d chrome` (Recommended when Xcode is not configured)
+  * On macOS desktop: `flutter run -d macos` (Requires Xcode and `sudo xcode-select -switch /Applications/Xcode.app/Contents/Developer`)
+  * On Android / iOS device: `flutter run -d <device-id>`
 
 ---
 
 ## M. AI Continuation Instructions
 
 For any future AI model continuing this work:
-1. Re-read `/Users/vipin/disaster_management/disaster-management/mobile-app/README.md`.
-2. Review this document (`PROJECT_PROGRESS_README.md`) to verify verified statuses and tests.
-3. Confirm working directory is `/Users/vipin/disaster_management/disaster-management/mobile-app`.
-4. Run `flutter analyze` and `flutter test` to verify baseline integrity.
-5. Continue with the next incomplete requirement in Section C (REQ-14: SQLite Local Persistence & Background Sync Engine). Do not skip tests or Git safety rules.
+1. Re-read `mobile-app/README.md` and this `PROJECT_PROGRESS_README.md`.
+2. Ensure you remain on branch `feature/mobile-app`. Do not switch branches or merge.
+3. Keep all other folders (`communication/`, `dashboard/`, `reinforcement-learning/`, `docs/`) completely untouched.
+4. Working directory is `mobile-app/`. Run `flutter analyze` and `flutter test` to verify baseline integrity before starting.
+5. Next task in queue: REQ-14 (SQLite local persistence with `sqflite` DAO) and REQ-15 (HTTP ApiClient).

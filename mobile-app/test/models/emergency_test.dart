@@ -29,7 +29,10 @@ void main() {
       expect(json['client_report_id'], '2f4c2a0d-7a14-4c42-a5e1-9b6dbbf2b001');
       expect(json['type'], 'FLOOD');
       expect(json['severity'], 'CRITICAL');
-      expect(json['description'], 'Water is entering houses near the main road.');
+      expect(
+        json['description'],
+        'Water is entering houses near the main road.',
+      );
       expect(json['source_channel'], 'MOBILE_APP');
       expect(json['location']['latitude'], 28.6139);
       expect(json['location']['longitude'], 77.2090);
@@ -44,12 +47,24 @@ void main() {
       expect(Severity.fromString('CRITICAL'), Severity.critical);
       expect(Severity.fromString('UNRECOGNIZED'), Severity.unknown);
 
-      expect(VerificationStatus.fromString('UNVERIFIED'), VerificationStatus.unverified);
-      expect(VerificationStatus.fromString('VERIFIED'), VerificationStatus.verified);
-      expect(VerificationStatus.fromString('NEW_STATUS'), VerificationStatus.unknown);
+      expect(
+        VerificationStatus.fromString('UNVERIFIED'),
+        VerificationStatus.unverified,
+      );
+      expect(
+        VerificationStatus.fromString('VERIFIED'),
+        VerificationStatus.verified,
+      );
+      expect(
+        VerificationStatus.fromString('NEW_STATUS'),
+        VerificationStatus.unknown,
+      );
 
       expect(SyncState.fromString('PENDING'), SyncState.pending);
-      expect(SyncState.fromString('SERVER_ACKNOWLEDGED'), SyncState.serverAcknowledged);
+      expect(
+        SyncState.fromString('SERVER_ACKNOWLEDGED'),
+        SyncState.serverAcknowledged,
+      );
       expect(SyncState.fromString('INVALID'), SyncState.localOnly);
     });
 

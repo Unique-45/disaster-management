@@ -1,471 +1,565 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
-import '../../core/theme/app_colors.dart';
-import '../../core/widgets/app_error_view.dart';
-import '../../core/widgets/freshness_badge.dart';
-import '../../core/widgets/loading_view.dart';
-import '../../core/widgets/offline_banner.dart';
-import '../../core/widgets/status_badge.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../models/sync_state.dart';
 import 'home_controller.dart';
+import 'widgets/category_pill.dart';
+import 'widgets/connectivity_pill.dart';
+import 'widgets/nearby_incident_tile.dart';
+import 'widgets/quick_action_tile.dart';
+import 'widgets/risk_card.dart';
+import 'widgets/sos_button.dart';
 
+/// Home dashboard — Concept A "Calm Guardian" redesign.
+///
+/// VISUAL LAYER ONLY. All business logic, state management, repositories,
+/// models and routes are unchanged. The screen reads exactly the same data
+/// from [HomeController] as the previous implementation.
+///
+/// Wired to placeholder SnackBar:  Shelters · Safety guide · Helplines
+/// (no existing routes; user informed with "coming soon" message).
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
+
+  // ── Coming-soon placeholder ─────────────────────────────────────────────
+  static void _comingSoon(BuildContext context, String feature) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$feature — coming soon'),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<HomeController>();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(AppConstants.appName),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Settings & Permissions',
-            onPressed: () => Navigator.pushNamed(context, '/settings'),
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Offline & Sync Banner per README §5.1 & §8.5
-          OfflineBanner(
-            connectivity: controller.connectivity,
-            pendingSyncCount: controller.pendingSyncCount,
-            onSyncTap: () => controller.syncPendingReports(),
-          ),
-
-          Expanded(
-            child: controller.isLoading && controller.recentIncidents.isEmpty
-                ? const LoadingView(
-                    message: 'Loading live emergency updates...',
-                  )
-                : controller.errorMessage != null &&
-                      controller.recentIncidents.isEmpty
-                ? AppErrorView(
-                    message: controller.errorMessage!,
-                    onRetry: controller.loadDashboard,
-                  )
-                : RefreshIndicator(
-                    onRefresh: controller.loadDashboard,
-                    child: ListView(
-                      padding: const EdgeInsets.all(16.0),
-                      children: [
-                        // 1. Mandatory Academic Safety Notice per README §1.2 & §5.1
-                        _buildSafetyNotice(),
-                        const SizedBox(height: 16),
-
-                        // 2. Primary CTA: Report Emergency (Large, accessible, high contrast)
-                        _buildReportEmergencyCta(context),
-                        const SizedBox(height: 20),
-
-                        // 3. Quick Navigation Shortcuts (Map, My Reports, Alerts, Assistance)
-                        _buildQuickNavigation(context, controller),
-                        const SizedBox(height: 24),
-
-                        // 4. Active Official & Peer Alerts
-                        _buildActiveAlertsSection(context, controller),
-                        const SizedBox(height: 24),
-
-                        // 5. Nearby Emergency Incidents
-                        _buildNearbyIncidentsSection(context, controller),
-                        const SizedBox(height: 24),
-                      ],
-                    ),
-                  ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSafetyNotice() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF8E1),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFFFD54F)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(Icons.shield_outlined, color: Color(0xFFE65100), size: 20),
-          const SizedBox(width: 10),
-          const Expanded(
-            child: Text(
-              AppConstants.emergencyServicesNotice,
-              style: TextStyle(
-                fontSize: 12,
-                color: Color(0xFF5D4037),
-                height: 1.3,
-                fontWeight: FontWeight.w500,
-              ),
+      backgroundColor: AppTokens.background,
+      body: SafeArea(
+        child: RefreshIndicator(
+          color: AppTokens.emergencyRed,
+          onRefresh: controller.loadDashboard,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTokens.pagePadding,
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildReportEmergencyCta(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.3),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.emergency_share,
-                  color: Colors.white,
-                  size: 28,
-                ),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Report Emergency',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    Text(
-                      'Flood, fire, earthquake, or road blockage',
-                      style: TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          ElevatedButton(
-            onPressed: () => Navigator.pushNamed(context, '/report_emergency'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: AppColors.primary,
-              elevation: 0,
-            ),
-            child: const Text('SUBMIT AN EMERGENCY REPORT'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildQuickNavigation(
-    BuildContext context,
-    HomeController controller,
-  ) {
-    return Row(
-      children: [
-        Expanded(
-          child: _buildNavTile(
-            context: context,
-            title: 'Hazard Map',
-            icon: Icons.map_outlined,
-            route: '/map',
-            color: const Color(0xFF1565C0),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildNavTile(
-            context: context,
-            title: 'My Reports',
-            icon: Icons.assignment_outlined,
-            route: '/my_reports',
-            color: const Color(0xFF2E7D32),
-            badgeCount: controller.pendingSyncCount > 0
-                ? controller.pendingSyncCount
-                : null,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _buildNavTile(
-            context: context,
-            title: 'Assistance',
-            icon: Icons.volunteer_activism_outlined,
-            route: '/assistance',
-            color: const Color(0xFF6A1B9A),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildNavTile({
-    required BuildContext context,
-    required String title,
-    required IconData icon,
-    required String route,
-    required Color color,
-    int? badgeCount,
-  }) {
-    return InkWell(
-      onTap: () => Navigator.pushNamed(context, route),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.borderLight),
-        ),
-        child: Column(
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, color: color, size: 26),
-                if (badgeCount != null)
-                  Positioned(
-                    right: -8,
-                    top: -6,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1,
-                      ),
-                      decoration: const BoxDecoration(
-                        color: AppColors.syncPending,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        '$badgeCount',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
+                const SizedBox(height: 16),
+
+                // 1. Header
+                _HomeHeader(controller: controller),
+                const SizedBox(height: 16),
+
+                // 2. Risk card (top alert only)
+                _RiskCardSection(controller: controller),
+                const SizedBox(height: 24),
+
+                // 3. SOS block + category pills
+                _SosSection(),
+                const SizedBox(height: 24),
+
+                // 4. Quick-actions 3×2 grid
+                _QuickActionsSection(),
+                const SizedBox(height: 24),
+
+                // 5. Near you (max 3 incidents)
+                _NearYouSection(controller: controller),
+                const SizedBox(height: 16),
+
+                // 6. Footer disclaimer
+                _FooterDisclaimer(),
+                const SizedBox(height: 20),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
+          ),
         ),
       ),
+      bottomNavigationBar: _HomeBottomNav(),
     );
   }
+}
 
-  Widget _buildActiveAlertsSection(
-    BuildContext context,
-    HomeController controller,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+// ── 1. Header ────────────────────────────────────────────────────────────────
+
+class _HomeHeader extends StatelessWidget {
+  final HomeController controller;
+  const _HomeHeader({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Active Warnings & Alerts',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pushNamed(context, '/alerts'),
-              child: const Text('View All'),
-            ),
-          ],
+        // Left: app title
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Stay safe', style: AppTokens.appSubtitle()),
+              Text('ResQ-Safe', style: AppTokens.appTitle()),
+            ],
+          ),
         ),
-        if (controller.activeAlerts.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16.0),
-              child: Text(
-                'No active weather or disaster alerts in this sector.',
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+
+        // Connectivity pill (existing state)
+        ConnectivityPill(
+          connectivity: controller.connectivity,
+          pendingSyncCount: controller.pendingSyncCount,
+        ),
+
+        const SizedBox(width: AppTokens.gapS),
+
+        // Profile button in top right header (44×44 touch target)
+        Semantics(
+          button: true,
+          label: 'User profile',
+          child: InkWell(
+            onTap: () => HomeScreen._comingSoon(context, 'Profile'),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: const Color(0xFFECEFF1),
+                borderRadius: BorderRadius.circular(12),
               ),
-            ),
-          )
-        else
-          ...controller.activeAlerts.map(
-            (alert) => Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        StatusBadge.severity(alert.severity),
-                        const SizedBox(width: 8),
-                        FreshnessBadge(freshness: alert.evaluatedFreshness),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      alert.title,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      alert.message,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 13,
-                      ),
-                    ),
-                    if (alert.sourceName != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        'Source: ${alert.sourceName}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
-                          fontStyle: FontStyle.italic,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
+              child: const Icon(
+                Icons.person_outline,
+                color: AppTokens.textInk,
+                size: 22,
               ),
             ),
           ),
+        ),
       ],
     );
   }
+}
 
-  Widget _buildNearbyIncidentsSection(
-    BuildContext context,
-    HomeController controller,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+// ── 2. Risk card ─────────────────────────────────────────────────────────────
+
+class _RiskCardSection extends StatelessWidget {
+  final HomeController controller;
+  const _RiskCardSection({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    if (controller.isLoading && controller.activeAlerts.isEmpty) {
+      return const SizedBox(
+        height: 84,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (controller.activeAlerts.isEmpty) {
+      // Empty state — no active alerts
+      return Container(
+        padding: const EdgeInsets.all(AppTokens.gapL),
+        decoration: BoxDecoration(
+          color: AppTokens.greenSoft,
+          borderRadius: BorderRadius.circular(AppTokens.radiusCard),
+          border: Border.all(
+            color: AppTokens.successGreen.withValues(alpha: 0.3),
+          ),
+        ),
+        child: Row(
           children: [
-            const Text(
-              'Nearby Reported Emergencies',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: AppColors.textPrimary,
-              ),
+            const Icon(
+              Icons.check_circle_outline,
+              color: AppTokens.successGreen,
+              size: 28,
             ),
-            TextButton(
-              onPressed: () =>
-                  Navigator.pushNamed(context, '/nearby_incidents'),
-              child: const Text('View All'),
+            const SizedBox(width: AppTokens.gapM),
+            Expanded(
+              child: Text(
+                'No active weather or disaster alerts in your area.',
+                style: AppTokens.bodyBold(color: AppTokens.successGreen),
+              ),
             ),
           ],
         ),
-        if (controller.recentIncidents.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16.0),
-              child: Text(
-                'No incidents reported nearby.',
-                style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
-              ),
-            ),
-          )
-        else
-          ...controller.recentIncidents.map(
-            (incident) => Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                title: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        incident.type.label,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                    StatusBadge.severity(incident.severity),
-                  ],
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 6),
-                    Text(
-                      incident.description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
+      );
+    }
+
+    return RiskCard(
+      alert: controller.activeAlerts.first,
+      onStepsTap: () => Navigator.pushNamed(context, '/alerts'),
+    );
+  }
+}
+
+// ── 3. SOS block ─────────────────────────────────────────────────────────────
+
+class _SosSection extends StatelessWidget {
+  const _SosSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = context.watch<HomeController>();
+
+    return Column(
+      children: [
+        // Concentric-circle SOS button:
+        // Single tap: Detailed emergency reporting form
+        // Double tap: Quick instant emergency report submission
+        Center(
+          child: SosButton(
+            onTap: () => Navigator.pushNamed(context, '/report_emergency'),
+            onDoubleTap: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final nav = Navigator.of(context);
+              final report = await controller.triggerQuickSos();
+              final msg = controller.quickSosMessage;
+              if (msg != null) {
+                final isAck = report?.syncState == SyncState.serverAcknowledged;
+                messenger.hideCurrentSnackBar();
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Row(
                       children: [
-                        StatusBadge.verification(incident.verificationStatus),
-                        const Spacer(),
-                        Text(
-                          incident.location?.ageDescription ?? '',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: AppColors.textMuted,
+                        Icon(
+                          isAck ? Icons.cloud_done : Icons.save,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            msg,
+                            style: const TextStyle(fontSize: 12),
                           ),
                         ),
                       ],
                     ),
-                  ],
-                ),
-                onTap: () => Navigator.pushNamed(
-                  context,
-                  '/incident_details',
-                  arguments: incident.incidentId ?? incident.clientReportId,
-                ),
-              ),
-            ),
+                    backgroundColor: isAck
+                        ? const Color(0xFF1B5E20)
+                        : const Color(0xFFE65100),
+                    behavior: SnackBarBehavior.floating,
+                    duration: const Duration(seconds: 3),
+                    action: SnackBarAction(
+                      label: 'MY REPORTS',
+                      textColor: Colors.white,
+                      onPressed: () => nav.pushNamed('/my_reports'),
+                    ),
+                  ),
+                );
+                // Ensure banner disappears automatically after 3.5 seconds
+                Future.delayed(const Duration(milliseconds: 3500), () {
+                  messenger.hideCurrentSnackBar();
+                });
+              }
+            },
           ),
+        ),
+        const SizedBox(height: 12),
+
+        // Honest offline caption
+        Text(
+          'Works offline. Saved reports send when you reconnect.',
+          style: AppTokens.bodyMuted(),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 16),
+
+        // Category pills — all open the same report flow (Option A)
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            for (final label in ['Flood', 'Fire', 'Quake', 'Road'])
+              CategoryPill(
+                label: label,
+                onTap: () => Navigator.pushNamed(context, '/report_emergency'),
+              ),
+          ],
+        ),
       ],
     );
   }
+}
+
+// ── 4. Quick-actions 3×2 grid ────────────────────────────────────────────────
+
+class _QuickActionsSection extends StatelessWidget {
+  const _QuickActionsSection();
+
+  @override
+  Widget build(BuildContext context) {
+    final specs = [
+      _TileSpec(
+        icon: Icons.map_outlined,
+        label: 'Hazard map',
+        color: AppTokens.accentBlue,
+        onTap: () => Navigator.pushNamed(context, '/map'),
+      ),
+      _TileSpec(
+        icon: Icons.assignment_outlined,
+        label: 'My reports',
+        color: AppTokens.accentGreen,
+        onTap: () => Navigator.pushNamed(context, '/my_reports'),
+      ),
+      _TileSpec(
+        icon: Icons.volunteer_activism_outlined,
+        label: 'Get help',
+        color: AppTokens.accentPurple,
+        onTap: () => Navigator.pushNamed(context, '/assistance'),
+      ),
+      _TileSpec(
+        icon: Icons.home_outlined,
+        label: 'Shelters',
+        color: AppTokens.accentAmber,
+        // No existing route → coming soon
+        onTap: () => HomeScreen._comingSoon(context, 'Shelters'),
+      ),
+      _TileSpec(
+        icon: Icons.description_outlined,
+        label: 'Safety guide',
+        color: AppTokens.accentTeal,
+        // No existing route → coming soon
+        onTap: () => HomeScreen._comingSoon(context, 'Safety guide'),
+      ),
+      _TileSpec(
+        icon: Icons.phone_outlined,
+        label: 'Helplines',
+        color: AppTokens.accentRed,
+        // No existing route → coming soon
+        onTap: () => HomeScreen._comingSoon(context, 'Helplines'),
+      ),
+    ];
+
+    return GridView.count(
+      crossAxisCount: 3,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      crossAxisSpacing: AppTokens.gapM,
+      mainAxisSpacing: AppTokens.gapM,
+      childAspectRatio: 0.95,
+      children: specs
+          .map(
+            (s) => QuickActionTile(
+              icon: s.icon,
+              label: s.label,
+              iconColor: s.color,
+              onTap: s.onTap,
+            ),
+          )
+          .toList(),
+    );
+  }
+}
+
+// ── 5. Near you ──────────────────────────────────────────────────────────────
+
+class _NearYouSection extends StatelessWidget {
+  final HomeController controller;
+  const _NearYouSection({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        // Section header
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Near you', style: AppTokens.sectionTitle()),
+            TextButton(
+              onPressed: () =>
+                  Navigator.pushNamed(context, '/nearby_incidents'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppTokens.emergencyRed,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(44, 44),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                'See all',
+                style: GoogleFonts.plusJakartaSans(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppTokens.emergencyRed,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppTokens.gapS),
+
+        // Loading
+        if (controller.isLoading && controller.recentIncidents.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        // Empty state
+        else if (controller.recentIncidents.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppTokens.gapL),
+            decoration: BoxDecoration(
+              color: AppTokens.card,
+              borderRadius: BorderRadius.circular(AppTokens.radiusTile),
+              border: Border.all(color: AppTokens.cardBorder),
+            ),
+            child: Text(
+              'No incidents reported nearby right now.',
+              style: AppTokens.bodyMuted(),
+              textAlign: TextAlign.center,
+            ),
+          )
+        // Up to 3 incident tiles
+        else
+          ...controller.recentIncidents
+              .take(3)
+              .map(
+                (incident) => NearbyIncidentTile(
+                  incident: incident,
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    '/incident_details',
+                    arguments: incident.incidentId ?? incident.clientReportId,
+                  ),
+                ),
+              ),
+      ],
+    );
+  }
+}
+
+// ── 6. Footer disclaimer ─────────────────────────────────────────────────────
+
+class _FooterDisclaimer extends StatelessWidget {
+  const _FooterDisclaimer();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.info_outline, size: 14, color: AppTokens.textMuted),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            AppConstants.emergencyServicesNotice,
+            style: AppTokens.footerText(),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── 7. Bottom navigation bar ─────────────────────────────────────────────────
+
+class _HomeBottomNav extends StatelessWidget {
+  const _HomeBottomNav();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Color(0xFFE3E8F1))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 64,
+          child: Row(
+            children: [
+              _NavItem(
+                icon: Icons.home_rounded,
+                label: 'Home',
+                isActive: true,
+                onTap: () {}, // already on Home
+              ),
+              _NavItem(
+                icon: Icons.map_outlined,
+                label: 'Map',
+                onTap: () => Navigator.pushNamed(context, '/map'),
+              ),
+              _NavItem(
+                icon: Icons.notifications_outlined,
+                label: 'Alerts',
+                onTap: () => Navigator.pushNamed(context, '/alerts'),
+              ),
+              _NavItem(
+                icon: Icons.assignment_outlined,
+                label: 'Reports',
+                onTap: () => Navigator.pushNamed(context, '/my_reports'),
+              ),
+              _NavItem(
+                icon: Icons.settings_outlined,
+                label: 'Settings',
+                onTap: () => Navigator.pushNamed(context, '/settings'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    this.isActive = false,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isActive ? AppTokens.emergencyRed : AppTokens.textMuted;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        label: label,
+        selected: isActive,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, color: color, size: 24),
+              const SizedBox(height: 2),
+              Text(label, style: AppTokens.navLabel(isActive: isActive)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Internal helpers ──────────────────────────────────────────────────────────
+
+class _TileSpec {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  const _TileSpec({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
 }

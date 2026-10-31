@@ -22,7 +22,8 @@ class SettingsScreen extends StatelessWidget {
           _buildSettingTile(
             icon: Icons.location_on_outlined,
             title: 'Location Services (GPS)',
-            subtitle: 'Required only when capturing emergency coordinates. Old locations are marked as last-known with age.',
+            subtitle:
+                'Required only when capturing emergency coordinates. Old locations are marked as last-known with age.',
             trailing: const Text(
               'Configured',
               style: TextStyle(
@@ -35,7 +36,8 @@ class SettingsScreen extends StatelessWidget {
           _buildSettingTile(
             icon: Icons.bluetooth_outlined,
             title: 'Bluetooth Communication',
-            subtitle: 'Allows device-to-device emergency alert exchange when cellular and internet connectivity is offline.',
+            subtitle:
+                'Allows device-to-device emergency alert exchange when cellular and internet connectivity is offline.',
             trailing: const Text(
               'Ready',
               style: TextStyle(

@@ -18,7 +18,8 @@ class MockAlertRepository implements AlertRepository {
       AppAlert(
         alertId: 'alt_official_01',
         title: 'Red Warning: Severe Rain & Flash Flood Risk',
-        message: 'Extremely heavy precipitation expected over low-lying river areas during the next 6 hours. Evacuate basement areas.',
+        message:
+            'Extremely heavy precipitation expected over low-lying river areas during the next 6 hours. Evacuate basement areas.',
         severity: Severity.critical,
         sourceType: AlertSourceType.officialMeteorological,
         sourceName: 'India Meteorological Department (IMD)',
@@ -35,7 +36,8 @@ class MockAlertRepository implements AlertRepository {
       AppAlert(
         alertId: 'alt_peer_02',
         title: 'Nearby Alert: Submerged Underpass',
-        message: 'Underpass water level exceeding 4 feet. Multiple vehicles stalled. Avoid this route.',
+        message:
+            'Underpass water level exceeding 4 feet. Multiple vehicles stalled. Avoid this route.',
         severity: Severity.high,
         sourceType: AlertSourceType.peerBluetooth,
         sourceName: 'Nearby Device Relay (Hop: 1)',

@@ -113,7 +113,8 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
                       controller: _msgController,
                       maxLines: 3,
                       decoration: const InputDecoration(
-                        hintText: 'e.g., Can provide 10 clean drinking water cans from safe perimeter...',
+                        hintText:
+                            'e.g., Can provide 10 clean drinking water cans from safe perimeter...',
                       ),
                     ),
                     const SizedBox(height: 16),

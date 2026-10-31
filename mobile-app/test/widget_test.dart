@@ -41,6 +41,7 @@ Widget createTestApp() {
         create: (_) => HomeController(
           emergencyRepository: emergencyRepo,
           alertRepository: alertRepo,
+          locationService: locationService,
         ),
       ),
       ChangeNotifierProvider(
@@ -89,29 +90,31 @@ void main() {
     await tester.pumpWidget(createTestApp());
     await tester.pumpAndSettle();
 
-    // Verify App Title
-    expect(find.text(AppConstants.appName), findsOneWidget);
+    // Verify App Title (Concept A: ResQ-Safe)
+    expect(find.text('ResQ-Safe'), findsOneWidget);
 
     // Verify Mandatory Safety Notice (README §1.2 & §5.1)
     expect(find.text(AppConstants.emergencyServicesNotice), findsOneWidget);
 
-    // Verify Primary CTA: Report Emergency
-    expect(find.text('SUBMIT AN EMERGENCY REPORT'), findsOneWidget);
+    // Verify Primary CTA: SOS / Tap to report
+    expect(find.text('SOS'), findsOneWidget);
+    expect(find.text('Tap to report'), findsOneWidget);
 
     // Verify Navigation Tiles
-    expect(find.text('Hazard Map'), findsOneWidget);
-    expect(find.text('My Reports'), findsOneWidget);
-    expect(find.text('Assistance'), findsOneWidget);
+    expect(find.text('Hazard map'), findsOneWidget);
+    expect(find.text('My reports'), findsOneWidget);
+    expect(find.text('Get help'), findsOneWidget);
   });
 
-  testWidgets('Navigates from Home to Report Emergency screen', (
+  testWidgets('Single-tap on SOS navigates to Report Emergency screen', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(createTestApp());
     await tester.pumpAndSettle();
 
-    // Tap on Report Emergency CTA
-    await tester.tap(find.text('SUBMIT AN EMERGENCY REPORT'));
+    // Single tap on SOS CTA (wait past double-tap window)
+    await tester.tap(find.text('SOS'));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
 
     // Verify Report Emergency screen header and fields
@@ -120,4 +123,35 @@ void main() {
     expect(find.text('2. Severity Level *'), findsOneWidget);
     expect(find.text('3. Description *'), findsOneWidget);
   });
+
+  testWidgets(
+    'Double-tap on SOS triggers Quick SOS submission without opening report screen',
+    (WidgetTester tester) async {
+      await tester.pumpWidget(createTestApp());
+      await tester.pumpAndSettle();
+
+      // Double-tap on SOS button using pointer gestures with distinct pointers
+      final center = tester.getCenter(find.text('SOS'));
+      final gesture1 = await tester.startGesture(center);
+      await gesture1.up();
+      await tester.pump(const Duration(milliseconds: 50));
+      final gesture2 = await tester.startGesture(center);
+      await gesture2.up();
+      // Allow async createReport (400ms) & loadDashboard (200ms) to complete
+      await tester.pump(const Duration(milliseconds: 800));
+      await tester.pumpAndSettle();
+
+      // Ensure detailed report screen was NOT opened
+      expect(find.text('1. Emergency Type *'), findsNothing);
+
+      // Verify Quick SOS feedback message in SnackBar
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.textContaining('Quick SOS'), findsOneWidget);
+
+      // Verify that the banner disappears automatically after 3-4 seconds
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+    },
+  );
 }

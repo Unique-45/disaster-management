@@ -19,6 +19,7 @@ import 'mock/mock_emergency_repository.dart';
 import 'mock/mock_route_repository.dart';
 import 'services/location_service.dart';
 import 'services/photo_service.dart';
+import 'services/speech_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,6 +31,7 @@ void main() {
   final assistanceRepo = MockAssistanceRepository();
   final locationService = MockLocationService();
   final photoService = MockPhotoService();
+  final speechService = AppSpeechService();
 
   runApp(
     MultiProvider(
@@ -41,12 +43,14 @@ void main() {
         Provider<AssistanceRepository>.value(value: assistanceRepo),
         Provider<LocationService>.value(value: locationService),
         Provider<PhotoService>.value(value: photoService),
+        Provider<SpeechService>.value(value: speechService),
 
         // Controllers
         ChangeNotifierProvider(
           create: (_) => HomeController(
             emergencyRepository: emergencyRepo,
             alertRepository: alertRepo,
+            locationService: locationService,
           ),
         ),
         ChangeNotifierProvider(
@@ -54,6 +58,7 @@ void main() {
             emergencyRepository: emergencyRepo,
             locationService: locationService,
             photoService: photoService,
+            speechService: speechService,
           ),
         ),
         ChangeNotifierProvider(

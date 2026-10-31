@@ -19,12 +19,16 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
   final _descController = TextEditingController();
   final _latController = TextEditingController();
   final _lngController = TextEditingController();
+  final _affectedPeopleController = TextEditingController();
+  final _extraNotesController = TextEditingController();
 
   @override
   void dispose() {
     _descController.dispose();
     _latController.dispose();
     _lngController.dispose();
+    _affectedPeopleController.dispose();
+    _extraNotesController.dispose();
     super.dispose();
   }
 
@@ -77,7 +81,7 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                       const SizedBox(height: 16),
                     ],
 
-                    // 1. Emergency Type
+                    // 1. Emergency Type (§4.A)
                     const Text(
                       '1. Emergency Type *',
                       style: TextStyle(
@@ -101,21 +105,86 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                     _buildSeveritySelector(controller),
                     const SizedBox(height: 20),
 
-                    // 3. Description
-                    const Text(
-                      '3. Description *',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
+                    // 3. Description with Speech-to-Text Microphone (§4.C)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          '3. Description *',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
+                        ),
+                        if (controller.isListeningSpeech)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFEBEE),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Row(
+                              children: [
+                                SizedBox(
+                                  width: 8,
+                                  height: 8,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation(
+                                      AppColors.primary,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Recording...',
+                                  style: TextStyle(
+                                    color: AppColors.primary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     TextFormField(
                       controller: _descController,
                       maxLines: 4,
                       maxLength: 500,
-                      decoration: const InputDecoration(
-                        hintText: 'Describe what happened, any immediate hazards, or stranded persons...',
+                      decoration: InputDecoration(
+                        hintText:
+                            'Describe what happened, any immediate hazards, or stranded persons... (Type or tap mic)',
+                        suffixIcon: IconButton(
+                          tooltip: controller.isListeningSpeech
+                              ? 'Stop voice recording'
+                              : 'Tap to speak description (Speech-to-Text)',
+                          icon: Icon(
+                            controller.isListeningSpeech
+                                ? Icons.mic
+                                : Icons.mic_none,
+                            color: controller.isListeningSpeech
+                                ? AppColors.primary
+                                : AppColors.textSecondary,
+                            size: 24,
+                          ),
+                          onPressed: () {
+                            controller.toggleSpeechRecognition(
+                              onTranscribed: (text) {
+                                _descController.text = text;
+                                _descController.selection =
+                                    TextSelection.fromPosition(
+                                      TextPosition(offset: text.length),
+                                    );
+                              },
+                            );
+                          },
+                        ),
                       ),
                       onChanged: (val) => controller.setDescription(val),
                       validator: (val) {
@@ -127,9 +196,29 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                     ),
                     const SizedBox(height: 16),
 
-                    // 4. Location Section
+                    // 4. Additional Information (§4.D - Optional)
                     const Text(
-                      '4. Emergency Location',
+                      '4. Additional Information (Optional)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Provide further details to assist responders. Optional.',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _buildAdditionalDetailsSection(controller),
+                    const SizedBox(height: 20),
+
+                    // 5. Location Section (§4.B)
+                    const Text(
+                      '5. Emergency Location',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
@@ -147,9 +236,9 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                     _buildLocationSection(controller),
                     const SizedBox(height: 20),
 
-                    // 5. Optional Photo Section
+                    // 6. Optional Photo Section
                     const Text(
-                      '5. Photo (Optional)',
+                      '6. Photo (Optional)',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 15,
@@ -167,7 +256,7 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                     _buildPhotoSection(controller),
                     const SizedBox(height: 32),
 
-                    // Submit Button
+                    // Submit Button (§4.E)
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
@@ -283,6 +372,62 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
               onSelected: (_) => controller.setSeverity(sev),
             );
           }).toList(),
+    );
+  }
+
+  Widget _buildAdditionalDetailsSection(ReportEmergencyController controller) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextFormField(
+              controller: _affectedPeopleController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Estimated number of affected people (optional)',
+                prefixIcon: Icon(Icons.people_outline),
+              ),
+              onChanged: (val) {
+                controller.setAffectedPeopleCount(int.tryParse(val.trim()));
+              },
+            ),
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Urgent injuries or medical assistance required',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              value: controller.hasInjuries,
+              activeColor: AppColors.primary,
+              onChanged: (val) => controller.setHasInjuries(val ?? false),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Persons trapped under debris / high water',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              value: controller.isAnyoneTrapped,
+              activeColor: AppColors.primary,
+              onChanged: (val) => controller.setIsAnyoneTrapped(val ?? false),
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _extraNotesController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Additional emergency notes (optional)',
+                hintText:
+                    'Special hazards, landmark identifiers, trapped details...',
+              ),
+              onChanged: (val) => controller.setAdditionalNotes(val),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -557,6 +702,8 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                   onPressed: () {
                     controller.reset();
                     _descController.clear();
+                    _affectedPeopleController.clear();
+                    _extraNotesController.clear();
                   },
                   child: const Text('Submit Another Report'),
                 ),
