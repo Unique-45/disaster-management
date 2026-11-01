@@ -22,6 +22,7 @@ class RoutingConfig:
     # Documented in docs/ROUTING_CONTRACT.md as configuration requiring agreement
     HAZARD_BUFFER_RADIUS_METERS: float = float(os.getenv("ROUTING_HAZARD_RADIUS_METERS", "100.0"))
     STALE_CLOSURE_THRESHOLD_HOURS: float = float(os.getenv("ROUTING_STALE_THRESHOLD_HOURS", "24.0"))
+    AVOID_UNVERIFIED_CLOSURES: bool = True
     
     # Admissibility Safety
     SAFETY_DISCLAIMER: str = (

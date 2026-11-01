@@ -35,9 +35,11 @@ class RouteObstacleClosure(BaseModel):
     description: Optional[str] = None
     locationDescription: Optional[str] = None
     source: Optional[str] = None
+    status: Optional[str] = Field(default="ACTIVE", description="Road condition status: ACTIVE, CLEARED, EXPIRED")
     verificationStatus: Optional[str] = Field(default="UNVERIFIED")
     reportedAt: Optional[str] = None
     expiresAt: Optional[str] = None
+    clearedAt: Optional[str] = None
 
 
 class RouteRequestPayload(BaseModel):

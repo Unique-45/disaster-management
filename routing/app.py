@@ -109,7 +109,7 @@ def calculate_route(payload: RouteRequestPayload):
         closures=closures,
         avoid_closure_ids=payload.avoidRoadClosureIds,
         hazard_radius_meters=CONFIG.HAZARD_BUFFER_RADIUS_METERS,
-        avoid_unverified=payload.avoidUnverified if payload.avoidUnverified is not None else True,
+        avoid_unverified=CONFIG.AVOID_UNVERIFIED_CLOSURES,
         stale_threshold_hours=CONFIG.STALE_CLOSURE_THRESHOLD_HOURS,
     )
     warnings.extend(closure_warnings)
