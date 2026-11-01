@@ -7,6 +7,7 @@ import '../../core/widgets/app_error_view.dart';
 import '../../core/widgets/freshness_badge.dart';
 import '../../core/widgets/loading_view.dart';
 import '../../models/route_result.dart';
+import '../../services/location_service.dart';
 import 'map_controller.dart';
 
 class MapScreen extends StatelessWidget {
@@ -21,14 +22,25 @@ class MapScreen extends StatelessWidget {
         title: const Text('Hazard & Route Map'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'Recalculate route',
-            onPressed: controller.recalculateRoute,
+            icon: controller.isRefreshingLocation
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Icon(Icons.refresh),
+            tooltip: 'Refresh GPS location & route',
+            onPressed: controller.isRefreshingLocation
+                ? null
+                : controller.refreshLocation,
           ),
         ],
       ),
       body: controller.isLoading
-          ? const LoadingView(message: 'Calculating safe route and hazards...')
+          ? const LoadingView(message: 'Acquiring GPS fix and hazards...')
           : controller.errorMessage != null
           ? AppErrorView(
               message: controller.errorMessage!,
@@ -37,6 +49,7 @@ class MapScreen extends StatelessWidget {
           : Column(
               children: [
                 _buildRouteSafetyWarningBanner(controller.currentRoute),
+                _buildPermissionAlertBanner(context, controller),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.all(16),
@@ -45,9 +58,11 @@ class MapScreen extends StatelessWidget {
                       _buildMapVisualPlaceholder(context, controller),
                       const SizedBox(height: 16),
 
-                      // 2. Active Route Card
+                      // 2. Active Route Card or GPS Notice
                       if (controller.currentRoute != null)
-                        _buildRouteCard(controller.currentRoute!),
+                        _buildRouteCard(controller.currentRoute!)
+                      else if (controller.isLocationUnavailable)
+                        _buildNoLocationRouteNotice(context, controller),
                       const SizedBox(height: 16),
 
                       // 3. Map Legend per README §5.6
@@ -83,14 +98,103 @@ class MapScreen extends StatelessWidget {
     );
   }
 
+  Widget _buildPermissionAlertBanner(
+    BuildContext context,
+    MapController controller,
+  ) {
+    if (controller.permissionStatus == LocationPermissionStatus.granted) {
+      return const SizedBox.shrink();
+    }
+
+    final IconData icon;
+    final String message;
+    final String actionText;
+    final VoidCallback onAction;
+
+    switch (controller.permissionStatus) {
+      case LocationPermissionStatus.servicesDisabled:
+        icon = Icons.location_disabled;
+        message = 'Device GPS / Location Services are turned off.';
+        actionText = 'Enable GPS';
+        onAction = controller.openLocationSettings;
+        break;
+      case LocationPermissionStatus.denied:
+        icon = Icons.lock_outline;
+        message = 'Location permission is required to detect your coordinates.';
+        actionText = 'Grant Permission';
+        onAction = controller.requestLocationPermission;
+        break;
+      case LocationPermissionStatus.permanentlyDenied:
+        icon = Icons.settings;
+        message = 'Location permission permanently denied. Enable in Settings.';
+        actionText = 'App Settings';
+        onAction = controller.openAppSettings;
+        break;
+      case LocationPermissionStatus.timeout:
+        icon = Icons.timer_outlined;
+        message = 'GPS satellite request timed out. Retrying may establish fix.';
+        actionText = 'Retry Fix';
+        onAction = controller.refreshLocation;
+        break;
+      case LocationPermissionStatus.unavailable:
+        icon = Icons.warning_amber_rounded;
+        message = 'Device location hardware is unavailable.';
+        actionText = 'Retry';
+        onAction = controller.refreshLocation;
+        break;
+      case LocationPermissionStatus.granted:
+        return const SizedBox.shrink();
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      color: const Color(0xFFFBE9E7),
+      child: Row(
+        children: [
+          Icon(icon, color: const Color(0xFFD84315), size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                fontSize: 12,
+                color: Color(0xFFBF360C),
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: onAction,
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: Text(
+              actionText,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFFD84315),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildMapVisualPlaceholder(
     BuildContext context,
     MapController controller,
   ) {
+    final hasCurrent = controller.hasCurrentGpsLocation;
+    final hasLastKnown = controller.hasLastKnownLocation;
+    final userLoc = controller.userLocation;
+
     return Container(
-      height: 220,
+      height: 230,
       decoration: BoxDecoration(
-        color: const Color(0xFFE0E0E0),
+        color: const Color(0xFFE8EAF6),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border),
       ),
@@ -100,16 +204,50 @@ class MapScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.map, size: 48, color: AppColors.textSecondary),
+                Icon(
+                  Icons.location_on,
+                  size: 40,
+                  color: hasCurrent
+                      ? const Color(0xFF1565C0)
+                      : (hasLastKnown
+                          ? Colors.deepOrange
+                          : AppColors.textSecondary),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  userLoc != null
+                      ? 'Map Centered: ${userLoc.latitude.toStringAsFixed(4)}, ${userLoc.longitude.toStringAsFixed(4)}'
+                      : 'Map Centered on Hazard Zone',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  hasCurrent
+                      ? 'Centered on live device GPS coordinates'
+                      : (hasLastKnown
+                          ? 'Centered on last-known cached coordinates'
+                          : 'Awaiting device GPS fix'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: hasCurrent
+                        ? const Color(0xFF1565C0)
+                        : (hasLastKnown ? Colors.deepOrange : AppColors.textMuted),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Text(
                   '${controller.incidents.length} Hazards Mapped Nearby',
                   style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 const Text(
                   'OpenStreetMap Data • Leaflet / Tile terms compliant',
                   style: TextStyle(fontSize: 10, color: AppColors.textMuted),
@@ -117,42 +255,158 @@ class MapScreen extends StatelessWidget {
               ],
             ),
           ),
-          if (controller.userLocation != null)
-            Positioned(
-              left: 16,
-              bottom: 12,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
+          Positioned(
+            left: 12,
+            bottom: 12,
+            right: 12,
+            child: _buildLocationStatusPill(controller),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLocationStatusPill(MapController controller) {
+    if (controller.hasCurrentGpsLocation) {
+      final loc = controller.userLocation!;
+      final acc = loc.accuracyMeters != null
+          ? ' (±${loc.accuracyMeters!.toStringAsFixed(1)}m)'
+          : '';
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFF1565C0).withValues(alpha: 0.3)),
+          boxShadow: const [
+            BoxShadow(color: Colors.black12, blurRadius: 4),
+          ],
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.my_location,
+              size: 15,
+              color: Color(0xFF1565C0),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Current GPS: ${loc.latitude.toStringAsFixed(4)}, ${loc.longitude.toStringAsFixed(4)}$acc',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF0D47A1),
                 ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: const [
-                    BoxShadow(color: Colors.black12, blurRadius: 4),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.my_location,
-                      size: 14,
-                      color: Color(0xFF1565C0),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'You: ${controller.userLocation!.latitude.toStringAsFixed(3)}, ${controller.userLocation!.longitude.toStringAsFixed(3)}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-        ],
+          ],
+        ),
+      );
+    } else if (controller.hasLastKnownLocation) {
+      final loc = controller.userLocation!;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.deepOrange.withValues(alpha: 0.4)),
+          boxShadow: const [
+            BoxShadow(color: Colors.black12, blurRadius: 4),
+          ],
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.history,
+              size: 15,
+              color: Colors.deepOrange,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Last-known: ${loc.latitude.toStringAsFixed(4)}, ${loc.longitude.toStringAsFixed(4)} [${loc.ageDescription}]',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.deepOrange,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      );
+    } else {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.severityCritical.withValues(alpha: 0.3)),
+          boxShadow: const [
+            BoxShadow(color: Colors.black12, blurRadius: 4),
+          ],
+        ),
+        child: const Row(
+          children: [
+            Icon(
+              Icons.location_off,
+              size: 15,
+              color: AppColors.severityCritical,
+            ),
+            SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                'Location unavailable — live GPS required',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.severityCritical,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  Widget _buildNoLocationRouteNotice(
+    BuildContext context,
+    MapController controller,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.route_outlined, color: AppColors.textMuted, size: 20),
+                SizedBox(width: 8),
+                Text(
+                  'Route Calculation Standby',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Dynamic evacuation routes require current GPS coordinates. When location permission is granted and GPS hardware fix is acquired, a safe route avoiding active hazards will be generated automatically.',
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.my_location, size: 16),
+              label: const Text('Acquire GPS Coordinates'),
+              onPressed: controller.refreshLocation,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -252,10 +506,17 @@ class MapScreen extends StatelessWidget {
               AppColors.severityModerate,
               'Moderate Hazard (Road Blockage)',
             ),
-            _buildLegendItem(const Color(0xFF1565C0), 'Current GPS Location'),
+            _buildLegendItem(
+              const Color(0xFF1565C0),
+              'Current GPS Location (Live Fix)',
+            ),
+            _buildLegendItem(
+              Colors.deepOrange,
+              'Last-known Location (Cached)',
+            ),
             _buildLegendItem(
               AppColors.textMuted,
-              'Last-known Location (Stale)',
+              'Location Unavailable (No GPS Fix)',
             ),
           ],
         ),

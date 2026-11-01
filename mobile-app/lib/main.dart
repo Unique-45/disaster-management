@@ -57,7 +57,9 @@ void main() {
     assistanceRepo = RemoteAssistanceRepository(apiClient: apiClient);
   }
 
-  final locationService = MockLocationService();
+  final LocationService locationService = config.useMockRepositories
+      ? MockLocationService()
+      : DeviceLocationService();
   final photoService = MockPhotoService();
   final speechService = AppSpeechService();
 

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../data/repositories/emergency_repository.dart';
@@ -16,7 +18,10 @@ class MapController extends ChangeNotifier {
   List<EmergencyReport> _incidents = [];
   RouteResult? _currentRoute;
   bool _isLoading = false;
+  bool _isRefreshingLocation = false;
   String? _errorMessage;
+  String? _locationStatusMessage;
+  LocationPermissionStatus _permissionStatus = LocationPermissionStatus.denied;
 
   MapController({
     required EmergencyRepository emergencyRepository,
@@ -26,35 +31,62 @@ class MapController extends ChangeNotifier {
        _routeRepo = routeRepository,
        // ignore: prefer_initializing_formals
        _locationService = locationService {
-    loadMapData();
+    loadMapData(requestPermissionIfNeeded: true);
   }
 
   LocationSnapshot? get userLocation => _userLocation;
   List<EmergencyReport> get incidents => _incidents;
   RouteResult? get currentRoute => _currentRoute;
   bool get isLoading => _isLoading;
+  bool get isRefreshingLocation => _isRefreshingLocation;
   String? get errorMessage => _errorMessage;
+  String? get locationStatusMessage => _locationStatusMessage;
+  LocationPermissionStatus get permissionStatus => _permissionStatus;
 
-  Future<void> loadMapData() async {
+  /// Explicit indicators for location accuracy & origin per specifications
+  bool get hasCurrentGpsLocation =>
+      _userLocation != null &&
+      _userLocation!.isCurrent &&
+      _userLocation!.source == LocationSource.gps;
+
+  bool get hasLastKnownLocation =>
+      _userLocation != null && !_userLocation!.isCurrent;
+
+  bool get isLocationUnavailable => _userLocation == null;
+
+  /// Loads map data, checks/requests location permissions, fetches device GPS,
+  /// and calculates routes based strictly on live device coordinates.
+  Future<void> loadMapData({bool requestPermissionIfNeeded = true}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _userLocation = await _locationService.getCurrentLocation();
+      await _syncDeviceLocation(requestPermissionIfNeeded: requestPermissionIfNeeded);
       _incidents = await _emergencyRepo.getNearbyIncidents();
 
-      // Request a sample dynamic evacuation/safe route per README §11
+      // Calculate dynamic route only when valid coordinates exist
       if (_userLocation != null && _incidents.isNotEmpty) {
-        final target = _incidents.first;
-        if (target.location != null) {
+        EmergencyReport? target;
+        for (final incident in _incidents) {
+          if (incident.location != null) {
+            target = incident;
+            break;
+          }
+        }
+
+        if (target != null && target.location != null) {
           _currentRoute = await _routeRepo.getRoute(
             originLat: _userLocation!.latitude,
             originLng: _userLocation!.longitude,
             destLat: target.location!.latitude,
             destLng: target.location!.longitude,
           );
+        } else {
+          _currentRoute = null;
         }
+      } else {
+        _currentRoute = null;
       }
     } catch (e) {
       _errorMessage = 'Failed to load map overlays and route data.';
@@ -64,7 +96,150 @@ class MapController extends ChangeNotifier {
     }
   }
 
+  /// Internal helper to synchronize GPS coordinates and handle all permission/service states
+  Future<void> _syncDeviceLocation({bool requestPermissionIfNeeded = true}) async {
+    // 1. Check if location services (GPS hardware) are enabled
+    final isServiceEnabled = await _locationService.isLocationServiceEnabled();
+    if (!isServiceEnabled) {
+      _permissionStatus = LocationPermissionStatus.servicesDisabled;
+      _locationStatusMessage =
+          'Location services are disabled. Please turn on GPS in device settings.';
+      _userLocation = await _locationService.getLastKnownLocation();
+      return;
+    }
+
+    // 2. Check current permission status
+    var status = await _locationService.checkPermission();
+    if (status == LocationPermissionStatus.denied && requestPermissionIfNeeded) {
+      status = await _locationService.requestPermission();
+    }
+    _permissionStatus = status;
+
+    // 3. Process permission state
+    switch (_permissionStatus) {
+      case LocationPermissionStatus.granted:
+        try {
+          final liveLocation = await _locationService.getCurrentLocation(
+            timeout: const Duration(seconds: 8),
+          );
+
+          if (liveLocation != null) {
+            _userLocation = liveLocation;
+            final acc = liveLocation.accuracyMeters != null
+                ? ' (±${liveLocation.accuracyMeters!.toStringAsFixed(1)}m)'
+                : '';
+            _locationStatusMessage = 'Current GPS fix active$acc';
+          } else {
+            // Live GPS timed out or unavailable; check for last-known
+            final lastKnown = await _locationService.getLastKnownLocation();
+            if (lastKnown != null) {
+              _userLocation = lastKnown;
+              _locationStatusMessage =
+                  'GPS fix timed out. Using last-known location (${lastKnown.ageDescription}).';
+            } else {
+              _userLocation = null;
+              _locationStatusMessage =
+                  'GPS fix timed out. No cached coordinates available.';
+            }
+          }
+        } on TimeoutException {
+          final lastKnown = await _locationService.getLastKnownLocation();
+          if (lastKnown != null) {
+            _userLocation = lastKnown;
+            _locationStatusMessage =
+                'GPS fix timed out. Using last-known location (${lastKnown.ageDescription}).';
+          } else {
+            _userLocation = null;
+            _locationStatusMessage =
+                'GPS request timed out. Location unavailable.';
+          }
+        }
+        break;
+
+      case LocationPermissionStatus.denied:
+        _userLocation = await _locationService.getLastKnownLocation();
+        _locationStatusMessage =
+            'Location permission denied. Map displayed without live GPS.';
+        break;
+
+      case LocationPermissionStatus.permanentlyDenied:
+        _userLocation = await _locationService.getLastKnownLocation();
+        _locationStatusMessage =
+            'Location permission permanently denied. Enable permissions in App Settings.';
+        break;
+
+      case LocationPermissionStatus.servicesDisabled:
+        _userLocation = await _locationService.getLastKnownLocation();
+        _locationStatusMessage =
+            'Location services disabled. Turn on device GPS.';
+        break;
+
+      case LocationPermissionStatus.timeout:
+        _userLocation = await _locationService.getLastKnownLocation();
+        _locationStatusMessage = 'GPS signal timed out.';
+        break;
+
+      case LocationPermissionStatus.unavailable:
+        _userLocation = await _locationService.getLastKnownLocation();
+        _locationStatusMessage = 'Location hardware unavailable.';
+        break;
+    }
+  }
+
+  /// Triggers a live GPS refresh when the user taps the refresh action
+  Future<void> refreshLocation() async {
+    _isRefreshingLocation = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await _syncDeviceLocation(requestPermissionIfNeeded: true);
+
+      // Recalculate route with updated live coordinates
+      if (_userLocation != null && _incidents.isNotEmpty) {
+        EmergencyReport? target;
+        for (final incident in _incidents) {
+          if (incident.location != null) {
+            target = incident;
+            break;
+          }
+        }
+
+        if (target != null && target.location != null) {
+          _currentRoute = await _routeRepo.getRoute(
+            originLat: _userLocation!.latitude,
+            originLng: _userLocation!.longitude,
+            destLat: target.location!.latitude,
+            destLng: target.location!.longitude,
+          );
+        } else {
+          _currentRoute = null;
+        }
+      } else {
+        _currentRoute = null;
+      }
+    } catch (e) {
+      _errorMessage = 'Failed to refresh GPS coordinates and route.';
+    } finally {
+      _isRefreshingLocation = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> requestLocationPermission() async {
+    await _locationService.requestPermission();
+    await refreshLocation();
+  }
+
+  Future<bool> openAppSettings() async {
+    return await _locationService.openAppSettings();
+  }
+
+  Future<bool> openLocationSettings() async {
+    return await _locationService.openLocationSettings();
+  }
+
   Future<void> recalculateRoute() async {
-    await loadMapData();
+    await refreshLocation();
   }
 }
