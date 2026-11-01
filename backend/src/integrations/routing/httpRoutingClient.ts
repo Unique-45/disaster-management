@@ -77,7 +77,7 @@ export class HttpRoutingClient {
       }
     }
 
-    return {
+    const result: RouteResult = {
       status: routeData.status,
       algorithm: String(routeData.algorithm || 'A_STAR'),
       coordinates: routeData.coordinates,
@@ -85,5 +85,11 @@ export class HttpRoutingClient {
       calculatedAt: routeData.calculatedAt ? String(routeData.calculatedAt) : new Date().toISOString(),
       warnings: Array.isArray(routeData.warnings) ? routeData.warnings.map(String) : []
     };
+
+    if (typeof routeData.estimatedDurationSeconds === 'number') {
+      result.estimatedDurationSeconds = routeData.estimatedDurationSeconds;
+    }
+
+    return result;
   }
 }

@@ -10,7 +10,14 @@ export interface RouteObstacleClosure {
   latitude: number;
   longitude: number;
   description?: string;
+  locationDescription?: string;
   source?: string;
+  status?: string;
+  verificationStatus?: string;
+  reportedAt?: string;
+  expiresAt?: string;
+  clearedAt?: string;
+  radiusMeters?: number;
 }
 
 export interface RouteRequestPayload {
@@ -26,6 +33,7 @@ export interface RouteResult {
   algorithm: string;
   coordinates: RouteCoordinate[];
   distanceMeters: number;
+  estimatedDurationSeconds?: number;
   calculatedAt: string;
   warnings: string[];
 }

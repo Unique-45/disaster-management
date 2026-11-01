@@ -4,6 +4,7 @@ import type { HttpRoutingClient } from '../integrations/routing/httpRoutingClien
 import type { MockRoutingClient } from '../integrations/routing/mockRoutingClient.js';
 import {
   type RouteRequestPayload,
+  type RouteObstacleClosure,
   type RouteResult,
   RoutingTimeoutError,
   RoutingServiceUnavailableError,
@@ -46,7 +47,7 @@ export class RoutingService {
 
   async calculateRoute(input: CalculateRouteRequestInput): Promise<RouteResult> {
     // 1. Resolve active closures from database if requested or avoidRoadClosureIds specified
-    let closuresData: { id: string; latitude: number; longitude: number; description?: string; source?: string }[] = [];
+    let closuresData: RouteObstacleClosure[] = [];
 
     if (input.avoidRoadClosureIds && input.avoidRoadClosureIds.length > 0) {
       try {
@@ -56,13 +57,38 @@ export class RoutingService {
           }
         });
 
-        closuresData = foundClosures.map(c => ({
-          id: c.id,
-          latitude: c.latitude,
-          longitude: c.longitude,
-          description: c.description,
-          source: c.source
-        }));
+        closuresData = foundClosures.map(c => {
+          const closureItem: RouteObstacleClosure = {
+            id: c.id,
+            latitude: c.latitude,
+            longitude: c.longitude,
+            description: c.description,
+            source: c.source,
+            status: c.status,
+            verificationStatus: c.verificationStatus,
+            reportedAt: c.reportedAt instanceof Date ? c.reportedAt.toISOString() : (c.reportedAt ? String(c.reportedAt) : undefined),
+            expiresAt: c.expiresAt instanceof Date ? c.expiresAt.toISOString() : (c.expiresAt ? String(c.expiresAt) : undefined)
+          };
+
+          // Forward clearedAt if available (safe optional compatibility)
+          if ((c as any).clearedAt) {
+            closureItem.clearedAt = (c as any).clearedAt instanceof Date
+              ? (c as any).clearedAt.toISOString()
+              : String((c as any).clearedAt);
+          }
+
+          // Forward radiusMeters if available (safe optional compatibility)
+          if (typeof (c as any).radiusMeters === 'number') {
+            closureItem.radiusMeters = (c as any).radiusMeters;
+          }
+
+          // Forward locationDescription if available (safe optional compatibility)
+          if ((c as any).locationDescription) {
+            closureItem.locationDescription = String((c as any).locationDescription);
+          }
+
+          return closureItem;
+        });
       } catch {
         // Safe database lookup fallback: forward raw IDs if database query fails
       }

@@ -352,3 +352,193 @@ test('Routing: 13. Road closures forwarded to Python routing service', async () 
   assert.equal(mockClient.lastRequestedPayload.closures[0].id, 'closure-101');
   assert.equal(mockClient.lastRequestedPayload.closures[0].description, 'Bridge collapsed');
 });
+
+// 14. Comprehensive closure metadata forwarding
+test('Routing: 14. Comprehensive closure metadata (status, verification, timestamps, radius) forwarded to Python routing service', async () => {
+  const mockClient = new MockRoutingClient();
+  const reportedDate = new Date('2026-11-01T10:00:00.000Z');
+  const expiresDate = new Date('2026-11-01T18:00:00.000Z');
+
+  const mockPrisma = createMockPrismaWithClosures([
+    {
+      id: 'closure-full-meta',
+      latitude: 28.620,
+      longitude: 77.215,
+      description: 'Severe waterlogging at underpass',
+      locationDescription: 'Minto Bridge Underpass',
+      source: 'MUNICIPAL_CORP',
+      status: 'ACTIVE',
+      verificationStatus: 'VERIFIED',
+      reportedAt: reportedDate,
+      expiresAt: expiresDate,
+      radiusMeters: 150
+    }
+  ]);
+
+  const service = new RoutingService(mockClient, mockPrisma);
+  const app = createApp({ routingService: service });
+
+  const res = await request(app)
+    .post('/api/routes')
+    .set('Authorization', `Bearer ${citizenToken}`)
+    .send({
+      start: { latitude: 28.6139, longitude: 77.209 },
+      destination: { latitude: 28.62, longitude: 77.215 },
+      avoidRoadClosureIds: ['closure-full-meta']
+    });
+
+  assert.equal(res.status, 200);
+  const payload = mockClient.lastRequestedPayload;
+  assert.ok(payload);
+  assert.ok(payload.closures);
+  assert.equal(payload.closures.length, 1);
+
+  const closure = payload.closures[0];
+  assert.equal(closure.id, 'closure-full-meta');
+  assert.equal(closure.status, 'ACTIVE');
+  assert.equal(closure.verificationStatus, 'VERIFIED');
+  assert.equal(closure.reportedAt, '2026-11-01T10:00:00.000Z');
+  assert.equal(closure.expiresAt, '2026-11-01T18:00:00.000Z');
+  assert.equal(closure.radiusMeters, 150);
+  assert.equal(closure.locationDescription, 'Minto Bridge Underpass');
+});
+
+// 15. Safe handling of missing optional closure fields
+test('Routing: 15. Missing optional closure fields (expiresAt, clearedAt, radiusMeters) handled safely', async () => {
+  const mockClient = new MockRoutingClient();
+  const mockPrisma = createMockPrismaWithClosures([
+    {
+      id: 'closure-minimal',
+      latitude: 28.611,
+      longitude: 77.205,
+      description: 'Fallen branch',
+      source: 'CITIZEN',
+      status: 'ACTIVE',
+      verificationStatus: 'UNVERIFIED',
+      reportedAt: new Date('2026-11-01T11:00:00.000Z'),
+      expiresAt: null
+    }
+  ]);
+
+  const service = new RoutingService(mockClient, mockPrisma);
+  const app = createApp({ routingService: service });
+
+  const res = await request(app)
+    .post('/api/routes')
+    .set('Authorization', `Bearer ${citizenToken}`)
+    .send({
+      start: { latitude: 28.6139, longitude: 77.209 },
+      destination: { latitude: 28.62, longitude: 77.215 },
+      avoidRoadClosureIds: ['closure-minimal']
+    });
+
+  assert.equal(res.status, 200);
+  const closure = mockClient.lastRequestedPayload?.closures?.[0];
+  assert.ok(closure);
+  assert.equal(closure.id, 'closure-minimal');
+  assert.equal(closure.expiresAt, undefined);
+  assert.equal(closure.clearedAt, undefined);
+  assert.equal(closure.radiusMeters, undefined);
+});
+
+// 16. Explicit clearance status forwarding
+test('Routing: 16. Explicit clearance status (status: CLEARED, clearedAt) forwarded to Python routing service', async () => {
+  const mockClient = new MockRoutingClient();
+  const mockPrisma = createMockPrismaWithClosures([
+    {
+      id: 'closure-cleared',
+      latitude: 28.618,
+      longitude: 77.225,
+      description: 'Debris cleared',
+      source: 'OPERATOR',
+      status: 'CLEARED',
+      verificationStatus: 'VERIFIED',
+      reportedAt: new Date('2026-11-01T08:00:00.000Z'),
+      clearedAt: new Date('2026-11-01T12:00:00.000Z')
+    }
+  ]);
+
+  const service = new RoutingService(mockClient, mockPrisma);
+  const app = createApp({ routingService: service });
+
+  const res = await request(app)
+    .post('/api/routes')
+    .set('Authorization', `Bearer ${citizenToken}`)
+    .send({
+      start: { latitude: 28.6139, longitude: 77.209 },
+      destination: { latitude: 28.62, longitude: 77.215 },
+      avoidRoadClosureIds: ['closure-cleared']
+    });
+
+  assert.equal(res.status, 200);
+  const closure = mockClient.lastRequestedPayload?.closures?.[0];
+  assert.ok(closure);
+  assert.equal(closure.status, 'CLEARED');
+  assert.equal(closure.clearedAt, '2026-11-01T12:00:00.000Z');
+});
+
+// 17. Operator rejection forwarding (invalidated closure)
+test('Routing: 17. Operator rejection (verificationStatus: REJECTED) forwarded to Python routing service', async () => {
+  const mockClient = new MockRoutingClient();
+  const mockPrisma = createMockPrismaWithClosures([
+    {
+      id: 'closure-rejected',
+      latitude: 28.618,
+      longitude: 77.225,
+      description: 'False report of flooding',
+      source: 'CITIZEN',
+      status: 'ACTIVE',
+      verificationStatus: 'REJECTED',
+      reportedAt: new Date('2026-11-01T08:00:00.000Z')
+    }
+  ]);
+
+  const service = new RoutingService(mockClient, mockPrisma);
+  const app = createApp({ routingService: service });
+
+  const res = await request(app)
+    .post('/api/routes')
+    .set('Authorization', `Bearer ${citizenToken}`)
+    .send({
+      start: { latitude: 28.6139, longitude: 77.209 },
+      destination: { latitude: 28.62, longitude: 77.215 },
+      avoidRoadClosureIds: ['closure-rejected']
+    });
+
+  assert.equal(res.status, 200);
+  const closure = mockClient.lastRequestedPayload?.closures?.[0];
+  assert.ok(closure);
+  assert.equal(closure.verificationStatus, 'REJECTED');
+});
+
+// 18. HttpRoutingClient preserves and forwards estimatedDurationSeconds
+test('Routing: 18. HttpRoutingClient parses and preserves estimatedDurationSeconds from Python response', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: 'ROUTE_FOUND',
+        algorithm: 'A_STAR',
+        coordinates: [[77.209, 28.6139], [77.215, 28.62]],
+        distanceMeters: 1540.5,
+        estimatedDurationSeconds: 125.4,
+        calculatedAt: '2026-11-01T12:00:00.000Z',
+        warnings: ['Safety notice']
+      })
+    } as any);
+
+    const client = new HttpRoutingClient({ baseUrl: 'http://localhost:5001' });
+    const result = await client.calculateRoute({
+      start: { latitude: 28.6139, longitude: 77.209 },
+      destination: { latitude: 28.62, longitude: 77.215 }
+    });
+
+    assert.equal(result.status, 'ROUTE_FOUND');
+    assert.equal(result.distanceMeters, 1540.5);
+    assert.equal(result.estimatedDurationSeconds, 125.4);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

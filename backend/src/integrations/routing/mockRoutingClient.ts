@@ -44,6 +44,7 @@ export class MockRoutingClient {
         [payload.destination.longitude, payload.destination.latitude]
       ],
       distanceMeters: 1200,
+      estimatedDurationSeconds: 72,
       calculatedAt: new Date().toISOString(),
       warnings: []
     };
