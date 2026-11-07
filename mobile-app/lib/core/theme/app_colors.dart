@@ -13,7 +13,7 @@ class AppColors {
   static const Color primaryLight = Color(0xFFFF5F52);
 
   // Backgrounds & Surfaces
-  static const Color background = Color(0xFFF7F9FA);
+  static const Color background = Color(0xFFF3F6FA);
   static const Color surface = Colors.white;
   static const Color surfaceVariant = Color(0xFFECEFF1);
 

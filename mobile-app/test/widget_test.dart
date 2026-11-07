@@ -13,6 +13,7 @@ import 'package:mobile_app/features/incident_details/incident_details_controller
 import 'package:mobile_app/features/map/map_controller.dart';
 import 'package:mobile_app/features/my_reports/my_reports_controller.dart';
 import 'package:mobile_app/features/nearby_incidents/nearby_incidents_controller.dart';
+import 'package:mobile_app/features/profile/profile_controller.dart';
 import 'package:mobile_app/features/report_emergency/report_emergency_controller.dart';
 import 'package:mobile_app/mock/mock_alert_repository.dart';
 import 'package:mobile_app/mock/mock_emergency_repository.dart';
@@ -77,6 +78,12 @@ Widget createTestApp() {
       ),
       ChangeNotifierProvider(
         create: (_) => AlertsController(alertRepository: alertRepo),
+      ),
+      ChangeNotifierProvider(
+        create: (_) => ProfileController(
+          emergencyRepository: emergencyRepo,
+          alertRepository: alertRepo,
+        ),
       ),
     ],
     child: const DisasterApp(),

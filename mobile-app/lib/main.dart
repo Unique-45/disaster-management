@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -20,6 +21,7 @@ import 'features/incident_details/incident_details_controller.dart';
 import 'features/map/map_controller.dart';
 import 'features/my_reports/my_reports_controller.dart';
 import 'features/nearby_incidents/nearby_incidents_controller.dart';
+import 'features/profile/profile_controller.dart';
 import 'features/report_emergency/report_emergency_controller.dart';
 import 'mock/mock_alert_repository.dart';
 import 'mock/mock_emergency_repository.dart';
@@ -31,8 +33,9 @@ import 'services/speech_service.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Load configuration (defaults to real HTTP repositories connecting to backend)
-  const useMock = bool.fromEnvironment('USE_MOCK', defaultValue: false);
+  // Load configuration: defaults to mock on Web or when USE_MOCK is set
+  const bool hasMockFlag = bool.hasEnvironment('USE_MOCK');
+  final bool useMock = hasMockFlag ? const bool.fromEnvironment('USE_MOCK') : kIsWeb;
   final config = AppConfig.development(useMock: useMock);
 
   final EmergencyRepository emergencyRepo;
@@ -118,6 +121,12 @@ void main() {
         ),
         ChangeNotifierProvider(
           create: (_) => AlertsController(alertRepository: alertRepo),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => ProfileController(
+            emergencyRepository: emergencyRepo,
+            alertRepository: alertRepo,
+          ),
         ),
       ],
       child: const DisasterApp(),

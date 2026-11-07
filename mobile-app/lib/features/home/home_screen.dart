@@ -41,45 +41,60 @@ class HomeScreen extends StatelessWidget {
     final controller = context.watch<HomeController>();
 
     return Scaffold(
-      backgroundColor: AppTokens.background,
-      body: SafeArea(
-        child: RefreshIndicator(
-          color: AppTokens.emergencyRed,
-          onRefresh: controller.loadDashboard,
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppTokens.pagePadding,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 16),
+      body: Container(
+        decoration: const BoxDecoration(
+          color: AppTokens.background,
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: [0.0, 0.18, 0.45, 1.0],
+            colors: [
+              Color(0xFFD6E7F8), // Soft sky-blue wash at the top matching profile
+              Color(0xFFE8F1FA),
+              Color(0xFFF2F5F9),
+              Color(0xFFF3F6FA),
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: RefreshIndicator(
+            color: AppTokens.emergencyRed,
+            onRefresh: controller.loadDashboard,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.pagePadding,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 16),
 
-                // 1. Header
-                _HomeHeader(controller: controller),
-                const SizedBox(height: 16),
+                  // 1. Header
+                  _HomeHeader(controller: controller),
+                  const SizedBox(height: 16),
 
-                // 2. Risk card (top alert only)
-                _RiskCardSection(controller: controller),
-                const SizedBox(height: 24),
+                  // 2. Risk card (top alert only)
+                  _RiskCardSection(controller: controller),
+                  const SizedBox(height: 24),
 
-                // 3. SOS block + category pills
-                _SosSection(),
-                const SizedBox(height: 24),
+                  // 3. SOS block + category pills
+                  _SosSection(),
+                  const SizedBox(height: 24),
 
-                // 4. Quick-actions 3×2 grid
-                _QuickActionsSection(),
-                const SizedBox(height: 24),
+                  // 4. Quick-actions 3×2 grid
+                  _QuickActionsSection(),
+                  const SizedBox(height: 24),
 
-                // 5. Near you (max 3 incidents)
-                _NearYouSection(controller: controller),
-                const SizedBox(height: 16),
+                  // 5. Near you (max 3 incidents)
+                  _NearYouSection(controller: controller),
+                  const SizedBox(height: 16),
 
-                // 6. Footer disclaimer
-                _FooterDisclaimer(),
-                const SizedBox(height: 20),
-              ],
+                  // 6. Footer disclaimer
+                  _FooterDisclaimer(),
+                  const SizedBox(height: 20),
+                ],
+              ),
             ),
           ),
         ),
@@ -124,7 +139,7 @@ class _HomeHeader extends StatelessWidget {
           button: true,
           label: 'User profile',
           child: InkWell(
-            onTap: () => HomeScreen._comingSoon(context, 'Profile'),
+            onTap: () => Navigator.pushNamed(context, '/profile'),
             borderRadius: BorderRadius.circular(12),
             child: Container(
               width: 44,

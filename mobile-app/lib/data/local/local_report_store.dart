@@ -1,12 +1,39 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import '../../models/emergency.dart';
 
 abstract class LocalReportStore {
   Future<List<EmergencyReport>> loadReports();
   Future<void> saveReports(List<EmergencyReport> reports);
   Future<void> clear();
+}
+
+/// In-memory store used on Flutter Web or during tests where local filesystem is unavailable.
+class InMemoryReportStore implements LocalReportStore {
+  final List<EmergencyReport> _reports = [];
+
+  InMemoryReportStore([List<EmergencyReport>? initial]) {
+    if (initial != null) {
+      _reports.addAll(initial);
+    }
+  }
+
+  @override
+  Future<List<EmergencyReport>> loadReports() async => List.unmodifiable(_reports);
+
+  @override
+  Future<void> saveReports(List<EmergencyReport> reports) async {
+    _reports.clear();
+    _reports.addAll(reports);
+  }
+
+  @override
+  Future<void> clear() async {
+    _reports.clear();
+  }
 }
 
 class FileReportStore implements LocalReportStore {
@@ -16,7 +43,12 @@ class FileReportStore implements LocalReportStore {
 
   /// Creates a store with a default location.
   /// On Android, falls back from app files dir to system temp dir.
-  static FileReportStore defaultStore({String? customPath}) {
+  /// On Web, returns an InMemoryReportStore to prevent dart:io runtime crashes.
+  static LocalReportStore defaultStore({String? customPath}) {
+    if (kIsWeb) {
+      return InMemoryReportStore();
+    }
+
     if (customPath != null) {
       return FileReportStore(File(customPath));
     }

@@ -10,7 +10,7 @@ class AppTokens {
   AppTokens._();
 
   // ── Colours ────────────────────────────────────────────────────────────────
-  static const Color background = Color(0xFFF4F6FA);
+  static const Color background = Color(0xFFF3F6FA);
   static const Color card = Color(0xFFFFFFFF);
   static const Color cardBorder = Color(0xFFE3E8F1);
 
