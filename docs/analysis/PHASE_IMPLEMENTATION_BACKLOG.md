@@ -1,0 +1,109 @@
+# Phase Implementation Backlog — ResQ-Safe 360
+
+**30 November 2026.** Proposed work sequence derived from master SRS §16 and the [195-requirement source matrix](SRS_CODE_GAP_ANALYSIS.md). It is a recommendation, not an approved scope, schedule, architecture or staffing assignment. No application code was changed and no tests were run during this analysis. **Do not present any phase as complete.** See [Critical Blockers](CRITICAL_BLOCKERS.md) for source evidence and affected IDs. SRS §22 OD-01–18 are pending; approval records must precede policy-dependent implementation or operational claims. Phase 8 verification applies to every enabled requirement.
+
+## Release gates and priorities
+
+| Priority | Gate | Why it precedes operational use |
+|---|---|---|
+| P0 | CB-01 location, CB-02 identity/access, CB-03 contracts, CB-04 truthful offline/SOS states | A connected emergency workflow can fabricate a dispatch position, grant role tokens by known ID, reject client requests, or overstate receipt. |
+| P0 before routing use | CB-06 real graph/closure policy and no-route semantics | Synthetic graph and straight-line fallback cannot be presented as safe routes. |
+| P0 before peer claims | CB-05 real Bluetooth/device protocol | The only found gateway is a mock. |
+| P1 | CB-07 independent outcomes, CB-08 schema plan, CB-09 pagination, CB-10 mock separation, CB-11 integrated verification | Protect record integrity, policy and release evidence. |
+
+## Phase 1 — Contract, identity and data foundation
+
+**Goal:** establish a reviewable connected baseline contract before changing client behavior. **Primary SRS set:** FR-CIT-01, FR-ADM-01/08/11, FR-INTG-01–04, FR-API-01–03 and SRS §15.2 Phase 1 NFRs; Phase 8 remains secondary.
+
+| Work ID | Action and source issue | Dependencies / approval | Acceptance and evidence |
+|---|---|---|---|
+| P1-01 | Inventory every active client and endpoint; publish versioned report, assistance, route, status/error/timestamp contract. Reconcile mobile `origin`/backend `start`, mobile `offerType`/backend `assistanceType`, dashboard `type`/backend `incidentType`, and response envelopes. | OD-15; CB-03 | Contract fixtures and producer/consumer tests cover mobile, dashboard, backend, routing, offline retries and any approved gateway. |
+| P1-02 | Replace user-ID token issuance and fixed dashboard role IDs with approved proof of identity; add session expiry/revocation and current role checks. | OD-02/14; CB-02 | Unauthorized, inactive, revoked, role-changed and recovery cases fail safely; legitimate client login succeeds. |
+| P1-03 | Define field/resource/jurisdiction policy for public incident, assistance, assignment and photo data, then enforce server side. | OD-02/14; CB-02 | Cross-user/team/jurisdiction and anonymous negative tests; audit of sensitive access. |
+| P1-04 | Approve nullable/missing location contract, accuracy/provenance fields and historical-data review plan. Prepare additive Prisma/MySQL migration, backfill, rollout and rollback; do not infer bad history by coordinate equality. | OD-03/16; CB-01/08 | Migration tested on disposable data; absent/current/last-known/manual readback contracts; rollback procedure recorded. |
+| P1-05 | Correct cursor pagination for incidents, assistance, road closures and assignments after a failing multi-page test. | CB-09; no owner policy needed | No skipped/duplicated items across page boundaries and sort ties. |
+| P1-06 | Add API rate/abuse protection and privacy-safe request correlation. | OD-02/17; NFR-SEC-07/OBSERV-01 | Limits, emergency priority behavior and redacted logs tested under load. |
+
+**Exit:** P1-01–04 contracts and security review approved; source-only tests cannot substitute for integrated proof.
+
+## Phase 2 — Connected reporting, SOS and authority workflow
+
+**Goal:** a truthful end-to-end connected report and authority workflow. **Primary SRS set:** FR-CIT-02–08/10, FR-SOS-01–06, FR-LOC-01–04, FR-ADM-02–07/10, FR-RES-01–08 and Phase 2 NFRs.
+
+| Work ID | Action | Dependencies / approval | Acceptance and evidence |
+|---|---|---|---|
+| P2-01 | Remove fixed coordinates and inferred GPS/0,0 in mobile submit/readback; preserve unavailable, source, timestamp and accuracy. Gate map/route/assignment on approved confidence. | P1-04; OD-03; CB-01 | Device/API E2E for denied permission, missing/last-known/manual location and dispatch prohibition. |
+| P2-02 | Align report/SOS payload, acknowledgement envelope and UI wording; validate a real backend ACK before marking server-acknowledged. Implement safe single/double-tap/cancel policy. | P1-01/02; OD-06; CB-04 | One logical report per action, cancelled action not sent, 2xx malformed/timeout not shown as ACK, accessible alternative tested. |
+| P2-03 | Specify and build SOS recipient eligibility, channels and per-recipient attempt/provider/device/display/user ACK states. | OD-06/14/15; identity/access gate | Failed, pending, delayed and unacknowledged states visible; no dispatch claim from send attempt. |
+| P2-04 | Reconcile dashboard filters, role values, live/mock presentation and protected actions; ensure errors do not silently display demo data as operational. | P1-01/02/03; CB-03/10 | Browser/API integration for filters, role denial, empty/offline/error and identity scope. |
+| P2-05 | Separate incident verification, status history, responder field update, assignment progress, outcome claim and independent confirmation. Add assigned-team/jurisdiction checks. | OD-02/11/15; CB-07 | Unauthorized update denied; claim and verified outcome remain distinct with reviewer/audit trail. |
+| P2-06 | Verify upload and evidence handling before enabling photo claims. | OD-14; NFR-SEC-06 | Type/size/content/ownership, partial upload and retrieval authorization tests. |
+
+**Exit:** connected mobile/backend/dashboard acceptance on one integrated revision, with location/auth/receipt blockers closed; owner decides actual MVP inclusion under OD-01.
+
+## Phase 3 — Offline, nearby communication and gateway
+
+**Primary SRS set:** FR-OFF-01–12, FR-BT-01–12, FR-COM-01–06 and Phase 3 NFRs.
+
+| Work ID | Action | Dependencies / approval | Acceptance and evidence |
+|---|---|---|---|
+| P3-01 | Replace silent native JSON write failure with durable, protected and observable queue storage; define supported Web guarantee or disclose limitation. | OD-04/14; P1-04 | Restart, crash, quota, corrupt store, denied storage and Web reload tests. No lost unacknowledged emergency item. |
+| P3-02 | Unify client retry with backend batch/idempotency contract; bounded backoff, expiry, conflicts, per-item/attachment state and operator recovery. | OD-04/15; P1-01 | Interrupted and duplicate retries converge to one logical record; permanent 4xx stops retry; unresolved data retained. |
+| P3-03 | Define distinct internet, local Wi-Fi, Bluetooth peer and emergency-gateway paths and receipt boundaries. | OD-05/15; P1-01 | Message ID/provenance/expiry and ACK transition tests for each enabled path. |
+| P3-04 | Implement real compatible-device Bluetooth transport, trust, confidentiality/integrity, replay/hop/battery limits and permissions. | OD-05/14; device matrix | Real-device tests across supported OS/hardware, interruption/background suspension, expiry and gateway handoff. Mock data clearly labeled. |
+
+**Exit:** no operational Bluetooth/offline claim without real-device and restart evidence. Direct Wi-Fi/gateway remain conditional on owner scope.
+
+## Phase 4 — Alerts, observations and routing
+
+**Primary SRS set:** FR-CIT-09/13, FR-ADM-09, FR-INT-01–08, FR-OBS-01–05, FR-ROUTE-01–08 and Phase 4 NFRs.
+
+| Work ID | Action | Dependencies / approval | Acceptance and evidence |
+|---|---|---|---|
+| P4-01 | Select authorized external weather/disaster source, validity/freshness and update/cancellation policy; remove mock default from operational path. | OD-07/14; CB-10 | Provider integration with stale, expired, cancelled, unavailable and untrusted-source fixtures. |
+| P4-02 | Define structured community observations distinct from official alerts; preserve provenance, time, accuracy, evidence and review/expiry history. | OD-03/11/14/16 | Citizen and official records cannot be confused; correction/duplicate/clear operations auditable. |
+| P4-03 | Select approved road graph/closure source and versioning; define hard closure constraints and freshness. Retain A* as algorithm baseline, not RL. | OD-07/08; CB-06 | Outside-coverage, stale graph, prohibited closure, no-route and alternative-route tests on realistic fixtures. |
+| P4-04 | Fix mobile route request/response contract and remove `ROUTE_FOUND` straight-line fallback; show server calculation time and uncertainty. | P1-01; P4-03 | Real HTTP no-route, invalid, timeout and successful route tests; no false safety guarantee. |
+| P4-05 | Define approved alert targeting/notification semantics, keeping source alert distinct from citizen observation. | OD-07/14/15 | Recipient eligibility, consent, channel failure and freshness tests. |
+
+## Phase 5 — Four independent AI/ML modules
+
+**Primary SRS set:** FR-AI-RL-01–03, FR-AI-UDR-01–03, FR-AI-RP-01–03, FR-AI-CORE-01–03 and Phase 5 NFRs. **Current source:** only conventional A* routing; no implementation evidence for any of the four modules.
+
+| Work ID | Action | Dependencies / approval | Acceptance and evidence |
+|---|---|---|---|
+| P5-01 | Define RL environment, state, action, transition, reward, constraints and task-matched baseline; prohibit operational direction absent separate approval. | OD-09/18; P4-03 if routing task | Reproducible scenarios, same-task baseline, negative/adverse results and safety constraint tests. |
+| P5-02 | Specify User Data Analysis and Report outputs, user/data permissions, provenance, retention and limitation display. | OD-10/14/18 | Approved dataset/purpose, minimization, access and reproducible evaluation. |
+| P5-03 | Specify Rescue Prioritisation criteria, explainability, authorized human review/override, bias and audit. | OD-10/18; P2-05 | Recommendations cannot auto-verify/dispatch; override and disparate-impact tests. |
+| P5-04 | Build Central AI Integration only if modules and consumers are approved, with versioned outputs and failure boundaries. | OD-18; P5-01–03 as applicable | Module identity/version, stale/unavailable state and least-privilege tests. |
+
+## Phase 6 — Assistance, independent verification and points
+
+**Primary SRS set:** FR-CIT-11–12, FR-ASSIST-01–05, FR-VER-01–04, FR-WAL-01–13, FR-PEN-01–04, FR-LB-01–02 and Phase 6 NFRs.
+
+| Work ID | Action | Dependencies / approval | Acceptance and evidence |
+|---|---|---|---|
+| P6-01 | Fix assistance mobile/backend schema and authentication; restrict low-risk categories; keep offers separate from rescue dispatch. | P1-01/02; OD-11/15; CB-03 | Connected offer succeeds; unauthorized/dangerous offer denied; offline failure remains pending. |
+| P6-02 | Add independent contribution/assistance review, dispute/unable-to-verify/appeal and alternate recipient-unreachable procedure. | OD-11/12/14/16; P2-05 | Self-review and conflicted review denied; evidence, rationale, notice and history retained. |
+| P6-03 | Design and migrate immutable non-monetary points ledger with source/action uniqueness, policy version, pending/available/reversed totals and reconciliation. | OD-11/12/16; P6-02 | Exactly-once credit, reversal linked to original, no direct balance edits, recovery/reconciliation tests. |
+| P6-04 | Keep redemption/withdrawal disabled unless funding, legal, provider and payment-policy approvals are recorded; if approved, specify separate money ledger and reservation lifecycle. | OD-13; FR-WAL-03/11/12 | Disabled path verified; conditional provider/settlement tests only after approval. |
+| P6-05 | Build penalty due process, independent appeals, protected leaderboard/recognition and reward notifications only after policy approval. | OD-12/14; P6-02/03 | Honest errors do not auto-penalize; privacy and appeal tests; mock profile values removed from operational path. |
+
+## Phase 7 — Learning, missing persons, compensation and lifecycle
+
+**Primary SRS set:** FR-LEARN-01–03, FR-MP-01–04, FR-COMP-01–04, FR-REC-01–04, FR-LIFE-01–02, FR-POLL-01 and Phase 7 NFRs. These are conditional/owner-scoped; no implemented models/routes were found for missing-person, compensation or polls.
+
+| Work ID | Action | Dependencies / approval | Acceptance and evidence |
+|---|---|---|---|
+| P7-01 | Develop reviewed, localized/accessibility-tested Learning Centre content and offline essential instructions with version/expiry. | OD-01/14 | Content-owner signoff, offline update, captions/localization and stale-content tests. |
+| P7-02 | Define restricted missing-person cases/sightings, child/vulnerable-person safeguards, field/photo access, disclosure audit and deletion. | OD-14/16; lawful authority | Purpose-bound access and identity-review tests before collection. |
+| P7-03 | Define compensation facilitation with administering authority, secure documents and authority-supplied status; do not imply eligibility/payment promise. | OD-14/16; authority integration | Reference/status, access, deletion and failed-provider tests. |
+| P7-04 | Define relief/recovery actor and receipt boundaries; decide whether polls are in scope with independent consent/audience policy. | OD-01/14 | State/history and consent tests for only approved workflows. |
+
+## Phase 8 — Integrated verification and operational decision
+
+**Applies to every enabled FR/NFR.** Assemble one approved revision containing mobile, backend, dashboard and routing; resolve branch drift. Run actual build/unit/contract/integration/E2E/security/device tests, Prisma migration on disposable MySQL, backup/restore, load/battery tests, and accessibility checks. Record commands, environment, commit hashes, date, failures and retests in `docs/testing/TEST_REPORT.md`; the current report is a blank evidence template. Approve deployment topology, availability/RTO/RPO, monitoring, incident response and release language under OD-17. No emergency-operational release while any applicable P0 gate is open. This analysis executed **zero** tests and provides no release signoff.
+
+## Owner approval queue
+
+OD-01: MVP and conditional phases; OD-02: identity/roles/jurisdiction; OD-03: unavailable location/dispatch; OD-04: durable offline/Web scope; OD-05: nearby/gateway protocol/device matrix; OD-06: SOS gesture/cancel/notification; OD-07: alert/road data providers; OD-08: route objective/hard constraints; OD-09: RL task/baseline; OD-10: analysis/prioritisation authority; OD-11: independent verification; OD-12: points/penalties/appeals; OD-13: redemption; OD-14: privacy/safeguarding; OD-15: shared API/status contract; OD-16: schema/migration/backfill/rollback; OD-17: deployment/recovery/monitoring; OD-18: AI integration scope. Recommendations in this backlog do not resolve these decisions.
