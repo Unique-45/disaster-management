@@ -1,0 +1,145 @@
+import type { RequestHandler } from 'express';
+import { IncidentService } from '../services/incident.service.js';
+import { createReportSchema, listReportsQuerySchema } from '../validators/incident.validator.js';
+import { updateIncidentStatusSchema } from '../validators/lifecycle.validator.js';
+import { ValidationError, UnauthorizedError } from '../utils/errors.js';
+
+export class IncidentController {
+  private service: IncidentService;
+
+  constructor(service?: IncidentService) {
+    this.service = service ?? new IncidentService();
+  }
+
+  createReport: RequestHandler = async (req, res, next) => {
+    try {
+      const parseResult = createReportSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        const details = parseResult.error.errors.map((err) => ({
+          field: err.path.join('.'),
+          message: err.message
+        }));
+        throw new ValidationError('Validation failed for emergency report', details);
+      }
+
+      const result = await this.service.createReport(
+        parseResult.data,
+        req.user,
+        res.locals.requestId
+      );
+
+      const statusCode = result.duplicate ? 200 : 201;
+
+      res.status(statusCode).json({
+        success: true,
+        data: result,
+        requestId: res.locals.requestId
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateStatus: RequestHandler = async (req, res, next) => {
+    try {
+      if (!req.user) {
+        throw new UnauthorizedError('Authentication required to update incident status');
+      }
+
+      const idParam = req.params.id;
+      const id = Array.isArray(idParam) ? idParam[0] : idParam;
+      if (!id) {
+        throw new ValidationError('Incident ID is required');
+      }
+
+      const parseResult = updateIncidentStatusSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        const details = parseResult.error.errors.map((err) => ({
+          field: err.path.join('.'),
+          message: err.message
+        }));
+        throw new ValidationError('Validation failed for status update', details);
+      }
+
+      const result = await this.service.updateIncidentStatus(
+        id,
+        parseResult.data,
+        req.user,
+        res.locals.requestId
+      );
+
+      res.status(200).json({
+        success: true,
+        data: result,
+        requestId: res.locals.requestId
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getHistory: RequestHandler = async (req, res, next) => {
+    try {
+      const idParam = req.params.id;
+      const id = Array.isArray(idParam) ? idParam[0] : idParam;
+      if (!id) {
+        throw new ValidationError('Incident ID is required');
+      }
+
+      const history = await this.service.getIncidentHistory(id);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          items: history
+        },
+        requestId: res.locals.requestId
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getReportById: RequestHandler = async (req, res, next) => {
+    try {
+      const idParam = req.params.id;
+      const id = Array.isArray(idParam) ? idParam[0] : idParam;
+      if (!id) {
+        throw new ValidationError('Report ID is required');
+      }
+
+      const report = await this.service.getReportById(id, req.user);
+
+      res.status(200).json({
+        success: true,
+        data: report,
+        requestId: res.locals.requestId
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  listReports: RequestHandler = async (req, res, next) => {
+    try {
+      const parseResult = listReportsQuerySchema.safeParse(req.query);
+      if (!parseResult.success) {
+        const details = parseResult.error.errors.map((err) => ({
+          field: err.path.join('.'),
+          message: err.message
+        }));
+        throw new ValidationError('Invalid query parameters', details);
+      }
+
+      const result = await this.service.listReports(parseResult.data, req.user);
+
+      res.status(200).json({
+        success: true,
+        data: result,
+        requestId: res.locals.requestId
+      });
+    } catch (error) {
+      next(error);
+    }
+  };
+}

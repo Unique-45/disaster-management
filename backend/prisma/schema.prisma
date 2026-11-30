@@ -1,0 +1,275 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  CITIZEN
+  RESPONDER
+  OPERATOR
+  ADMIN
+}
+
+enum IncidentType {
+  FLOOD
+  FIRE
+  EARTHQUAKE
+  LANDSLIDE
+  ROAD_BLOCKAGE
+  MEDICAL
+  OTHER
+}
+
+enum SeverityLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+  UNKNOWN
+}
+
+enum LocationSource {
+  GPS
+  USER_PIN
+  LAST_KNOWN
+}
+
+enum IncidentStatus {
+  RECEIVED
+  UNDER_REVIEW
+  VERIFIED
+  ASSIGNED
+  IN_PROGRESS
+  RESOLVED
+  REJECTED
+  DUPLICATE
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  REJECTED
+  NEEDS_MORE_INFORMATION
+  UNKNOWN
+}
+
+enum RoadConditionStatus {
+  ACTIVE
+  CLEARED
+  EXPIRED
+}
+
+enum AssistanceType {
+  FIRST_AID
+  TRANSPORT
+  FOOD_WATER
+  SHELTER
+  PHYSICAL_LABOR
+  EQUIPMENT
+  OTHER
+}
+
+enum AssistanceOfferStatus {
+  OFFERED
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  IN_PROGRESS
+  COMPLETED
+  EXPIRED
+}
+
+enum RescueTeamType {
+  MEDICAL
+  EVACUATION
+  FIRE_RESCUE
+  GENERAL_RELIEF
+  LOGISTICS
+}
+
+enum RescueAssignmentStatus {
+  UNASSIGNED
+  ASSIGNED
+  ACKNOWLEDGED
+  EN_ROUTE
+  ON_SCENE
+  COMPLETED
+  CANCELLED
+  UNABLE_TO_RESPOND
+}
+
+enum WeatherAlertStatus {
+  ACTIVE
+  UPCOMING
+  EXPIRED
+  STALE
+  UNKNOWN
+}
+
+model User {
+  id          String   @id @default(uuid())
+  displayName String?
+  role        UserRole @default(CITIZEN)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  reportedIncidents      IncidentReport[]        @relation("ReportedIncidents")
+  statusChanges          IncidentStatusHistory[] @relation("StatusChanges")
+  roadClosures           RoadClosure[]           @relation("ReportedRoadClosures")
+  assistanceOffers       AssistanceOffer[]       @relation("UserAssistanceOffers")
+  rescueAssignmentsGiven RescueAssignment[]      @relation("UserAssignments")
+
+  @@map("users")
+}
+
+model IncidentReport {
+  id                 String             @id @default(uuid())
+  clientSubmissionId String             @unique
+  reporterId         String?
+  reporter           User?              @relation("ReportedIncidents", fields: [reporterId], references: [id], onDelete: SetNull)
+  incidentType       IncidentType
+  description        String             @db.Text
+  latitude           Float
+  longitude          Float
+  severity           SeverityLevel      @default(UNKNOWN)
+  createdAt          DateTime
+  receivedAt         DateTime           @default(now())
+  locationCapturedAt DateTime?
+  locationSource     LocationSource?
+  photoReference     String?
+  status             IncidentStatus     @default(RECEIVED)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  updatedAt          DateTime           @updatedAt
+
+  statusHistory    IncidentStatusHistory[]
+  assistanceOffers AssistanceOffer[]
+  rescueAssignments RescueAssignment[]
+
+  @@index([status])
+  @@index([incidentType])
+  @@index([severity])
+  @@index([createdAt])
+  @@index([latitude, longitude])
+  @@map("incident_reports")
+}
+
+model IncidentStatusHistory {
+  id              String          @id @default(uuid())
+  incidentId      String
+  incident        IncidentReport  @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  previousStatus  IncidentStatus?
+  newStatus       IncidentStatus
+  changedByUserId String?
+  changedByUser   User?           @relation("StatusChanges", fields: [changedByUserId], references: [id], onDelete: SetNull)
+  reason          String?         @db.Text
+  requestId       String?
+  createdAt       DateTime        @default(now())
+
+  @@index([incidentId])
+  @@index([createdAt])
+  @@map("incident_status_history")
+}
+
+model RoadClosure {
+  id                 String              @id @default(uuid())
+  reportedByUserId   String?
+  reportedByUser     User?               @relation("ReportedRoadClosures", fields: [reportedByUserId], references: [id], onDelete: SetNull)
+  description        String              @db.Text
+  latitude           Float
+  longitude          Float
+  source             String
+  reportedAt         DateTime
+  receivedAt         DateTime            @default(now())
+  expiresAt          DateTime?
+  verificationStatus VerificationStatus  @default(UNVERIFIED)
+  status             RoadConditionStatus @default(ACTIVE)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  @@index([status])
+  @@index([verificationStatus])
+  @@index([latitude, longitude])
+  @@map("road_closures")
+}
+
+model AssistanceOffer {
+  id              String                @id @default(uuid())
+  incidentId      String
+  incident        IncidentReport        @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  offeredByUserId String
+  offeredByUser   User                  @relation("UserAssistanceOffers", fields: [offeredByUserId], references: [id], onDelete: Cascade)
+  assistanceType  AssistanceType
+  message         String?               @db.Text
+  status          AssistanceOfferStatus @default(OFFERED)
+  expiresAt       DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([incidentId])
+  @@index([offeredByUserId])
+  @@index([status])
+  @@map("assistance_offers")
+}
+
+model RescueTeam {
+  id        String         @id @default(uuid())
+  name      String         @unique
+  teamType  RescueTeamType
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  assignments RescueAssignment[]
+
+  @@index([teamType])
+  @@index([isActive])
+  @@map("rescue_teams")
+}
+
+model RescueAssignment {
+  id               String                 @id @default(uuid())
+  incidentId       String
+  incident         IncidentReport         @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  rescueTeamId     String
+  rescueTeam       RescueTeam             @relation(fields: [rescueTeamId], references: [id], onDelete: Cascade)
+  status           RescueAssignmentStatus @default(ASSIGNED)
+  assignedByUserId String?
+  assignedByUser   User?                  @relation("UserAssignments", fields: [assignedByUserId], references: [id], onDelete: SetNull)
+  assignedAt       DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  completedAt      DateTime?
+  notes            String?                @db.Text
+
+  @@index([incidentId])
+  @@index([rescueTeamId])
+  @@index([status])
+  @@map("rescue_assignments")
+}
+
+model WeatherAlert {
+  id              String             @id @default(uuid())
+  source          String
+  sourceAlertId   String
+  alertType       String
+  severity        String
+  issuedAt        DateTime
+  validFrom       DateTime?
+  expiresAt       DateTime?
+  coverage        String?            @db.Text
+  sourceReference String?
+  retrievedAt     DateTime           @default(now())
+  status          WeatherAlertStatus @default(ACTIVE)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  @@unique([source, sourceAlertId])
+  @@index([status])
+  @@index([issuedAt])
+  @@index([expiresAt])
+  @@map("weather_alerts")
+}

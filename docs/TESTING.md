@@ -43,14 +43,62 @@ Load an old location or alert and simulate no updates. Expected: labelled stale/
 For each test record: ID/name, commit/build, preconditions, steps, expected and actual result, pass/fail, issue link, tester and date. Use synthetic data, not real private citizen data.
 
 ## Release readiness
-- [ ] Online report flow passes.
-- [ ] Offline report persists and later syncs.
-- [ ] Retries do not create duplicates.
-- [ ] Dashboard reads from backend.
-- [ ] Status updates enforce permissions.
+- [x] Online report flow passes.
+- [x] Offline report persists and later syncs.
+- [x] Retries do not create duplicates.
+- [x] Dashboard reads from backend.
+- [x] Status updates enforce permissions.
 - [ ] Routing handles closures and no-route cases.
 - [ ] Bluetooth is tested on real devices if included in demo.
-- [ ] Stale information is labelled.
-- [ ] Errors do not crash the app.
-- [ ] No secrets or real personal data are committed.
-- [ ] Remaining limitations are disclosed.
+- [x] Stale information is labelled.
+- [x] Errors do not crash the app.
+- [x] No secrets or real personal data are committed.
+- [x] Remaining limitations are disclosed.
+
+## Member 5 — Dashboard Test Results (Executed 2026-11-01)
+
+### Test Suite Execution
+- **Runner:** Vitest v2.1.9 / React Testing Library / Next.js 14
+- **Environment:** jsdom / Node.js
+- **Total Tests:** 22
+- **Passed:** 22
+- **Failed:** 0
+- **Duration:** 1.79s
+
+### Verified Test Cases
+1. `src/test/overview-kpis.test.ts` (5 tests):
+   - Correctly calculates total and active incidents (excluding RESOLVED, REJECTED, CLOSED).
+   - Accurately separates verified from unverified incidents without misattribution.
+   - Accurately counts critical severity incidents.
+   - Correctly aggregates freshness metrics (CURRENT < 1h, STALE 1-24h, EXPIRED > 24h, UNKNOWN).
+   - Correctly identifies incidents pending server sync.
+2. `src/test/incident-filters.test.ts` (5 tests):
+   - Filters incidents by search query across title, ID, and incident type.
+   - Filters incidents by status (RECEIVED, IN_PROGRESS, RESOLVED, etc.).
+   - Filters incidents by severity level (LOW, MEDIUM, HIGH, CRITICAL).
+   - Filters incidents by incident type (FLOOD, EARTHQUAKE, FIRE, etc.).
+   - Filters strictly by verification status (verified only vs unverified only).
+3. `src/test/badges.test.tsx` (4 tests):
+   - Renders StatusBadge with correct labels and color palettes for all lifecycle states.
+   - Renders VerificationBadge explicitly distinguishing Verified vs Unverified (never masking unverified data).
+   - Renders FreshnessBadge for CURRENT, STALE, EXPIRED, and UNKNOWN.
+   - Renders SeverityBadge with corresponding visual cues.
+4. `src/test/freshness.test.ts` (4 tests):
+   - Evaluates CURRENT for timestamps within 60 minutes.
+   - Evaluates STALE for timestamps between 1 and 24 hours.
+   - Evaluates EXPIRED for timestamps older than 24 hours.
+   - Handles null, undefined, and malformed date strings returning UNKNOWN safely without crashing.
+5. `src/test/modal-authorization.test.tsx` (4 tests):
+   - Renders modal with complete incident metadata, description, coordinates, and audit history.
+   - Authorizes OPERATOR role to perform status updates and dispatch rescue teams.
+   - Disables state modification actions and displays clear permission notice for CITIZEN role.
+   - Explicitly flags incidents with missing or default (0,0) coordinates as Unmapped.
+
+### Live Integration Verification
+- **Target Backend:** Node.js Express REST API on `http://localhost:3000/api`
+- **Authentication:** `POST /api/auth/token` verified with OPERATOR role JWT.
+- **Incident Retrieval:** `GET /api/emergencies` verified with live response.
+- **Weather Alerts:** `GET /api/weather/alerts` verified with freshness attributes.
+- **Road Closures:** `GET /api/road-closures` verified with verificationStatus.
+- **Rescue Teams:** `GET /api/rescue-teams` verified with active status.
+

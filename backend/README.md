@@ -1,3 +1,87 @@
+# Backend Foundation & Database (Stage 0 & Stage 1)
+
+This service provides the TypeScript + Express backend foundation and Prisma-managed MySQL database layer for the Disaster Management System.
+
+## Requirements
+
+- Node.js LTS (Node.js 20 or newer recommended)
+- npm
+- MySQL Server 8.0+
+
+## Setup & Configuration
+
+From this directory (`backend/`):
+
+1. **Install dependencies:**
+   ```bash
+   npm install
+   ```
+
+2. **Configure environment variables:**
+   ```bash
+   cp .env.example .env
+   ```
+   Edit `.env` and set your MySQL database connection:
+   ```env
+   PORT=3000
+   NODE_ENV=development
+   DATABASE_URL="mysql://<user>:<password>@localhost:3306/disaster_management"
+   ```
+
+3. **Generate Prisma Client:**
+   ```bash
+   npm run prisma:generate
+   ```
+
+4. **Run database migrations:**
+   ```bash
+   npm run prisma:migrate
+   ```
+   *(Creates database tables, foreign keys, enums, unique constraints, and indexes)*
+
+5. **Seed development database:**
+   ```bash
+   npm run db:seed
+   ```
+   *(Populates clean, synthetic demo users, teams, incidents, status history, road closures, assistance offers, assignments, and weather alerts)*
+
+## Run
+
+```bash
+npm run dev
+```
+
+The service listens on `http://localhost:3000` by default. Verify it with:
+```bash
+curl http://localhost:3000/api/health
+```
+
+For production build & run:
+```bash
+npm run build
+npm start
+```
+
+## Test
+
+```bash
+npm test
+```
+
+## Database Schema (Prisma)
+
+The Prisma schema is defined at `prisma/schema.prisma` and implements all entities from `docs/DATABASE_SCHEMA.md`:
+- `User`: Citizens, responders, operators, admins.
+- `IncidentReport`: Citizen emergency reports with stable client-generated submission IDs (`clientSubmissionId @unique`).
+- `IncidentStatusHistory`: Immutable audit trail of incident status changes.
+- `RoadClosure`: Blocked/damaged road segments and conditions.
+- `AssistanceOffer`: Offers of nearby mutual aid.
+- `RescueTeam`: Formal response teams and capabilities.
+- `RescueAssignment`: Official incident assignments given to rescue teams.
+- `WeatherAlert`: Normalized meteorological and disaster warnings with source metadata and freshness.
+
+---
+
 # Member 2 README --- Backend, Database, APIs & Weather Integration
 
 > **Audience:** Member 2 of the Disaster Management System team\
