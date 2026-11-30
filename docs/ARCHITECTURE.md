@@ -1,10 +1,12 @@
 # System Architecture — Disaster Management System
 
+**Documentation role (30 November 2026):** Preserved initial architecture and team plan. [System Architecture](architecture/SYSTEM_ARCHITECTURE.md) owns the current source-snapshot/target view; [master SRS](project-overview/SRS.md) §§2.2.1, 16 and 21 govern proposed release scope and development responsibility. The first working route workflow, five-member assignments, SQLite, automatic sync and Bluetooth below are historical proposals, not approved or verified capability. OD-01 and OD-04 remain pending.
+
 **Document status:** Initial design  
 **Audience:** All five project members  
 **Purpose:** Explain the complete system, its modules, technologies, and how the modules communicate.
 
-> This is the initial agreed design. If a change affects another module, discuss it with the affected members and update this document through a reviewed pull request.
+> This is the initial proposed design as recorded historically. If a change affects another module, discuss it with the affected members and update this document through a reviewed pull request.
 
 ## 1. Project Overview
 
@@ -29,6 +31,8 @@ The system aims to support:
 ## 2. Project Goals
 
 ### First working version
+
+This was the original demonstration sequence. The proposed first usable release is the connected reporting and authority scope in the master SRS §2.2.1; routing belongs to a later phase unless OD-01 approves otherwise.
 
 The first end-to-end version should allow the team to demonstrate this workflow:
 
@@ -102,7 +106,9 @@ The team must check external providers' terms, access requirements, rate limits 
 
 This diagram is conceptual. Exact deployment details may change, but the interfaces between modules must be documented.
 
-## 5. Responsibilities of Team Members
+## 5. Historical Responsibilities of Team Members
+
+The assignments below record the earlier team plan. SRS §21 describes Codex as the current development agent and reserves high-impact approvals to the project owner.
 
 ### Member 1 — Citizen Mobile App
 - Build the Flutter application.

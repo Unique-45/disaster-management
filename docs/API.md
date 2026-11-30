@@ -1,5 +1,7 @@
 # Backend API Contract — Disaster Management System
 
+**Documentation role (30 November 2026):** Preserved initial API proposal, not the active source contract or an approved target API. [API Documentation](technical/API_DOCUMENTATION.md) owns inspected endpoints and mismatches; [master SRS](project-overview/SRS.md) §18 owns proposed requirements. OD-02, OD-03 and OD-15 remain pending. Example payloads here must not be used as production contracts.
+
 **Document status:** Initial proposed contract  
 **Audience:** All five members, especially Members 1, 2 and 5  
 **Purpose:** Define how the mobile app, backend, dashboard and routing service exchange data.

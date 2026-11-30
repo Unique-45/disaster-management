@@ -1,5 +1,7 @@
 # Routing Contract — Disaster Management System
 
+**Documentation role (30 November 2026):** Candidate route request/response and test ideas. [Routing and RL technical reference](technical/ROUTING_RL.md) owns inspected FastAPI/A* behavior and client mismatches. This file is not an approved cross-client DTO. A* is not RL; an RL baseline must match the chosen task. OD-08, OD-09 and OD-15 remain pending.
+
 **Status:** Proposed interface. Confirm with Members 2 and 4.
 
 ## Purpose
@@ -45,7 +47,7 @@ Preserve closure ID, source, reported/received time, expiry, verification status
 4. Test no-route cases.
 5. Record baseline metrics.
 6. Create a repeatable simulation.
-7. Compare RL on the same scenarios and constraints.
+7. Compare RL with a task-matched baseline only after OD-09 defines the environment, states, actions, rewards and objective. A* can be a baseline for a comparable routing task; it is not automatically a baseline for allocation.
 
 Potential metrics: route cost/distance, estimated travel time if valid, computation time, success rate, constraint violations, and performance under changing closures. Do not claim RL is better unless results support it.
 

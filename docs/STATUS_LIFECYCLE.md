@@ -6,6 +6,22 @@
 
 > The status values below are the proposed initial contract. The team must agree on them before implementation. Keep synchronization, incident progress, verification, message delivery and assistance statuses separate.
 
+## Status authority and reconciliation — 30 November 2026
+
+This document owns cross-domain *proposed* state semantics. The [master SRS](project-overview/SRS.md) §12 defines proposed canonical evidence rules; [API Documentation](technical/API_DOCUMENTATION.md) and the audited Prisma schema describe current source enums. Neither proposal is an approved API enum change. OD-15 must approve actor/transition mapping, and OD-02/03/05 affect permissions, location and nearby receipts.
+
+| Domain | Inspected source or earlier proposal | SRS target meaning and approval boundary |
+|---|---|---|
+| Client sync | LOCAL_ONLY, PENDING_SYNC, SYNC_IN_PROGRESS, SYNCED, SYNC_FAILED are earlier proposal labels; audited mobile model uses its own local sync values. | Local save/queue/attempt/backend-ack are client evidence. Backend acknowledgement requires an actual central response; no peer receipt promotes sync success. Exact wire labels pending OD-15. |
+| Incident | Prisma IncidentStatus has RECEIVED, UNDER_REVIEW, VERIFIED, ASSIGNED, IN_PROGRESS, RESOLVED, REJECTED, DUPLICATE. | Backend owns central incident state. The incident enum value VERIFIED must not be treated as equivalent to independent VerificationStatus without an approved invariant and evidence rule. |
+| Verification | Prisma VerificationStatus has UNVERIFIED, VERIFIED, REJECTED, NEEDS_MORE_INFORMATION, UNKNOWN. | SRS §12 proposes a broader review/appeal path. No automatic mapping to proposed PENDING, APPROVED, UNABLE_TO_VERIFY or APPEALED states is approved. |
+| Assignment | Prisma RescueAssignmentStatus has UNASSIGNED, ASSIGNED, ACKNOWLEDGED, EN_ROUTE, ON_SCENE, COMPLETED, CANCELLED, UNABLE_TO_RESPOND. | Assignment, dispatch, responder acknowledgement, completion claim and independently verified outcome remain separate facts. A source COMPLETED value alone does not prove verified rescue. |
+| Assistance | Prisma AssistanceOfferStatus has OFFERED, ACCEPTED, DECLINED, CANCELLED, IN_PROGRESS, COMPLETED, EXPIRED. | Offer/accepted/claimed completion does not independently verify assistance or credit points. New verification and appeal transitions are proposed. |
+| Bluetooth/nearby | Current gateway is mock/simulated; the delivery labels below are proposals. | Peer/gateway/backend/recipient/official acceptance receipts require distinct channel-specific evidence. Mock isSent is never real receipt. |
+| Notification/SOS/reward | No complete source state machine or ledger was established in inspected snapshots. | SRS §12 proposes separate notification, SOS, points, penalty and appeal histories; paths, actors, timeouts and enums pending OD-06/11/12/15. |
+
+The older transition diagrams below remain **candidate examples**, not authoritative code behavior. A state change needs actor, prior/next state, reason, evidence, time and correlation ID under the proposed SRS. A failed or unknown downstream step must not advance an upstream state. Approved mapping must be recorded here and propagated to API, schema, UI and test documents before consumers rely on it.
+
 ## 1. Why Do We Need Different Status Types?
 
 The system handles several independent questions:

@@ -1,12 +1,14 @@
 # Offline Storage and Synchronization — Disaster Management System
 
+**Documentation role (30 November 2026):** Initial local-state and user-experience proposal. [Offline and Bluetooth technical reference](technical/BLUETOOTH_OFFLINE.md) owns inspected behavior: native JSON file, web memory and explicit per-report retries; automatic durable sync is not established. SRS §20 recommends a future storage strategy under pending OD-04 approval.
+
 **Status:** Initial design. Coordinate with Members 1, 2 and 3.
 
 ## Purpose
 Preserve emergency reports when internet is unavailable and retry synchronization when connectivity returns. Local storage does not mean a server or responder received the report.
 
 ## Local storage
-Member 1 owns the Flutter local database, using SQLite or an agreed compatible persistence layer. Store only what is needed for offline operation. Potential local records: `local_reports`, `sync_queue`, minimal cached alerts/incidents, and eligible Bluetooth messages in coordination with Member 3.
+The original plan assigned Member 1 a Flutter SQLite database. This is a proposed target only; audited mobile source uses native JSON-file storage and web in-memory storage, and OD-04 remains pending. Store only what is needed for offline operation. Potential local records: `local_reports`, `sync_queue`, minimal cached alerts/incidents, and eligible Bluetooth messages in coordination with Member 3.
 
 ## Stable IDs
 Generate a stable report ID when the report is created, before upload. Reuse it for the local record, every retry, backend deduplication, and related Bluetooth sync where applicable. Never generate a new ID for each retry.

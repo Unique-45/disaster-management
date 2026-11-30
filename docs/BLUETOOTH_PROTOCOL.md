@@ -1,5 +1,7 @@
 # Bluetooth Protocol — Disaster Management System
 
+**Documentation role (30 November 2026):** Candidate message-envelope and relay protocol only. [Offline and Bluetooth technical reference](technical/BLUETOOTH_OFFLINE.md) owns source evidence. The audited gateway is a mock; no radio transfer, peer receipt or production protocol is established. Peer, gateway, backend and authority acknowledgements are distinct. OD-05 and OD-15 remain pending.
+
 **Status:** Proposed design. Validate with a real-device prototype before finalizing.
 
 ## Purpose and limitations

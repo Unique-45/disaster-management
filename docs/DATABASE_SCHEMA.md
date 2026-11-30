@@ -1,6 +1,8 @@
 # Database Schema — Disaster Management System
 
-**Status:** Proposed design. Member 2 owns the Prisma schema and migrations.
+**Documentation role (30 November 2026):** Preserved candidate data model, not the physical database schema. [Database Documentation](technical/DATABASE_DOCUMENTATION.md) owns the audited Prisma/MySQL model; [ER Diagram](architecture/ER_DIAGRAM.md) owns relationships. The SQLite local-store text and Member 2 assignments below are historical proposals. SRS §19 and OD-04/OD-16 govern future decisions.
+
+**Status:** Historical proposed design. Member 2 was the original proposed owner; current development responsibility and migration approval follow SRS §§19 and 21.
 
 ## Principles
 - Use stable IDs, preferably UUIDs for client-created offline records.
@@ -59,4 +61,4 @@ SQLite is separate from the server database. It may contain `local_reports`, `sy
 ## Privacy and decisions
 Agree on authentication/roles, anonymous reporting, enum values, road-closure representation, photo storage, data retention, location access, and which entities are included in the MVP.
 
-Only Member 2 should implement schema migrations. Other members propose changes through issues/PRs; test migrations on development data.
+Historical proposed workflow: Member 2 would implement migrations. Current work follows SRS §§19 and 21; no migration is authorized by this document. Schema changes require review, data-preserving rollout, and approval where required.

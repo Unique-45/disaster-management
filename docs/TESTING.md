@@ -1,6 +1,8 @@
 # Testing Plan — Disaster Management System
 
-**Status:** Initial plan. Member 5 coordinates cross-module testing.
+**Documentation role (30 November 2026):** Initial scenario checklist. [Test Plan](testing/TEST_PLAN.md) owns strategy, [Test Cases](testing/TEST_CASES.md) owns planned cases, and [Test Report](testing/TEST_REPORT.md) alone records actual runs. This document contains no execution evidence; its Member 5 assignment is historical.
+
+**Status:** Historical initial plan. Member 5 was the original proposed coordinator; current development responsibility follows SRS §21.
 
 ## Testing levels
 - **Unit:** individual functions/components, such as validation, status transitions, deduplication, and route costs.

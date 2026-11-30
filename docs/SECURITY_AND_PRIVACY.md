@@ -1,5 +1,7 @@
 # Security and Privacy — Disaster Management System
 
+**Documentation role (30 November 2026):** Preserved normative checklist and privacy principles. [Security Documentation](technical/SECURITY.md) owns dated source findings; [master SRS](project-overview/SRS.md) §§4, 13 and 22 owns proposed controls and open decisions. A checklist item is not evidence of implementation or approval.
+
 **Status:** Initial checklist. Review before handling real personal or location data.
 
 ## Principles
