@@ -1,16 +1,31 @@
 # Disaster Management System
 
-A student-built disaster-response support prototype for reporting emergencies, saving reports offline, exchanging limited messages between compatible nearby devices, and helping authorized responders coordinate.
+A student-built Disaster Management System intended to bring together a citizen mobile application, emergency/SOS reporting, backend and database, authorized response dashboard, Bluetooth/offline communication, disaster alerts, routing, rescue coordination, and reinforcement-learning (RL) experiments. The full planned scope is retained even where implementation or design evidence is not yet present in this checkout.
 
 > This prototype is not a replacement for official emergency services. Do not rely on unfinished features during a real emergency.
 
-## Goals
-- Citizen reports with incident type, severity, description, timestamp, and location.
-- Offline local storage and later synchronization.
-- Bluetooth messaging where supported and tested on real devices.
-- Authorized government/rescue dashboard.
-- Road-closure-aware routing, weather alerts, and assistance coordination.
-- RL routing experiments compared with an A* baseline.
+## System scope and status
+
+The final system is intended to include all planned modules: the citizen mobile application (including SOS/emergency reporting), backend services and database, authorized admin/rescue dashboard, Bluetooth and offline communication/synchronization, disaster alerts and communications, intelligent routing, rescue/assistance coordination, RL evaluation, and required external integrations. A feature is not out of scope merely because its documentation is incomplete or missing.
+
+Status labels used throughout the central documentation:
+
+- **Implemented:** evidence in this checkout shows the feature exists in code. This label requires source inspection; a guide or README alone is not evidence.
+- **Designed:** a documented design, contract, or specification exists, but implementation has not been established.
+- **Planned:** an intended final-system capability or requirement without enough detail/evidence to call it designed or implemented.
+- **Pending confirmation:** a decision, interface, provider, policy, or operational detail needs approval from the responsible project owner.
+
+The module READMEs in this checkout are implementation guides/specifications, not proof that their described systems are built. Current central status and coverage are tracked in [`docs/DOCUMENTATION_INVENTORY.md`](docs/DOCUMENTATION_INVENTORY.md), with scope in [`docs/project-overview/PROJECT_SCOPE.md`](docs/project-overview/PROJECT_SCOPE.md) and requirements in [`docs/project-overview/SRS.md`](docs/project-overview/SRS.md).
+
+## Intended capabilities
+
+- Citizen mobile application for SOS/emergency reports with incident details, severity, timestamp, and location.
+- Offline report/message storage and synchronization when connectivity returns.
+- Bluetooth exchange and store-and-forward communication between compatible devices, subject to an approved protocol and device validation.
+- Disaster communications and alerts, including freshness and source information and required official/external integrations.
+- Authorized admin/government/rescue dashboard for incident monitoring and response coordination.
+- Road-condition-aware intelligent routing, rescue/assistance coordination, and RL experiments evaluated against a documented baseline.
+- Backend APIs, persistent database, authentication/authorization, and integration among the modules.
 
 ## Stack
 - Mobile: Flutter/Dart; local storage: SQLite
@@ -45,7 +60,7 @@ disaster-management/
 | 5 | Dashboard, integration testing |
 
 ## Start Here
-Read `docs/ARCHITECTURE.md`, `docs/API.md`, and `docs/STATUS_LIFECYCLE.md` first. Read the module-specific docs before implementing offline sync, Bluetooth, routing, database, or security features.
+Read [`docs/project-overview/PROJECT_OVERVIEW.md`](docs/project-overview/PROJECT_OVERVIEW.md), [`docs/project-overview/PROJECT_SCOPE.md`](docs/project-overview/PROJECT_SCOPE.md), and [`docs/DOCUMENTATION_INVENTORY.md`](docs/DOCUMENTATION_INVENTORY.md) first. Then consult the architecture, API, status, database, offline, Bluetooth, routing/RL, security, testing, deployment, and user-guide documents linked there. Confirm pending contracts with their owners before integrating modules.
 
 ## Development Rules
 - Work in your assigned feature branch; do not push directly to `main`.
