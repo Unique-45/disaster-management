@@ -28,6 +28,54 @@ class TestVault implements CitizenCredentialStore {
 void main() {
   sqfliteFfiInit();
   test(
+    'ground receipt requires replay, timestamp and committed evidence identity',
+    () {
+      const id = '8ae28636-fee4-4c3a-982a-62b6b6bc16f6';
+      const input = {
+        'clientSubmissionId': id,
+        'imagesBase64': ['photo'],
+      };
+      const valid = {
+        'id': id,
+        'clientSubmissionId': id,
+        'duplicate': false,
+        'committed': true,
+        'evidenceComplete': true,
+        'evidenceReportId': id,
+        'evidenceRevision': 1,
+        'photoCount': 1,
+        'createdAt': '2026-12-02T00:00:00.000Z',
+      };
+      bool matches(Map<String, Object?> data) =>
+          RemoteEmergencyRepository.groundReceiptMatches(
+            ApiPostResponse(
+              statusCode: 201,
+              headerRequestId: 'receipt',
+              body: {'success': true, 'data': data},
+            ),
+            input,
+          );
+      expect(matches(valid), isTrue);
+      for (final change in [
+        {'duplicate': null},
+        {'duplicate': true},
+        {'createdAt': '2026-02-30T00:00:00Z'},
+        {'createdAt': null},
+        {'evidenceReportId': 'unrelated-report'},
+        {'evidenceRevision': 0},
+        {'photoCount': 1.0},
+        {'photoCount': 0},
+      ]) {
+        expect(
+          matches({...valid, ...change}),
+          isFalse,
+          reason: change.toString(),
+        );
+      }
+    },
+  );
+
+  test(
     'persisted ground retry waits after restart and requires a correlated commit receipt',
     () async {
       final directory = await Directory.systemTemp.createTemp('resq-sync-');
@@ -66,6 +114,10 @@ void main() {
                 'evidenceComplete': posts == 3,
                 'photoCount': posts == 3 ? 2 : 1,
                 'id': id,
+                'evidenceReportId': id,
+                'evidenceRevision': 1,
+                'duplicate': true,
+                'createdAt': '2026-12-02T00:00:00.000Z',
                 'clientSubmissionId': id,
               },
             }),
@@ -155,7 +207,11 @@ void main() {
                 'evidenceComplete': true,
                 'photoCount': 1,
                 'clientSubmissionId': id,
-                'id': 'server-report',
+                'id': id,
+                'evidenceReportId': id,
+                'evidenceRevision': 1,
+                'duplicate': false,
+                'createdAt': '2026-12-02T00:00:00.000Z',
               },
             }),
             201,

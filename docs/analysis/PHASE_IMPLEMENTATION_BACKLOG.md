@@ -214,3 +214,11 @@ The phase exit gates remain open. [Task 13 audit and remaining tests](../project
 | P2 | Set release recovery and performance targets. Run private staging validation with representative traffic, failed provider recovery and monitored queues. |
 
 [Task 14 control and acceptance evidence](../project-overview/TASK_14_OPERATIONAL_READINESS.md)
+
+## Proposed revision 1.5 · Compensation appeal
+
+| Proposed requirement | Primary phase | Dependency and test work |
+|---|---|---|
+| FR-COMP-06 | 7 | Obtain administering-authority review of DD-17 scheme eligibility and reviewer delegation. Trace claim decision to appeal filing, protected evidence, independent adjudication and scoped applicant readback. Exercise replay, denial of cross-account and self-review, original-decision preservation, and settlement separation. Include enabled scope in Phase 8 release verification. |
+
+The approved revision 1.4 matrix retains its 223 requirements and historical phase counts. The proposed supplement adds one Phase 7 requirement for 224 total. [Additive gap audit](../project-overview/SRS_ADDITIVE_GAP_AUDIT.md)

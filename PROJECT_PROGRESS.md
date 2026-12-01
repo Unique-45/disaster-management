@@ -144,3 +144,29 @@ See affected files, suite results and remaining defects in the [Task 13 audit](d
 - [ ] Verify real provider, road network, live weather, device relay and release acceptance. BLOCKED by approved configuration, source authority and physical tooling.
 
 Exact requirements, changes, tests and open defects are in the [Task 14 report](docs/project-overview/TASK_14_OPERATIONAL_READINESS.md). Base commit `44a5a81`. No implementation commit was made.
+
+## Additive SRS gap audit · 2 December 2026
+
+- [x] Audit rewards, the requested model architecture, emergency communications, missing-person cases and compensation. VERIFIED for documentation scope. SRS revision 1.5 proposes FR-COMP-06 with Phase 7 traceability.
+- [x] Compare the SRS and acceptance register to the captured revision 1.4 baseline. VERIFIED. All 223 original requirements and acceptance rows are byte-identical and the SRS diff has 14 insertions and zero deletions.
+- [ ] Resolve model numbering and approve the compensation appeal requirement and scheme inputs. BLOCKED pending owner and administering-authority decisions.
+
+See the [audit report](docs/project-overview/SRS_ADDITIVE_GAP_AUDIT.md), [phase backlog](docs/analysis/PHASE_IMPLEMENTATION_BACKLOG.md), and [implementation progress](docs/project-overview/IMPLEMENTATION_PROGRESS.md).
+
+## Task 15 · Integration and mobile validation · 2 December 2026
+
+- [x] Validate live forecast response, route freshness and ETA client handling, and scoped Rescue Team urgency. VERIFIED at the measured provider-smoke and fixture scopes.
+- [x] Run final regression, disposable backup and restore, and the warmed Python/MySQL faculty workflow. VERIFIED for the local exercise.
+- [ ] Validate native builds, device permissions, physical BLE/Wi-Fi, and FCM through device and human receipts. BLOCKED by SDKs, devices, authorized provider and key/token custody.
+- [ ] Accept live road, area-risk, safeguarding and settlement workflows. BLOCKED by approved sources, authority, provider configuration and real evidence.
+
+See the [Task 15 report](docs/project-overview/TASK_15_INTEGRATION_VALIDATION.md) for requirement IDs, changed files, actual counts and blockers.
+
+## Task 16 · Native communication acceptance · 2 December 2026
+
+- [x] Establish current Android/iOS toolchain and device inventory. VERIFIED for the inspected host.
+- [x] Harden exercise push binding and retry, mock relay result boundaries, Android picker recovery, and ground receipt validation. VERIFIED in host tests and disposable MySQL.
+- [x] Rehearse encrypted local queue reopen and same-ID SOS and photo recovery against real loopback Express/MySQL. VERIFIED for host integration.
+- [ ] Build and test native Android/iOS, enroll Firebase devices and verify physical BLE and Wi-Fi relay through central commit. BLOCKED by SDKs, devices, staging Firebase/APNs and approved token/relay custody.
+
+See the [Task 16 report](docs/project-overview/TASK_16_ACCEPTANCE.md) for requirement IDs, exact tests, changed files, owner actions and limitations. The approved SRS scope and strict acceptance count are unchanged.

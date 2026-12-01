@@ -37,3 +37,21 @@ it('loads assigned incidents through the responder proxy with the issued session
   expect(await screen.findByText('Your team has no assignments.')).toBeTruthy();
   expect(fetch.mock.calls.map(([url]) => url)).toContain('/backend/api/v1/rescue-assignments?limit=100');
 });
+
+it('labels committed initial urgency and later advisory urgency on assigned items', async () => {
+  const fetch = vi.fn(async (url: string) => {
+    if (url.endsWith('/auth/login')) {
+      return Response.json({ success: true, data: { token: 'synthetic', user: { role: 'RESPONDER' } } });
+    }
+    const item = { rescueTeam: { name: 'Exercise response' }, status: 'ASSIGNED',
+      assignedAt: '2026-12-02T00:00:00Z', notes: null };
+    return Response.json({ success: true, data: { items: url.includes('rescue-assignments') ? [
+      { ...item, id: 'initial', triage: { priority: 'CRITICAL', assessedAt: null } },
+      { ...item, id: 'advisory', triage: { priority: 'HIGH', assessedAt: '2026-12-02T00:01:00Z' } }
+    ] : [] } });
+  });
+  vi.stubGlobal('fetch', fetch);
+  await submitLogin();
+  expect(await screen.findByText('Initial urgency · critical')).toBeTruthy();
+  expect(await screen.findByText('Advisory urgency · high')).toBeTruthy();
+});

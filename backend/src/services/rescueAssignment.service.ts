@@ -210,7 +210,8 @@ export class RescueAssignmentService {
       skip: query.cursor ? 1 : 0,
       orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }],
       include: {
-        rescueTeam: true
+        rescueTeam: true,
+        incident: { select: { triage: { select: { priority: true, assessedAt: true } } } }
       }
     });
 
@@ -229,6 +230,7 @@ export class RescueAssignmentService {
         teamType: record.rescueTeam.teamType
       },
       status: record.status,
+      triage: record.incident?.triage ?? null,
       assignedAt: record.assignedAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
       completedAt: record.completedAt ? record.completedAt.toISOString() : null,

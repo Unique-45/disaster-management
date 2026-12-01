@@ -39,23 +39,47 @@ export function communicationRouter(prisma?: PrismaClient) {
   });
   router.post('/devices', async (req,res) => {
     const input = device.safeParse(req.body);
-    if (!localExercise() || !req.user!.sessionId) throw new ForbiddenError('Exercise device binding unavailable.');
+    const user = req.user!;
+    const sessionId = user.sessionId;
+    if (!localExercise() || !sessionId) throw new ForbiddenError('Exercise device binding unavailable.');
     if (!input.success) throw new ValidationError('Expected permission and an exercise device token.');
     const { deviceId, token } = input.data;
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const data = await db().$transaction(async tx => {
-      const existing = await tx.pushBinding.findFirst({ where: { deviceId, tokenHash, sessionId: req.user!.sessionId, revokedAt:null } });
-      if (existing) return { id: existing.id };
-      const previous = await tx.pushBinding.findUnique({where:{deviceId},include:{session:true}});
-      if (previous && previous.session.userId !== req.user!.id && previous.tokenHash !== tokenHash) {
+      // Keep registration and session revocation in a consistent lock order.
+      await tx.$queryRaw`SELECT id FROM auth_sessions WHERE id = ${sessionId} FOR UPDATE`;
+      const session = await tx.authSession.findFirst({
+        where: { id: sessionId, userId: user.id, role: user.role, revokedAt: null, expiresAt: { gt: new Date() } },
+        select: { id: true }
+      });
+      if (!session) throw new ForbiddenError('Exercise device binding requires a current session.');
+
+      const bindings = await tx.pushBinding.findMany({
+        where: { OR: [{ deviceId }, { tokenHash }] },
+        include: { session: { select: { userId: true } } }
+      });
+      if (bindings.some(binding => binding.tokenHash === tokenHash && binding.deviceId !== deviceId)) {
+        throw new ForbiddenError('Exercise token is already bound to another device.');
+      }
+      const previous = bindings.find(binding => binding.deviceId === deviceId);
+      if (previous && previous.session.userId !== user.id && previous.tokenHash !== tokenHash) {
         throw new ForbiddenError('Device reassignment requires the existing exercise token.');
       }
+      if (previous?.sessionId === sessionId && previous.tokenHash === tokenHash && !previous.revokedAt) {
+        return { id: previous.id };
+      }
       // Only the synthetic adapter supports reassignment. Never accept a live provider token here.
-      await tx.pushBinding.updateMany({ where:{ OR:[{ deviceId },{ tokenHash }] }, data:{ revokedAt:new Date() } });
-      await tx.pushAttempt.updateMany({ where:{ state:'QUEUED', binding:{ revokedAt:{not:null}, OR:[{deviceId},{tokenHash}] } }, data:{state:'CANCELLED'} });
-      const old = await tx.pushBinding.findMany({where:{OR:[{deviceId},{tokenHash}]}});
-      for (const row of old) await tx.pushBinding.update({where:{id:row.id},data:{deviceId:row.id,tokenHash:createHash('sha256').update(row.id).digest('hex')}});
-      return tx.pushBinding.create({ data:{deviceId,tokenHash,sessionId:req.user!.sessionId!},select:{id:true} });
+      if (previous) {
+        await tx.pushBinding.update({ where: { id: previous.id }, data: {
+          revokedAt: previous.revokedAt ?? new Date(),
+          deviceId: previous.id,
+          tokenHash: createHash('sha256').update(previous.id).digest('hex')
+        } });
+        await tx.pushAttempt.updateMany({
+          where: { bindingId: previous.id, state: 'QUEUED' }, data: { state: 'CANCELLED' }
+        });
+      }
+      return tx.pushBinding.create({ data: { deviceId, tokenHash, sessionId }, select: { id: true } });
     }, {isolationLevel:'Serializable'});
     res.json({success:true,data,requestId:res.locals.requestId});
   });

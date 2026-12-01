@@ -736,6 +736,42 @@ void main() {
       expect(result.blockedEdgesExcluded, false);
     });
 
+    test('uses a correlated provider ETA and withholds an expired route', () async {
+      final now = DateTime.now().toUtc();
+      Map<String, dynamic> data(DateTime deadline) => {
+        'status': 'ROUTE_FOUND',
+        'coordinates': [[77.20, 28.60], [77.21, 28.61]],
+        'distanceMeters': 1800,
+        'algorithm': 'A_STAR',
+        'calculatedAt': now.toIso8601String(),
+        'estimatedDurationSeconds': 420,
+        'provenance': {
+          'graphSha256': List.filled(64, 'a').join(),
+          'closureSnapshotId': 'exercise-closure-revision',
+          'validUntil': deadline.toIso8601String(),
+        },
+      };
+      var deadline = now.add(const Duration(minutes: 1));
+      final api = ApiClient(baseUrl: 'http://test.invalid/api', client: MockClient(
+        (_) async => http.Response(jsonEncode({
+          'success': true, 'requestId': 'provider-receipt', 'data': data(deadline),
+        }), 200),
+      ));
+      final repo = RemoteRouteRepository(apiClient: api);
+      Future<RouteResult> read() => repo.getRoute(
+        originLat: 28.60, originLng: 77.20, destLat: 28.61, destLng: 77.21,
+      );
+      final fresh = await read();
+      expect(fresh.estimatedDurationSeconds, 420);
+      expect(fresh.validUntil, deadline);
+      expect(fresh.dataFreshness, FreshnessState.current);
+      deadline = now.subtract(const Duration(seconds: 1));
+      final stale = await read();
+      expect(stale.status, RouteStatus.staleData);
+      expect(stale.estimatedDurationSeconds, 0);
+      expect(stale.geometry, isEmpty);
+    });
+
     test('routing outage has no route geometry or fabricated distance', () async {
       final api = ApiClient(baseUrl: 'http://test.invalid/api', client: MockClient(
         (_) async => http.Response('{"success":false}', 503),

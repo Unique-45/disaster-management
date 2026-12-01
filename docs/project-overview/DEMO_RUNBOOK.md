@@ -244,3 +244,29 @@ Open a committed Quick SOS in **My Reports → View incident**. Enter a syntheti
 In the Rescue Team Dashboard, bring the assignment to **On scene** and submit a resolution recommendation with a reason and field evidence. In the Admin Dashboard, sign in as **Operator**, open the current recommendation and record the review reason. Return a recommendation to request more evidence, or approve it to resolve the incident. Check the citizen's incident status after each decision.
 
 The launcher continues to provision Express workers, both Next.js dashboards and Flutter Web from one private MySQL fixture. The authenticated faculty FastAPI service is enabled when the selected Python interpreter passes the dependency check. Use the documented setup at the top of this runbook and check **Backend readiness** before connecting clients.
+
+## Task 16 host queue recovery rehearsal
+
+Use a fresh socket-only exercise fixture from `backend/scripts/demo-env.sh`. Use its environment with the existing demo launcher. Record the backend port shown by the launcher. The Flutter test uses a separate temporary SQLite file and test key vault. Run the rehearsal within the fixture's submission limits.
+
+Generate two synthetic photographs and run the opt-in host test from the repository root. Replace the example fixture path and use the backend port of that private demo.
+
+```sh
+export RESQ16_OFFLINE_FIXTURE=/tmp/resq-faculty.XXXXXXXX
+export RESQ16_OFFLINE_PORT=3030
+(
+  cd backend
+  node --input-type=module -e '
+    import sharp from "sharp";
+    const photo = sharp({create: {width: 16, height: 16, channels: 3, background: "#999999"}});
+    const root = process.env.RESQ16_OFFLINE_FIXTURE;
+    await photo.clone().png().toFile(root + "/task16.png");
+    await photo.clone().jpeg().toFile(root + "/task16.jpg");'
+)
+(
+  cd mobile-app
+  flutter test --no-pub --reporter expanded test/integration/private_offline_recovery_test.dart
+)
+```
+
+The test uses a seeded citizen credential directly from the private fixture file. Keep the fixture and its credentials out of Git. It submits a synthetic SOS and two photos via authenticated loopback HTTP, drops the first committed replies and checks same-body replay and account readback. Use the [Task 16 procedure](TASK_16_ACCEPTANCE.md#exact-prerequisites-and-physical-test-procedure) for native capture, physical offline relay and Firebase acknowledgement.

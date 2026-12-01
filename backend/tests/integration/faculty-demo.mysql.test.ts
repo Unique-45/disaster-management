@@ -288,6 +288,15 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
     await get(`/rescue-assignments/${assignment.id}`, reserve).expect(404);
     await get(`/emergencies/${receipt.reportId}`, reserve).expect(404);
     await get(`/rescue-assignments/${assignment.id}`, rescue).expect(200);
+    const assignedItems = (await get('/rescue-assignments', rescue).expect(200)).body.data.items;
+    const listed = assignedItems.find((item: { id: string }) => item.id === assignment.id);
+    assert.deepEqual(listed.triage, process.env.EMERGENCY_TRIAGE_ENABLED === 'true'
+      ? { priority: 'HIGH', assessedAt: (await prisma.emergencyTriage.findUniqueOrThrow({
+          where: { incidentId: receipt.reportId }
+        })).assessedAt?.toISOString() } : null);
+    assert.ok(!(await get('/rescue-assignments', reserve).expect(200)).body.data.items
+      .some((item: { id: string }) => item.id === assignment.id));
+
     await patch(`/rescue-assignments/${assignment.id}/status`, reserve, { status: 'ACKNOWLEDGED' }).expect(404);
     await patch(`/rescue-assignments/${assignment.id}/status`, rescue, { status: 'EN_ROUTE' }).expect(409);
     await patch(`/rescue-assignments/${assignment.id}/status`, rescue, { status: 'ACKNOWLEDGED' }).expect(200);

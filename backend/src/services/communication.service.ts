@@ -113,21 +113,26 @@ export interface ExercisePushProvider {
 }
 export const exercisePushProvider: ExercisePushProvider = { async accept() { return 'ACCEPTED'; } };
 
-export async function processPush(db: PrismaClient, provider: ExercisePushProvider = exercisePushProvider, now = new Date()) {
+export async function processPush(db: PrismaClient, provider: ExercisePushProvider = exercisePushProvider, clock?: Date) {
   if (!localExercise()) return;
-  const jobs = await db.pushAttempt.findMany({ where: { state: 'QUEUED', nextAt: { lte: now } }, orderBy: [{ nextAt: 'asc' }, { id: 'asc' }],
-    take: 50, select: { id: true } });
-  for (const { id } of jobs) await db.$transaction(async tx => {
+  const jobs = await db.pushAttempt.findMany({ where: { state: 'QUEUED', nextAt: { lte: clock ?? new Date() } }, orderBy: [{ nextAt: 'asc' }, { id: 'asc' }],
+    take: 50, select: { id: true, bindingId: true } });
+  for (const { id, bindingId } of jobs) await db.$transaction(async tx => {
+    // Rotation and revocation acquire the binding before cancelling its attempts.
+    await tx.$queryRaw`SELECT id FROM push_bindings WHERE id = ${bindingId} FOR UPDATE`;
     await tx.$queryRaw`SELECT id FROM push_attempts WHERE id = ${id} FOR UPDATE`;
     const job = await tx.pushAttempt.findUnique({ where: { id }, include: {
       binding: { include: { session: { include: { user: true } } } },
       notification: { include: { communication: true, event: { include: { incident: { select: { status: true } } } } } }
     } });
+    const now = clock ?? new Date();
     if (!job || job.state !== 'QUEUED' || job.nextAt > now) return;
     const { binding, notification } = job;
     const { session } = binding;
     const expiry = notification.communication?.expiresAt ?? notification.event?.expiresAt;
     let state = 'CANCELLED';
+    let nextAt: Date | undefined;
+    let acceptedAt: Date | undefined;
     let result: string | undefined;
     if (!expiry || expiry <= now) state = 'EXPIRED';
     else if (!binding.revokedAt && !session.revokedAt && session.expiresAt > now && session.user.isActive &&
@@ -136,11 +141,25 @@ export async function processPush(db: PrismaClient, provider: ExercisePushProvid
         : session.role === 'CITIZEN' && notification.event && !['REJECTED','RESOLVED','DUPLICATE'].includes(notification.event.incident.status))) {
       try { result = await provider.accept({ tokenHash: binding.tokenHash, idempotencyKey: id, payload: { type: 'INBOX_CHANGED' } }); }
       catch { result = 'TRANSIENT'; }
-      state = result === 'ACCEPTED' ? 'PROVIDER_ACCEPTED' : result === 'TRANSIENT' && job.tries < 3 ? 'QUEUED' : 'FAILED';
-      if (result === 'INVALID_TOKEN') await tx.pushBinding.update({ where: { id: binding.id }, data: { revokedAt: now } });
+      const observedAt = clock ?? new Date();
+      state = result === 'ACCEPTED' ? 'PROVIDER_ACCEPTED' : 'FAILED';
+      if (result === 'ACCEPTED') acceptedAt = observedAt;
+      if (result === 'TRANSIENT' && job.tries < 3) {
+        const retryAt = new Date(observedAt.getTime() + [1, 5, 15][job.tries] * 60000);
+        if (retryAt < expiry) {
+          state = 'QUEUED';
+          nextAt = retryAt;
+        }
+      }
+      if (result === 'INVALID_TOKEN') {
+        await tx.pushBinding.update({ where: { id: binding.id }, data: { revokedAt: observedAt } });
+        await tx.pushAttempt.updateMany({
+          where: { bindingId, id: { not: id }, state: 'QUEUED' }, data: { state: 'CANCELLED' }
+        });
+      }
     }
     await tx.pushAttempt.update({ where: { id }, data: { state, tries: { increment: result ? 1 : 0 },
-      ...(state === 'PROVIDER_ACCEPTED' && { acceptedAt: now }),
-      ...(state === 'QUEUED' && { nextAt: new Date(now.getTime() + [1,5,15][job.tries] * 60000) }) } });
+      ...(acceptedAt && { acceptedAt }),
+      ...(nextAt && { nextAt }) } });
   });
 }

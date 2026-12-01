@@ -15,6 +15,7 @@ type Assignment = {
   status: Status;
   assignedAt: string;
   notes: string | null;
+  triage?: { priority: string; assessedAt: string | null } | null;
 };
 type Detail = Assignment & {
   incident: {
@@ -176,6 +177,7 @@ export default function RescuePage() {
               })}>
                 <span>{item.rescueTeam.name}</span>
                 <span className="assignment-status">{label(item.status)}</span>
+                {item.triage && <small>{item.triage.assessedAt ? 'Advisory urgency' : 'Initial urgency'} · {label(item.triage.priority)}</small>}
                 <small>{time(item.assignedAt)}</small>
               </button>
             </li>)}</ul>}

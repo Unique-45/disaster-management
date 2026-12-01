@@ -56,18 +56,47 @@ class RemoteRouteRepository implements RouteRepository {
               status != RouteStatus.noRouteFound)) {
         throw const FormatException('Invalid route response.');
       }
+      final provenance = data['provenance'];
+      DateTime? validUntil;
+      var duration = 0;
+      if (provenance != null) {
+        if (provenance is! Map ||
+            provenance['graphSha256'] is! String ||
+            !RegExp(
+              r'^[a-f0-9]{64}$',
+            ).hasMatch(provenance['graphSha256'] as String) ||
+            provenance['closureSnapshotId'] is! String ||
+            (provenance['closureSnapshotId'] as String).trim().isEmpty ||
+            provenance['validUntil'] is! String) {
+          throw const FormatException('Invalid routing provenance.');
+        }
+        validUntil = DateTime.parse(provenance['validUntil'] as String);
+        if (!validUntil.isAfter(DateTime.now())) {
+          return _failure(RouteStatus.staleData);
+        }
+        if (status == RouteStatus.routeFound) {
+          final estimate = data['estimatedDurationSeconds'];
+          if (estimate is! int || estimate <= 0) {
+            throw const FormatException('Invalid road-network ETA.');
+          }
+          duration = estimate;
+        }
+      }
       return RouteResult(
         requestId: response['requestId'] as String,
         status: status,
         algorithm: data['algorithm'] as String,
         generatedAt: DateTime.parse(data['calculatedAt'] as String),
-        dataFreshness: FreshnessState.unknown,
+        dataFreshness: validUntil == null
+            ? FreshnessState.unknown
+            : FreshnessState.current,
+        validUntil: validUntil,
         warnings: [
           'Road conditions and closure coverage are unconfirmed.',
           ...((data['warnings'] as List?) ?? []).whereType<String>(),
         ],
         distanceMeters: distance.round(),
-        estimatedDurationSeconds: 0,
+        estimatedDurationSeconds: duration,
         geometry: points,
         blockedEdgesExcluded: false,
       );
@@ -83,7 +112,9 @@ class RemoteRouteRepository implements RouteRepository {
     status: status,
     algorithm: '',
     generatedAt: DateTime.now(),
-    dataFreshness: FreshnessState.unknown,
+    dataFreshness: status == RouteStatus.staleData
+        ? FreshnessState.expired
+        : FreshnessState.unknown,
     distanceMeters: 0,
     estimatedDurationSeconds: 0,
     blockedEdgesExcluded: false,

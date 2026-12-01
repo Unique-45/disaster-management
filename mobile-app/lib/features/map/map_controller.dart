@@ -7,6 +7,7 @@ import '../../data/repositories/route_repository.dart';
 import '../../models/emergency.dart';
 import '../../models/location_snapshot.dart';
 import '../../models/route_result.dart';
+import '../../models/sync_state.dart';
 import '../../services/location_service.dart';
 
 class MapController extends ChangeNotifier {
@@ -18,6 +19,8 @@ class MapController extends ChangeNotifier {
   LocationSnapshot? _userLocation;
   List<EmergencyReport> _incidents = [];
   RouteResult? _currentRoute;
+  Timer? _routeExpiry;
+  bool _disposed = false;
   bool _isLoading = false;
   bool _isRefreshingLocation = false;
   String? _errorMessage;
@@ -64,7 +67,9 @@ class MapController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _syncDeviceLocation(requestPermissionIfNeeded: requestPermissionIfNeeded);
+      await _syncDeviceLocation(
+        requestPermissionIfNeeded: requestPermissionIfNeeded,
+      );
       _incidents = await _emergencyRepo.getNearbyIncidents();
 
       // Calculate dynamic route only when valid coordinates exist
@@ -78,28 +83,32 @@ class MapController extends ChangeNotifier {
         }
 
         if (target != null && target.location != null) {
-          _currentRoute = await _routeRepo.getRoute(
-            originLat: _userLocation!.latitude,
-            originLng: _userLocation!.longitude,
-            destLat: target.location!.latitude,
-            destLng: target.location!.longitude,
+          _setRoute(
+            await _routeRepo.getRoute(
+              originLat: _userLocation!.latitude,
+              originLng: _userLocation!.longitude,
+              destLat: target.location!.latitude,
+              destLng: target.location!.longitude,
+            ),
           );
         } else {
-          _currentRoute = null;
+          _setRoute(null);
         }
       } else {
-        _currentRoute = null;
+        _setRoute(null);
       }
     } catch (e) {
       _errorMessage = 'Failed to load map overlays and route data.';
     } finally {
       _isLoading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
   }
 
   /// Internal helper to synchronize GPS coordinates and handle all permission/service states
-  Future<void> _syncDeviceLocation({bool requestPermissionIfNeeded = true}) async {
+  Future<void> _syncDeviceLocation({
+    bool requestPermissionIfNeeded = true,
+  }) async {
     // 1. Check if location services (GPS hardware) are enabled
     final isServiceEnabled = await _locationService.isLocationServiceEnabled();
     if (!isServiceEnabled) {
@@ -112,7 +121,8 @@ class MapController extends ChangeNotifier {
 
     // 2. Check current permission status
     var status = await _locationService.checkPermission();
-    if (status == LocationPermissionStatus.denied && requestPermissionIfNeeded) {
+    if (status == LocationPermissionStatus.denied &&
+        requestPermissionIfNeeded) {
       status = await _locationService.requestPermission();
     }
     _permissionStatus = status;
@@ -208,24 +218,62 @@ class MapController extends ChangeNotifier {
         }
 
         if (target != null && target.location != null) {
-          _currentRoute = await _routeRepo.getRoute(
-            originLat: _userLocation!.latitude,
-            originLng: _userLocation!.longitude,
-            destLat: target.location!.latitude,
-            destLng: target.location!.longitude,
+          _setRoute(
+            await _routeRepo.getRoute(
+              originLat: _userLocation!.latitude,
+              originLng: _userLocation!.longitude,
+              destLat: target.location!.latitude,
+              destLng: target.location!.longitude,
+            ),
           );
         } else {
-          _currentRoute = null;
+          _setRoute(null);
         }
       } else {
-        _currentRoute = null;
+        _setRoute(null);
       }
     } catch (e) {
       _errorMessage = 'Failed to refresh GPS coordinates and route.';
     } finally {
       _isRefreshingLocation = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  void _setRoute(RouteResult? route) {
+    if (_disposed) return;
+    _routeExpiry?.cancel();
+    _currentRoute = route;
+    final expiry = route?.validUntil;
+    if (route == null || expiry == null) return;
+
+    final remaining = expiry.difference(DateTime.now());
+    void expire() {
+      _currentRoute = RouteResult(
+        requestId: route.requestId,
+        status: RouteStatus.staleData,
+        algorithm: route.algorithm,
+        generatedAt: route.generatedAt,
+        dataFreshness: FreshnessState.expired,
+        distanceMeters: 0,
+        estimatedDurationSeconds: 0,
+        blockedEdgesExcluded: false,
+      );
       notifyListeners();
     }
+
+    if (remaining <= Duration.zero) {
+      expire();
+    } else {
+      _routeExpiry = Timer(remaining, expire);
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _routeExpiry?.cancel();
+    super.dispose();
   }
 
   Future<void> requestLocationPermission() async {

@@ -92,3 +92,11 @@ The Admin ground-report desk shows the issuance gate, human eligibility, UTC cap
 ## Task 13 · Connected SOS exercise
 
 The citizen's committed Quick SOS now accepts a connected text follow-up. The Admin exercise shows its attributed receipt. Rescue submits field evidence with a recommendation and the Operator can return it or record final resolution. The next faculty demonstration should exercise the return and resubmission path. [Walkthrough](DEMO_RUNBOOK.md#task-13--sos-follow-up-and-resolution-review)
+
+## Task 15 · Assigned incident urgency
+
+The Rescue Team Dashboard now labels initial and advisory urgency on assigned incidents. The faculty rehearsal passed with warmed Model 1 inference and the existing synthetic notification adapter. [Task 15 validation](TASK_15_INTEGRATION_VALIDATION.md)
+
+## Task 16 · Communication and evidence exercise
+
+The demo rejects copied synthetic tokens under new device IDs, cancels stale delivery attempts, and displays Android picker recovery failure when the plugin reports one. The private Flutter host rehearsal recovers a committed SOS and two-photo report after losing both first replies. [Task 16 evidence](TASK_16_ACCEPTANCE.md)

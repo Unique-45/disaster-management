@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -112,6 +113,42 @@ void main() {
       );
       expect(find.text('0/5 photographs · Draft'), findsOneWidget);
     },
+  );
+
+  testWidgets(
+    'Android picker recovery reports an error without discarding the draft',
+    (tester) async {
+      const picker = MethodChannel('plugins.flutter.io/image_picker');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(picker, (call) async {
+        expect(call.method, 'retrieve');
+        return {
+          'type': 'image',
+          'errorCode': 'camera_interrupted',
+          'errorMessage': 'private device diagnostic',
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(picker, null));
+
+      await show(
+        tester,
+        draft: {
+          'description': 'Water across the footpath',
+          'type': 'FLOOD',
+          'imagesBase64': <String>[],
+        },
+      );
+
+      expect(
+        find.text('The previous photo could not be restored.'),
+        findsOneWidget,
+      );
+      expect(find.text('Water across the footpath'), findsOneWidget);
+      expect(find.text('0/5 photographs · Draft'), findsOneWidget);
+      expect(find.textContaining('private device diagnostic'), findsNothing);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
 
   testWidgets(

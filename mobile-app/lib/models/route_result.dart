@@ -54,6 +54,7 @@ class RouteResult {
   final int estimatedDurationSeconds;
   final List<RoutePoint> geometry;
   final bool blockedEdgesExcluded;
+  final DateTime? validUntil;
 
   const RouteResult({
     required this.requestId,
@@ -66,6 +67,7 @@ class RouteResult {
     required this.estimatedDurationSeconds,
     this.geometry = const [],
     this.blockedEdgesExcluded = true,
+    this.validUntil,
   });
 
   String get formattedDuration {

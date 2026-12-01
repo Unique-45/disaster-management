@@ -117,6 +117,7 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
   Future<void> _recoverImage() async {
     try {
       final recovered = await _picker.retrieveLostData();
+      if (recovered.exception case final error?) throw error;
       final files = recovered.files;
       if (files != null) {
         for (final file in files) {

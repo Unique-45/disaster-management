@@ -42,7 +42,7 @@ export async function processEmergencyTriage(db: PrismaClient, now = new Date())
     await db.$transaction(async tx => {
       const updated = await tx.emergencyTriage.updateMany({where:{incidentId,assessedAt:null},data:{...assessment,assessedAt:now}});
       if (updated.count && assessment.priority !== priority) {
-        await queueNotice(tx,incidentId + TRIAGE_VERSION,'SOS_PRIORITY_' + assessment.priority,{admin:true},3);
+        await queueNotice(tx,incidentId + TRIAGE_VERSION,'SOS_PRIORITY_' + assessment.priority, { admin: true }, 3, undefined, incidentId);
       }
     });
   }

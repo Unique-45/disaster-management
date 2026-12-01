@@ -370,3 +370,11 @@ The [acceptance report](FINAL_ACCEPTANCE_REPORT.md#task-13--integration-and-oper
 ## Task 14 evidence successor
 
 The [Task 14 report](TASK_14_OPERATIONAL_READINESS.md) adds local evidence for jurisdiction and location controls, staff communication, provider contracts, migration and recovery. Use its prior-to-current status table with this 223-row requirement matrix. Strict accounting remains **11/223 (4.93%)**, with approved deployment and physical acceptance still open.
+
+## Task 15 evidence successor
+
+The [Task 15 report](TASK_15_INTEGRATION_VALIDATION.md) maps the updated priority presentation, routing contract, push deadline, forecast smoke test, model and SQL rehearsals to the approved requirement IDs. The 223-requirement matrix retains its statuses. FR-COMP-06 remains in the proposed SRS supplement.
+
+## Task 16 evidence successor
+
+[Task 16](TASK_16_ACCEPTANCE.md) maps host offline recovery, evidence receipt, device binding and relay simulation to exact requirements. All 223 approved rows retain their existing acceptance statuses. Android/iOS, live provider delivery and peer radio acceptance remain blocked.

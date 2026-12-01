@@ -402,7 +402,7 @@ class MapScreen extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Dynamic evacuation routes require current GPS coordinates. When location permission is granted and GPS hardware fix is acquired, the app can request a route from the configured exercise service.',
+              'Dynamic evacuation routes require current GPS coordinates. When location permission is granted and GPS hardware fix is acquired, the app can request a route from the configured routing service.',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),

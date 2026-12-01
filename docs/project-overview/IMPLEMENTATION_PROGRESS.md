@@ -265,3 +265,15 @@ Production prerequisites include jurisdiction enforcement across reads and decis
 ## Task 14 · Critical operational blockers · 2 December 2026
 
 Express now checks time-bound jurisdiction grants for normal incident, SOS follow-up, history, intelligence, team and assignment access. The Admin dashboard fetches permissioned detail independently of the redacted list. The location audit is append-only in MySQL, and old resolved incident coordinates are withheld from normal report reads with the source retained. Staff in-app notifications reuse the outbox and check current recipient grants. Recorded fixtures exercise an FCM sender adapter, pinned route provenance and weather timestamp freshness. Synthetic paths remain available in the exercise, and actual delivery, routing, retention and field acceptance remain open. [Task 14 report](TASK_14_OPERATIONAL_READINESS.md)
+
+## Proposed SRS revision 1.5 coverage · 2 December 2026
+
+FR-COMP-06 gives the DD-17 compensation appeal workflow its own requirement and acceptance row. Existing synthetic independent-appeal evidence remains in the Task 10 record. Requirement acceptance remains pending scheme approval and execution against the new oracle. The approved 223-requirement revision 1.4 compliance assessment is unchanged. [Additive gap audit](SRS_ADDITIVE_GAP_AUDIT.md)
+
+## Task 15 · Integration and mobile validation · 2 December 2026
+
+Rescue Team assignments show committed initial urgency or rule-based advisory urgency. Flutter consumes validated provider ETA and withdraws expired guidance. The FCM adapter bounds credential acquisition and transport without activating live push. An actual Open-Meteo request passed through Express for a fixed public test point. A warmed authenticated Python/MySQL faculty run verified the connected exercise, and an isolated restore verified stored evidence counts and readiness. Native builds, live push/relay and operational routing remain blocked. [Task 15 evidence](TASK_15_INTEGRATION_VALIDATION.md)
+
+## Task 16 · Physical device and communication acceptance · 2 December 2026
+
+Exercise binding now rejects token reuse under another device ID, rechecks the live session and serializes the worker with rotation. Invalid tokens cancel queued sibling attempts, and retries stop at the event lifetime. Ground upload queues require a complete, correlated commit or replay receipt. Android picker recovery exposes a restore failure without dropping the draft. The host recovery test reopened the protected queue and recovered one committed SOS and one two-photo ground report after losing both first responses. Native, Firebase provider-to-device, and radio acceptance remain blocked. [Task 16 evidence](TASK_16_ACCEPTANCE.md)

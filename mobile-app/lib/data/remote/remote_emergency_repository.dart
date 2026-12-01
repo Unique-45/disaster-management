@@ -811,16 +811,25 @@ class RemoteEmergencyRepository implements EmergencyRepository {
         : input['imageBase64'] is String
         ? 1
         : 0;
-    return response.isSuccessful &&
+    if (data is! Map || data['id'] is! String) return false;
+    final duplicate = data['duplicate'];
+    final createdAt = data['createdAt'];
+    final revision = data['evidenceRevision'];
+    return duplicate is bool &&
+        response.statusCode == (duplicate ? 200 : 201) &&
         response.requestId != null &&
         response.body?['success'] == true &&
-        data is Map &&
         data['committed'] == true &&
+        createdAt is String &&
+        _isReceiptTime(createdAt) &&
         data['evidenceComplete'] == true &&
+        data['photoCount'] is int &&
         data['photoCount'] == count &&
         data['clientSubmissionId'] == input['clientSubmissionId'] &&
-        data['id'] is String &&
-        (data['id'] as String).isNotEmpty;
+        _receiptIdPattern.hasMatch(data['id'] as String) &&
+        data['evidenceReportId'] == data['id'] &&
+        revision is int &&
+        revision > 0;
   }
 
   Future<void> _sendAction(

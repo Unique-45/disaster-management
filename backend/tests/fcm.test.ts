@@ -32,3 +32,13 @@ test('FCM adapter distinguishes unregistered, rate limited, rejected and uncerta
   assert.deepEqual(await unavailable(token), { state: 'UNCONFIRMED' });
   assert.deepEqual(await unavailable('bad'), { state: 'INVALID_DESTINATION' });
 });
+
+test('FCM blocks a stalled token supplier before any provider request', async () => {
+  let calls = 0;
+  const send = createFcmSender('resq-staging', () => new Promise(() => {}), async () => {
+    calls++;
+    return Response.json({ name: 'projects/resq-staging/messages/fixture' });
+  }, 500);
+  assert.deepEqual(await send(token), { state: 'RETRY_PENDING', retryAfterSeconds: 60 });
+  assert.equal(calls, 0);
+});

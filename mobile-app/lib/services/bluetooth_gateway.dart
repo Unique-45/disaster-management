@@ -57,7 +57,9 @@ class ReceivedEmergencyMessage {
     this.isRelayed = false,
   });
 
-  bool get isExpired => DateTime.now().isAfter(expiresAt);
+  bool get isExpired => isExpiredAt(DateTime.now());
+
+  bool isExpiredAt(DateTime time) => !time.isBefore(expiresAt);
 }
 
 class SendMessageResult {
@@ -78,6 +80,7 @@ abstract class BluetoothGateway {
   Future<void> stopDiscovery();
 }
 
+/// Exercise fixture. This gateway never establishes a peer link or sends data.
 class MockBluetoothGateway implements BluetoothGateway {
   final _deviceController = StreamController<List<NearbyDevice>>.broadcast();
   final _messageController =
@@ -87,9 +90,13 @@ class MockBluetoothGateway implements BluetoothGateway {
 
   BluetoothAvailability _availability = BluetoothAvailability.ready;
   BluetoothConnectionState _state = BluetoothConnectionState.idle;
+  Timer? _discoveryTimer;
+  bool _disposed = false;
 
   void setAvailability(BluetoothAvailability availability) {
+    if (_disposed) return;
     _availability = availability;
+    if (availability != BluetoothAvailability.ready) _stopDiscovery();
   }
 
   @override
@@ -104,16 +111,21 @@ class MockBluetoothGateway implements BluetoothGateway {
 
   @override
   Future<BluetoothAvailability> getAvailability() async {
-    return _availability;
+    return _disposed ? BluetoothAvailability.unsupported : _availability;
   }
 
   @override
   Future<void> startDiscovery() async {
+    if (_disposed ||
+        _availability != BluetoothAvailability.ready ||
+        _state == BluetoothConnectionState.discovering) {
+      return;
+    }
     _state = BluetoothConnectionState.discovering;
     _stateController.add(_state);
 
-    // Emit simulated nearby device
-    Future.delayed(const Duration(seconds: 1), () {
+    _discoveryTimer = Timer(const Duration(seconds: 1), () {
+      _discoveryTimer = null;
       _deviceController.add([
         const NearbyDevice(
           deviceId: 'dev_001',
@@ -126,28 +138,39 @@ class MockBluetoothGateway implements BluetoothGateway {
 
   @override
   Future<void> stopDiscovery() async {
+    _stopDiscovery();
+  }
+
+  void _stopDiscovery() {
+    if (_disposed || _state != BluetoothConnectionState.discovering) return;
+    _discoveryTimer?.cancel();
+    _discoveryTimer = null;
     _state = BluetoothConnectionState.idle;
     _stateController.add(_state);
+    _deviceController.add(const []);
   }
 
   @override
   Future<SendMessageResult> sendEmergencyMessage(EmergencyReport report) async {
-    _state = BluetoothConnectionState.sending;
-    _stateController.add(_state);
-
-    await Future.delayed(const Duration(milliseconds: 600));
-
-    _state = BluetoothConnectionState.idle;
-    _stateController.add(_state);
-
-    return const SendMessageResult(isSent: true);
+    return const SendMessageResult(
+      isSent: false,
+      error: 'Simulation only. No Bluetooth message was sent.',
+    );
   }
 
   void simulateIncomingMessage(ReceivedEmergencyMessage msg) {
+    if (_disposed ||
+        _availability != BluetoothAvailability.ready ||
+        msg.isExpired) {
+      return;
+    }
     _messageController.add(msg);
   }
 
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _discoveryTimer?.cancel();
     _deviceController.close();
     _messageController.close();
     _stateController.close();

@@ -574,3 +574,11 @@ Base `feature/phase-1` at `44a5a81`, one commit ahead of its tracking branch. Th
 ## Task 14 · Operational acceptance
 
 Operational acceptance remains **BLOCKED**. A private MySQL run passed jurisdiction enforcement, location disclosure and audit, expired and revoked controls, responder scope, and staff outbox replay. Six concurrent SOS requests committed. The database installed 33 migrations fresh and restored a binary-safe snapshot with eight triggers. Provider tests use recorded responses. Physical devices and approved production dependencies remain outstanding. Strict compliance remains 11/223 (4.93%). [Task 14 evidence and exact counts](TASK_14_OPERATIONAL_READINESS.md)
+
+## Task 15 · External provider and mobile validation
+
+Strict acceptance remains **11/223 (4.93%)** for the approved revision 1.4. One live Open-Meteo forecast request passed. The connected SOS-to-rescue and sensitive-case exercises passed on private MySQL with a warmed pinned model service and synthetic notification provider. Native Android/iOS, live Firebase, radio relay and approved road-network acceptance remain blocked. [Task 15 test results and prerequisites](TASK_15_INTEGRATION_VALIDATION.md)
+
+## Task 16 · Native communication and Firebase acceptance
+
+**Operational acceptance remains blocked.** Host Flutter against Express/MySQL passed encrypted queue reopen, lost SOS and ground-report response recovery, and same-ID replay. The separate MySQL push exercise passed token binding, expiry and acknowledgement checks. Native builds and physical-device, live Firebase and radio tests await the prerequisites in the acceptance report. Strict compliance remains 11/223 (4.93%). [Task 16 acceptance and test counts](TASK_16_ACCEPTANCE.md)
