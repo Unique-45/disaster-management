@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../data/remote/api_client.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/sync_state.dart';
 import '../home/home_controller.dart';
 import 'citizen_session.dart';
+import '../nearby/communication_inbox.dart';
 import 'citizen_profile.dart';
+import 'missing_person_exercise.dart';
+import '../assistance/relief_exercises_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -21,6 +25,28 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (session?.offlineOnly == true)
+            ListTile(
+              title: const Text('Offline workspace'),
+              subtitle: const Text(
+                'Backend receipt is pending until reconnection.',
+              ),
+              trailing: TextButton(
+                onPressed: session!.reconnect,
+                child: const Text('Reconnect'),
+              ),
+            ),
+          if (session != null)
+            ListTile(
+              leading: const Icon(Icons.inbox_outlined),
+              title: const Text('Communication inbox'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const CommunicationInbox(),
+                ),
+              ),
+            ),
           if (session != null)
             _buildSettingTile(
               icon: Icons.logout,
@@ -45,7 +71,30 @@ class SettingsScreen extends StatelessWidget {
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute<void>(
-                  builder: (_) => CitizenProfile(api: session.api),
+                  builder: (_) =>
+                      CitizenProfile(api: context.read<ApiClient>()),
+                ),
+              ),
+            ),
+          if (session != null && const bool.fromEnvironment('RESQ_LOCAL_DEMO'))
+            ListTile(
+              leading: const Icon(Icons.person_search_outlined),
+              title: const Text('Missing-person exercise'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const MissingPersonExercise(),
+                ),
+              ),
+            ),
+          if (session != null && const bool.fromEnvironment('RESQ_LOCAL_DEMO'))
+            ListTile(
+              leading: const Icon(Icons.inventory_2_outlined),
+              title: const Text('Relief & recovery exercise'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const ReliefExercisesScreen(),
                 ),
               ),
             ),

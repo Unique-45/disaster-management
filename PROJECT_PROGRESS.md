@@ -56,3 +56,91 @@ See [implementation progress](docs/project-overview/IMPLEMENTATION_PROGRESS.md) 
 - [x] VERIFIED — NFR-DATA-03 synthetic rehearsal subset. Fresh and upgrade paths reached 15 migrations. Separate-schema restore preserved all inserts, with equivalent SQL after normalizing explicit character sets.
 - [x] COMPLETED — Reproducible launch, private model health probe, saved-model evaluator, Rescue Team page tests and verification report. Backend 208 passed/5 gated skips, dashboards 38 passed, Flutter 112 passed with clean analysis, four Python tests and both isolated MySQL runs passed.
 - [ ] BLOCKED — Full Phase 1 exit and operational release still require account recovery, privileged staff and jurisdiction controls, complete audit/retention, compatibility and production evidence. Later device, intelligence, disclosure, financial and field modules retain their gates. See the [files, SRS coverage, test evidence and exit assessment](docs/project-overview/SPRINT_VERIFICATION.md).
+
+## Task 4 final integration and acceptance · 1 December 2026
+
+- [x] VERIFIED — Runbook startup, both dashboard production builds, Flutter Web, authenticated FastAPI, 15 disposable migrations, logical restore and connected browser registration, ground report and SOS exercises.
+- [x] VERIFIED — FR-ROUTE-05/07 exercised failure paths. The routing service rejects a request before provider calculation when requested closure evidence is unavailable or unknown. Operational routing acceptance remains partial.
+- [x] COMPLETED — Updated the runbook, SRS compliance matrix, eight-phase roadmap and acceptance report. Backend 209 passed and five skipped. Dashboards 38 passed, Flutter 112 passed, Python four passed, and both separately executed faculty MySQL scenarios passed.
+- [ ] BLOCKED — Phase 1 and the production release gate remain open. Exact IDs, evidence, affected files, limitations and dependencies are recorded in the [final acceptance report](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md).
+
+## Task 5 Phase 1 closure work · 1 December 2026
+
+- [x] VERIFIED — FR-CIT-01, FR-API-04, NFR-SEC-08 and NFR-SEC-09 exercised recovery subset. The isolated fixtures applied migration 16. MySQL passed expiry, concurrency and disabled-account checks. Chrome passed recovery and sign-in.
+- [x] VERIFIED — FR-ADM-06 and FR-ADM-10 contention subset. A lost update returns 409 and writes no audit row.
+- [x] VERIFIED — Owner-only active session listing and remote revocation through HTTP and Chrome. NFR-PRIV-04 advanced to TESTED PARTIAL. Backend 210 passed/5 skipped, Flutter 112 passed and the faculty MySQL scenario passed.
+- [ ] IN PROGRESS — FR-CIT-01, NFR-SEC-05 and NFR-SEC-08. Finish DD-01 refresh/session transport, hosted verified mail, DD-02 account lifecycle gaps and privileged identity controls.
+- [ ] BLOCKED — Phase 1 exit and production release. See the [Task 5 acceptance record](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-5-phase-1-continuation--1-december-2026) for current evidence and remaining dependencies.
+
+## Task 6 DD-01 session work · 1 December 2026
+
+- [x] VERIFIED — Isolated DD-01 backend subset. New citizen access JWTs last 15 minutes, refresh uses a seven-day absolute lifetime, one request wins a rotation race, and expiry, disabled accounts, logout, password reset, remote revoke and third-login eviction prevent refresh.
+- [x] VERIFIED — Local Chrome cookie login, reload, rotation and logout. Backend 210 passed/5 skipped, dashboard 38 passed, Flutter 115 passed and the isolated MySQL lifecycle passed.
+- [ ] IN PROGRESS — FR-CIT-01, NFR-SEC-05 and NFR-SEC-08. Native packaging and physical Android/iOS storage, restart and sign-out need device evidence. Hosted TLS/cookie acceptance and production identity gates remain open.
+- [ ] BLOCKED — Phase 1 release. See the [Task 6 acceptance record](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-6-dd-01-session-continuation--1-december-2026).
+
+## Task 7 disaster intelligence and rescue exercises · 1 December 2026
+
+- [x] VERIFIED — DD-07 synthetic area subset. An Admin can evaluate the categorical baseline and inspect persisted, privacy-minimized history. Incomplete, stale, repeated and sparse evidence yields unavailable.
+- [x] VERIFIED — OD-10 fixture subset. Team ranking checks reviewed urgency, capability, jurisdiction, freshness, load and feasible route evidence. No assignment is created by the evaluator.
+- [x] VERIFIED — FR-OBS-04/05 follow-up subset, DD-06 delayed-triage visibility and FR-ROUTE-07/09 unavailable-state handling. The test fixture checks protected follow-up linkage and stable replay after the request closes.
+- [x] VERIFIED — FR-MP-01/02/03/05 synthetic lifecycle subset. Isolated MySQL checked owner intake, team assignment, restricted sighting, Admin match confirmation and closure, citizen readback and revoked scope.
+- [ ] BLOCKED — Operational risk publication, matching/dispatch, routing and alternatives, and sensitive missing-person evidence, notification and disclosure lack approval, external data or release evidence. The [acceptance report](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-7-disaster-intelligence-and-rescue-exercises--1-december-2026) records the exact remaining work.
+
+## Task 9 assistance, relief and recovery · 1 December 2026
+
+- [x] VERIFIED — FR-ASSIST-03/04 and FR-WAL-08/09 exercise subset. MySQL verified independent alternative-evidence review, one credit under concurrent verify, same-ledger paging and foreign cursor denial.
+- [x] VERIFIED — FR-REC-01–04 and FR-LIFE-02 exercise subset. MySQL verified persistent cases and stock, concurrent reservation, handover/receipt/reconciliation and scoped independent milestone closure.
+- [x] VERIFIED — FR-COMP-01–05 exercise subset. MySQL verified scoped cases, repeated resubmission conflict, independent appeal and refusal of unsupported payment actions.
+- [ ] BLOCKED — Production custodian/compensation authority, safeguarding and document storage, approved policies, recipient notifications and payment evidence remain open. The [acceptance report](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-9-community-assistance-relief-and-recovery--1-december-2026) records exact scope and test outcomes.
+
+## Task 10 · 1 December 2026
+
+- [x] VERIFIED for the local exercise — FR-REC-01–04, FR-LIFE-02, FR-COMP-01–05, FR-ADM-08, FR-RES-08. Scoped grants, locked transitions, applicant-safe reasons, protected version history, scope checks and independent review passed on disposable MySQL.
+- [x] VERIFIED for the local exercise — FR-ASSIST-03/04, FR-VER-02/03, FR-MP-01/03/04, NFR-SEC-01/04, NFR-PRIV-04, NFR-AUD-03. Protected alternative and sighting evidence, independent review, redaction, custody history and ledger regression passed.
+- [ ] BLOCKED for operational use — Agency delegation and scheme authority, evidence/retention schedules, production key and audit custody, safeguarding and financial approvals. Full platform remains at 11/219 strictly verified. See the [Task 10 acceptance report](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-10-document-custody-and-independent-review--1-december-2026) for changed files, migrations, tests, walkthroughs and the reused-fixture failure.
+
+## Task 11 · Disaster communication and offline operations
+
+- [x] VERIFIED in the disposable MySQL exercise. Retrying an SOS preserved one incident and one eligible inbox entry. Provider failure, delayed retry, device receipt, authority acknowledgement, assignment scope and reconnect history were exercised independently.
+- [x] COMPLETED for local host testing. The authenticated Flutter report queue now persists encrypted SOS, ground evidence, community listing submissions and inbox data. 119 Flutter tests passed. The host SQLite regressions checked reopen, protected attachments, bounded retries, a full queue and preservation after key loss.
+- [x] VERIFIED for browser walkthrough on the disposable demo. Admin acknowledged a Quick SOS, Rescue recorded its assignment acknowledgement and Flutter Web displayed the team acknowledgement.
+- [ ] BLOCKED for operational acceptance. Production jurisdiction grants, hosted push, native background delivery, enrolled physical peers and an authorized gateway remain outstanding. Phase exit stays open. See the [Task 11 acceptance evidence and file inventory](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-11-disaster-communication-and-offline-operations).
+
+## Task 12A · Ground-report photographs, synchronization and Admin verification · 2 December 2026
+
+- [x] VERIFIED for the synthetic workflow. One to five photographs, complete receipt, forced rollback, replay, conflict and concurrent retry passed on fresh private MySQL. Independent granted Admin review, audited reads and unchanged wallet behavior passed.
+- [x] VERIFIED on the Flutter host. Form preview/removal and validation, queue restart, indexed failure, same-ID correction and receipt matching passed. Flutter 122 passed, dashboard 40 passed, Python model regression four passed, backend 216 passed with five skipped, plus one separately executed MySQL integration. Citizen Web, Admin and Rescue builds passed.
+- [ ] BLOCKED for operational use. Production jurisdiction/retention, custody of real-person originals and physical-device acceptance are outstanding. Strict revision 1.4 coverage remains 11/223. The [Task 12A acceptance report](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-12a-ground-reports-with-mandatory-photographs) records SRS IDs, files, migrations, tests and limitations.
+
+## Task 12B · Multimodal ground-intelligence assessment · 2 December 2026
+
+- [x] VERIFIED in the local exercise. Real saved text inference and pinned CLIP produced revision-bound assessments for one/five photographs. Scoped Admin reassessment, visible service failure, concurrency and immutable history passed in disposable MySQL.
+- [x] COMPLETED for the bounded evaluation. Five diagnostic captions used two public USGS photos. Backend 217 passed and five skipped, MySQL integration passed separately, Python eight passed, dashboard 41 passed and Flutter 122 passed. Build and migration details are in the [acceptance record](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-12b-multimodal-ground-intelligence-assessment).
+- [ ] BLOCKED for operational acceptance. Representative multi-label datasets, approved media custody, calibrated category thresholds, independent subgroup evaluation, monitoring and explicit promotion remain outstanding. Strict SRS coverage remains 11/223.
+
+## Task 12C · Ground-report wallet · 2 December 2026
+
+- [x] VERIFIED for the disposable exercise. FR-WAL-15 uses the existing CommunityReward ledger. MySQL verified a maximum of three original five-point credits per contributor and UTC day, source idempotency, immutable reversal, atomic inbox creation and a mixed assistance/ground balance.
+- [ ] BLOCKED for operational activation. Owner approval, effective terms, reviewer jurisdiction, appeal handling and reconciliation sign-off are outstanding. The 25-point penalty remains inactive.
+- Files, test commands, results, requirement status transitions and the working-tree inventory are in the [acceptance record](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-12c--ground-report-rewards).
+
+## Task 13 · Full SRS audit and integration · 2 December 2026
+
+- [x] Audit all 223 requirements and rank gaps. VERIFIED for requirement inventory and traceability.
+- [x] Implement connected SOS follow-up, evidenced rescue recommendation review, mobile synchronization and notification corrections, area-exercise provenance and closure freshness controls. COMPLETED at the implementation scope recorded in the audit.
+- [x] Rehearse clean and additive MySQL migrations and restore a pre-upgrade synthetic dump. VERIFIED for the disposable fixture. MySQL 8.4.13 required a correction to two trigger delimiters in a copy of the dump.
+- [ ] Verify native Android/iOS capture, offline retry, permission and background delivery, physical peer/gateway relay and live providers. BLOCKED by device/toolchain and authorized provider dependencies.
+- [ ] Clear operational release gates. BLOCKED by jurisdiction, retention, authorized data and external delivery, recovery and owner decisions.
+
+See affected files, suite results and remaining defects in the [Task 13 audit](docs/project-overview/TASK_13_SRS_GAP_AUDIT.md) and [acceptance report](docs/project-overview/FINAL_ACCEPTANCE_REPORT.md#task-13--integration-and-operational-acceptance). Base commit `44a5a81`. The Task 13 changes are in the working tree.
+
+## Task 14 · Operational blocker closure · 2 December 2026
+
+- [x] Implement scoped incident and assignment access, operational in-app SOS fan-out, auditable precise location disclosure and non-destructive expiry. VERIFIED on the isolated staff-grant fixture.
+- [x] Exercise provider contracts, weather observation freshness and routing graph provenance. VERIFIED with recorded response fixtures.
+- [x] Rehearse clean migration, upgrade, trigger-preserving restore and durable worker replay. VERIFIED in disposable MySQL.
+- [ ] Enable operational staff intake and access provisioning. BLOCKED by jurisdiction assignment policy, privileged MFA, sensitive access and retention governance.
+- [ ] Verify real provider, road network, live weather, device relay and release acceptance. BLOCKED by approved configuration, source authority and physical tooling.
+
+Exact requirements, changes, tests and open defects are in the [Task 14 report](docs/project-overview/TASK_14_OPERATIONAL_READINESS.md). Base commit `44a5a81`. No implementation commit was made.

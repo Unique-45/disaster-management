@@ -24,6 +24,38 @@ import {
   createRescueAssignment,
 } from '../lib/api';
 
+type ReporterUpdate = { submissionId: string; message: string; receivedAt: string };
+
+function ReporterUpdates({ incidentId }: { incidentId: string }) {
+  const [items, setItems] = useState<ReporterUpdate[]>([]);
+  const [status, setStatus] = useState('Loading reporter updates…');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    request<{ items: ReporterUpdate[] }>(`/v1/emergencies/${incidentId}/followups`).then(result => {
+      if (!active) return;
+      const updates = result.data?.items ?? [];
+      setItems(updates);
+      setStatus(result.error ? 'Reporter updates unavailable.' : updates.length ? '' : 'No updates recorded.');
+    });
+    return () => { active = false; };
+  }, [incidentId, revision]);
+  return (
+    <section aria-label="Reporter updates">
+      <h3>Reporter updates</h3>
+      {status && <p role="status">{status}</p>}
+      {items.map(update => <p key={update.submissionId} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        <time dateTime={update.receivedAt}>{new Date(update.receivedAt).toLocaleString()}</time> · {update.message}
+      </p>)}
+      <button onClick={() => { setItems([]); setStatus('Loading reporter updates…'); setRevision(value => value + 1); }}>
+        Refresh reporter updates
+      </button>
+    </section>
+  );
+}
+
+type FieldRecommendation = { id: string; status: string; completedAt: string | null; notes: string | null };
+
 interface IncidentDetailModalProps {
   incident: IncidentReport | null;
   currentUserRole: UserRole;
@@ -53,6 +85,8 @@ export default function IncidentDetailModal({
     incident?.status || 'RECEIVED'
   );
   const [updateReason, setUpdateReason] = useState('');
+  const [recommendation, setRecommendation] = useState<FieldRecommendation | null>(null);
+  const [reviewLoadError, setReviewLoadError] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
     text: string;
@@ -67,7 +101,19 @@ export default function IncidentDetailModal({
 
   useEffect(() => {
     if (!incident) return;
+    let active = true;
     setSelectedStatus(incident.status);
+    setUpdateReason('');
+    setRecommendation(null);
+    setReviewLoadError(false);
+    if (incident.status === 'IN_PROGRESS' && currentUserRole === 'OPERATOR') {
+      request<{ items: FieldRecommendation[] }>(`/v1/incidents/${incident.id}/assignments?limit=1`).then(result => {
+        if (!active) return;
+        const latest = result.data?.items?.[0];
+        setReviewLoadError(Boolean(result.error));
+        setRecommendation(latest?.status === 'COMPLETED' && latest.completedAt ? latest : null);
+      });
+    }
     setStatusMessage(null);
     setHistoryLoading(true);
 
@@ -80,7 +126,8 @@ export default function IncidentDetailModal({
       setTeams(res.teams);
       setSelectedTeamId(res.teams.find(team => team.status !== 'OFFLINE')?.id ?? '');
     });
-  }, [incident]);
+    return () => { active = false; };
+  }, [incident, currentUserRole]);
 
   if (!incident) return null;
 
@@ -92,7 +139,7 @@ export default function IncidentDetailModal({
     RECEIVED: ['UNDER_REVIEW'],
     UNDER_REVIEW: incident.locationSource === 'GPS' || incident.locationSource === 'USER_PIN'
       ? ['VERIFIED', 'REJECTED', 'DUPLICATE'] : ['REJECTED', 'DUPLICATE'],
-    IN_PROGRESS: currentUserRole === 'OPERATOR' ? ['RESOLVED'] : [],
+
     RESOLVED: currentUserRole === 'ADMIN' ? ['UNDER_REVIEW'] : [],
   };
 
@@ -122,6 +169,21 @@ export default function IncidentDetailModal({
         isError: true,
       });
     }
+  };
+
+  const reviewRecommendation = async (accept: boolean) => {
+    if (!recommendation?.completedAt || !updateReason.trim()) return;
+    setIsUpdating(true);
+    const result = await request(`/v1/emergencies/${incident.id}/status`, {
+      method: 'PATCH', body: JSON.stringify({
+        status: accept ? 'RESOLVED' : 'IN_PROGRESS', reason: updateReason.trim(),
+        recommendation: { assignmentId: recommendation.id, completedAt: recommendation.completedAt }
+      })
+    });
+    setIsUpdating(false);
+    setStatusMessage({ text: result.error || (accept ? 'Incident resolved.' : 'Recommendation returned to the team.'),
+      isError: Boolean(result.error) });
+    if (!result.error) { setRecommendation(null); setUpdateReason(''); onStatusUpdated(); }
   };
 
   const handleAssignTeam = async () => {
@@ -270,6 +332,8 @@ export default function IncidentDetailModal({
             : undefined}
         />
         {currentUserRole === 'ADMIN' && <IncidentVolunteers key={`volunteers-${incident.id}`} load={loadVolunteers} />}
+        {incident.reportKind === 'QUICK_SOS' && isAuthorized &&
+          <ReporterUpdates key={incident.id} incidentId={incident.id} />}
         {/* Grid: Description & Coordinates */}
         <div
           style={{
@@ -346,7 +410,7 @@ export default function IncidentDetailModal({
               </div>
               <div>
                 <strong>Location Source:</strong>{' '}
-                {incident.locationSource || 'GPS'}
+                {incident.locationSource || 'Unknown'}
               </div>
               <div>
                 <strong>Captured At:</strong>{' '}
@@ -398,7 +462,16 @@ export default function IncidentDetailModal({
             </span>
           </div>
 
-          {isAuthorized ? (
+          {reviewLoadError && <p role="alert">Field recommendation unavailable. Refresh the incident to retry.</p>}
+          {recommendation && <section aria-label="Resolution recommendation">
+            <h4>Field recommendation</h4>
+            <p>{recommendation.notes || 'Field evidence is missing. Return this recommendation for an update.'}</p>
+            <label>Review reason <input value={updateReason} maxLength={1000} onChange={e => setUpdateReason(e.target.value)} /></label>
+            <button disabled={isUpdating || !updateReason.trim() || !recommendation.notes?.trim()} onClick={() => reviewRecommendation(true)}>Approve resolution</button>
+            <button disabled={isUpdating || !updateReason.trim()} onClick={() => reviewRecommendation(false)}>Return to team</button>
+          </section>}
+          {isAuthorized && incident.status === 'IN_PROGRESS' && !recommendation && !reviewLoadError && <p>Awaiting a field recommendation.</p>}
+          {isAuthorized && incident.status !== 'IN_PROGRESS' ? (
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               <select
                 value={selectedStatus}
@@ -454,7 +527,7 @@ export default function IncidentDetailModal({
                 {isUpdating ? 'Updating...' : 'Update Status'}
               </button>
             </div>
-          ) : (
+          ) : !isAuthorized && (
             <div style={{ fontSize: '12px', color: '#64748B', lineHeight: '1.5' }}>
               Notice: Citizens and non-operator roles cannot change operational status.
               Log in as an OPERATOR or ADMIN to perform lifecycle transitions.

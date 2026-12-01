@@ -138,7 +138,7 @@ export class SyncService {
             syncStatus: 'FAILED',
             receivedAt: null,
             duplicate: false,
-            error: (error as Error).message || 'Internal database processing failure'
+            error: 'Synchronization could not be confirmed. Retry with the same submission ID.'
           });
         }
       }

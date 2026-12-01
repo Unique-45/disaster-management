@@ -32,7 +32,7 @@ export default function AuthoritySignIn({ surface, onSignIn }: {
           ? 'Review incoming incidents and coordinate the response from one workspace.'
           : 'Review assignments, acknowledge receipt and record your team’s progress.'}</p>
       </div>
-      <form onSubmit={submit} className={styles.card}>
+      <form method="post" onSubmit={submit} className={styles.card}>
         <h2>Sign in</h2>
         <label htmlFor="email">Email</label>
         <input id="email" required type="email" name="email" autoComplete="username" />

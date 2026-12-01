@@ -198,3 +198,70 @@ Under `/api/v1`, `PATCH /operations/ground-reports/:id/review` accepts the new o
 ## Academic completion sprint · 1 December 2026
 
 The [sprint verification report](SPRINT_VERIFICATION.md) records the new 15th migration, exercise citizen registration/verification, independent Admin activation, owner profile read/update, responder access ending at field completion, startup port checks, authenticated model readiness, backup comparison and connected client results. The [runbook](DEMO_RUNBOOK.md) now includes both required walkthroughs and the repeatable proxy test. This checkpoint supersedes the earlier default-port model probe for the separate rehearsal stack. The earlier phase readiness matrix still applies to production and untested scope.
+
+## Task 4 final integration and acceptance · 1 December 2026
+
+The current [acceptance report](FINAL_ACCEPTANCE_REPORT.md) records the runbook startup, both browser workflows, authenticated model integration, isolated migration and logical restore, security checks and actual suite results. The [full SRS matrix](../analysis/FULL_SRS_COMPLIANCE_MATRIX.md) records 11 verified, 125 tested partial, 24 implemented partial, 37 blocked and 22 not started across 219 unique IDs. Phase 1 remains open. The [completion roadmap](../analysis/FULL_PLATFORM_COMPLETION_ROADMAP.md) lists the remaining exit work in SRS order.
+
+## Task 5 Phase 1 requirement closure · 1 December 2026
+
+Implemented password recovery and citizen-owned session listing/revocation under DD-01 and DD-02. Recovery issues a 15-minute single-use challenge, enforces the shared per-account reset quota, stores a token digest and atomically updates the credential and revokes sessions. A competing incident-status update now returns a conflict with no additional status history row. The [Task 5 acceptance record](FINAL_ACCEPTANCE_REPORT.md#task-5-phase-1-continuation--1-december-2026) gives exact requirement IDs, file paths, tests, migration scope and the next Phase 1 work. The verified count remains 11 of 219 because the full affected SRS rows retain other acceptance gaps.
+
+## Task 6 DD-01 session continuation · 1 December 2026
+
+Added citizen access/refresh lifetimes, transactional rotation and replay denial, browser cookie and CSRF checks, and Android/iOS protected storage. The [Task 6 acceptance record](FINAL_ACCEPTANCE_REPORT.md#task-6-dd-01-session-continuation--1-december-2026) gives exact test coverage, limitations and the 17th migration. FR-CIT-01, NFR-SEC-05 and NFR-SEC-08 remain TESTED PARTIAL.
+
+## Task 7 disaster intelligence and rescue exercises · 1 December 2026
+
+The new [acceptance record](FINAL_ACCEPTANCE_REPORT.md#task-7-disaster-intelligence-and-rescue-exercises--1-december-2026) covers the DD-07 area workbench and history, OD-10 synthetic team matching, ground-report follow-up evidence, delayed SOS triage, routing contract repair, and the DD-15 restricted missing-person exercise. The [demo runbook](DEMO_RUNBOOK.md) includes reproducible fixture inputs. Operational publication, approved route graphs and alternatives, live dispatch, and sensitive missing-person media or disclosure retain their prerequisites.
+
+## Task 9 community assistance, relief and recovery · 1 December 2026
+
+Extended the existing Community Assistance ledger and added the synthetic relief, compensation review and recovery workflows under OD-11/12 and DD-16/17. Two-Admin alternative-evidence review, cursor paging, locked stock allocation, independent appeal/closure and cross-account scope are recorded in the [acceptance report](FINAL_ACCEPTANCE_REPORT.md#task-9-community-assistance-relief-and-recovery--1-december-2026). No real payouts, ground-report credits or sanctions were activated.
+
+## Task 10 protected document custody · 1 December 2026
+
+TESTED in the synthetic exercise. Added case-and-stock delegation, independent reviewer assignments, encrypted and versioned application/handover/milestone evidence, protected alternative evidence and restricted sighting references. Flutter Web and Admin completed a browser walkthrough. Rescue access was tested through Express. The [acceptance report](FINAL_ACCEPTANCE_REPORT.md#task-10-document-custody-and-independent-review--1-december-2026) records exact SRS IDs, files, four migrations, test outcomes and remaining operational gates. Strict coverage remains 11 of 219.
+
+## Task 11 disaster communication and offline operations
+
+Status is TESTED for local server, browser components and host Flutter workflows. Operational acceptance is BLOCKED. The existing SOS transaction now records an outbox event. Workers populate the existing per-recipient inbox and separately process authorized exercise device attempts. Both staff dashboards and Flutter recover ordered history through the authenticated API. The Flutter synchronization scheduler now handles protected ground evidence and community listings alongside reports. Web remains online-only.
+
+The [acceptance record](FINAL_ACCEPTANCE_REPORT.md#task-11-disaster-communication-and-offline-operations) covers the database migrations, affected files, tests and outstanding dependencies. The [runbook](DEMO_RUNBOOK.md#task-11-communication-exercise) describes how to distinguish backend receipt, a provider response and human acknowledgement.
+
+
+## SRS revision 1.4 ground-report specification · 2 December 2026
+
+**Documentation completed. Implementation pending owner review.** The SRS now defines 223 requirements, including FR-OBS-06/07, FR-AI-RV-02 and FR-WAL-15. The current exercise accepts one optional JPEG or PNG and its assessment worker sends text and type. The prototype CLIP path warrants evaluation before reuse as the multimodal worker. Existing records and exercise results do not demonstrate the new multi-photo or credit requirements.
+
+Phase 4 owns intake, upload recovery and independent Admin evidence review. Phase 5 owns Model 1 assessment, with commit and human review independent of inference. Phase 6 owns the disabled ground-credit policy through the existing Community Assistance wallet and ledger. The 25-point penalty remains inactive. Operational evidence custody, evaluation and explicit reward activation still require their existing approvals. The Task 11 compliance matrix and acceptance evidence describe revision 1.3. They do not assess the four new requirements.
+
+Files changed for this documentation task are the SRS, default owner decision register, this progress record and the phase implementation backlog. No application behavior or academic demo scope changed. Documentation checks covered requirement uniqueness, complete primary-phase mapping and the tracked file scope. Application tests were outside the documentation task.
+
+
+## Task 12A · Ground reports with mandatory photographs · 2 December 2026
+
+TESTED on disposable MySQL, in Flutter host tests and in Admin component tests. The citizen can submit 1–5 photos, recover a rejected attachment and receive a correlated receipt. Scoped independent fixture reviewers can inspect every active photo, request clarification and save an attributable decision. Phase 3 device acceptance and Phase 4 operational custody remain BLOCKED. See the [acceptance record](FINAL_ACCEPTANCE_REPORT.md#task-12a-ground-reports-with-mandatory-photographs) for the regression and file inventory.
+
+
+## Task 12B · Multimodal ground-intelligence assessment · 2 December 2026
+
+TESTED for the local Phase 5 slice. FR-AI-RV-01/02 now have live-model exercise evidence integrated with FR-OBS-03/04/06/07. A committed revision drives the existing leased worker. Express verifies each returned slot and saves immutable attempt history. Human review, SOS, area evidence, and wallet authority retain their existing boundaries. Operational model acceptance remains BLOCKED on representative evaluation, permission and accountable promotion. [Acceptance record](FINAL_ACCEPTANCE_REPORT.md#task-12b-multimodal-ground-intelligence-assessment)
+
+## Task 12C · Ground-report wallet · 2 December 2026
+
+TESTED in a disposable database. Independent, revision-bound evidence review now supports a separate ground credit decision. The existing ledger holds both contribution types and their correction history. Ordinary environments start disabled. Scoped Admins see policy state, eligibility, cap and authorizations. Citizens can inspect the committed entries in their wallet and the outcome on the report receipt.
+
+FR-WAL-15 moved from NOT STARTED to TESTED PARTIAL. Strict verification remains 11/223 (4.93%). The [acceptance record](FINAL_ACCEPTANCE_REPORT.md#task-12c--ground-report-rewards) lists related IDs, test outcomes, files and operational blockers.
+
+## Task 13 · Integration and SRS audit · 2 December 2026
+
+The 223 requirements in revision 1.4 were matched to their acceptance entries and audited. The audit records scope, source, tests, dependencies and priority for each requirement. Its accounting supersedes the Task 12C snapshot. [Task 13 audit](TASK_13_SRS_GAP_AUDIT.md)
+
+Changes are concentrated in the connected incident, assignment, notification and area workflows. The SOS follow-up migration adds an attributable record and idempotency key. The existing incident, mobile and Admin routes consume it. The existing assignment and status histories support Operator review of the latest evidenced recommendation. Flutter queue and inbox changes handle committed retries and history refresh. The area exercise records fixture provenance and disagreements. The legacy Python area entry point abstains on inputs that lack reviewed evidence. The routing adapter now rejects requested closure data without current verification. Sync returns a retry message for internal failures.
+
+Production prerequisites include jurisdiction enforcement across reads and decisions, live delivery and routing acceptance, native and peer-device evidence, incident-location retention and authorized sensitive-case and payment policies. [Acceptance results](FINAL_ACCEPTANCE_REPORT.md#task-13--integration-and-operational-acceptance)
+
+## Task 14 · Critical operational blockers · 2 December 2026
+
+Express now checks time-bound jurisdiction grants for normal incident, SOS follow-up, history, intelligence, team and assignment access. The Admin dashboard fetches permissioned detail independently of the redacted list. The location audit is append-only in MySQL, and old resolved incident coordinates are withheld from normal report reads with the source retained. Staff in-app notifications reuse the outbox and check current recipient grants. Recorded fixtures exercise an FCM sender adapter, pinned route provenance and weather timestamp freshness. Synthetic paths remain available in the exercise, and actual delivery, routing, retention and field acceptance remain open. [Task 14 report](TASK_14_OPERATIONAL_READINESS.md)

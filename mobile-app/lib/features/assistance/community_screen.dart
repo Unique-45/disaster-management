@@ -1,3 +1,6 @@
+import '../../data/local/protected_report_store.dart';
+import '../../data/repositories/emergency_repository.dart';
+import '../../data/remote/remote_emergency_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -126,7 +129,8 @@ class _CommunityScreenState extends State<CommunityScreen> {
             Text(entry['description'] as String),
             const SizedBox(height: 8),
             Chip(label: Text(_label(status))),
-            if (entry['linkedEmergency'] == true) const Text('Linked to an emergency'),
+            if (entry['linkedEmergency'] == true)
+              const Text('Linked to an emergency'),
             if (status == 'OPEN')
               TextButton(
                 onPressed: busy
@@ -306,37 +310,56 @@ class _NewListingScreenState extends State<CommunityListingScreen> {
   Future<void> save() async {
     if (busy || !form.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    final body = pending ?? {
-      'clientSubmissionId': const Uuid().v4(),
-      'kind': kind,
-      'category': category,
-      'description': description,
-      'area': area,
-      if (quantity != null) 'quantity': quantity,
-      if (widget.incidentId != null) 'incidentId': widget.incidentId,
-      if (widget.nearbyNotificationId != null) 'nearbyNotificationId': widget.nearbyNotificationId,
-    };
+    final body =
+        pending ??
+        {
+          'clientSubmissionId': const Uuid().v4(),
+          'kind': kind,
+          'category': category,
+          'description': description,
+          'area': area,
+          if (quantity != null) 'quantity': quantity,
+          if (widget.incidentId != null) 'incidentId': widget.incidentId,
+          if (widget.nearbyNotificationId != null)
+            'nearbyNotificationId': widget.nearbyNotificationId,
+        };
     setState(() {
       pending = body;
       busy = true;
       error = null;
     });
     try {
-      _data(
-        await widget.api.post(
-          '/api/v1/community/listings',
-          body: body,
-        ),
-      );
+      if (context.read<ProtectedReportStore?>() != null) {
+        final repo =
+            context.read<EmergencyRepository>() as RemoteEmergencyRepository;
+        final received = await repo.submitQueuedAction('ASSISTANCE', body);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              received
+                  ? 'Listing received.'
+                  : 'Listing saved on this device. Check pending submissions.',
+            ),
+          ),
+        );
+        Navigator.pop(context, received);
+        return;
+      }
+      _data(await widget.api.post('/api/v1/community/listings', body: body));
       if (mounted) Navigator.pop(context, true);
     } catch (failure) {
       if (!mounted) return;
       setState(() {
         if (failure is ValidationException ||
-            failure is ServerException && failure.statusCode >= 400 && failure.statusCode < 500) {
+            failure is ServerException &&
+                failure.statusCode >= 400 &&
+                failure.statusCode < 500) {
           pending = null;
         }
-        error = pending == null ? _error(failure) : 'Receipt unconfirmed. Retry this listing with the same ID.';
+        error = pending == null
+            ? _error(failure)
+            : 'Receipt unconfirmed. Retry this listing with the same ID.';
       });
     } finally {
       if (mounted) setState(() => busy = false);
@@ -354,7 +377,10 @@ class _NewListingScreenState extends State<CommunityListingScreen> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              if (widget.linked) const Text('This listing will be submitted for the associated emergency.'),
+              if (widget.linked)
+                const Text(
+                  'This listing will be submitted for the associated emergency.',
+                ),
               DropdownButtonFormField<String>(
                 initialValue: kind,
                 decoration: const InputDecoration(labelText: 'Listing type'),
@@ -434,7 +460,13 @@ class _NewListingScreenState extends State<CommunityListingScreen> {
                 ),
               FilledButton(
                 onPressed: busy ? null : save,
-                child: Text(busy ? 'Submitting…' : pending != null ? 'Retry same listing' : 'Submit listing'),
+                child: Text(
+                  busy
+                      ? 'Submitting…'
+                      : pending != null
+                      ? 'Retry same listing'
+                      : 'Submit listing',
+                ),
               ),
             ],
           ),
@@ -482,8 +514,42 @@ class _CommunityRewardsScreenState extends State<CommunityRewardsScreen> {
     }
   }
 
-  Future<Map<String, dynamic>> load() async =>
-      _data(await context.read<ApiClient>().get('/api/v1/community/rewards'));
+  Future<Map<String, dynamic>> load({String? cursor}) async => _data(
+    await context.read<ApiClient>().get(
+      '/api/v1/community/rewards',
+      queryParams: cursor == null ? null : {'cursor': cursor},
+    ),
+  );
+
+  bool loadingOlder = false;
+
+  Future<void> older(Map<String, dynamic> current, String cursor) async {
+    if (loadingOlder) return;
+    final previous = wallet;
+    setState(() => loadingOlder = true);
+    try {
+      final page = await load(cursor: cursor);
+      if (mounted && identical(wallet, previous)) {
+        setState(
+          () => wallet = Future.value({
+            ...page,
+            'items': [
+              ...(current['items'] as List),
+              ...(page['items'] as List),
+            ],
+          }),
+        );
+      }
+    } catch (failure) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(_error(failure))));
+      }
+    } finally {
+      if (mounted) setState(() => loadingOlder = false);
+    }
+  }
 
   @override
   void initState() {
@@ -597,7 +663,8 @@ class _CommunityRewardsScreenState extends State<CommunityRewardsScreen> {
                     child: Text('Verified contributions will appear here.'),
                   ),
                 ...entries.map((entry) {
-                  final category = entry['match']['offer']['category'];
+                  final category = entry['match']?['offer']?['category'];
+                  final ground = entry['groundReportId'] != null;
                   final points = entry['points'] as int;
                   return ListTile(
                     leading: Icon(
@@ -606,18 +673,33 @@ class _CommunityRewardsScreenState extends State<CommunityRewardsScreen> {
                           : Icons.history,
                     ),
                     title: Text(
-                      _categories[category] ?? 'Community assistance',
+                      ground
+                          ? 'Ground observation'
+                          : _categories[category] ?? 'Community assistance',
                     ),
                     subtitle: Text(
                       [
                         '${points > 0 ? 'Verified contribution' : 'Credit reversed'} · ${DateTime.parse(entry['createdAt'] as String).toLocal().toString().split('.').first}',
-                        if (entry['citizenReason'] is String) entry['citizenReason'] as String,
-                        'Assistance match ${entry['matchId']}',
+                        if (entry['citizenReason'] is String)
+                          entry['citizenReason'] as String,
+                        if (ground)
+                          'Ground report ${entry['groundReportId']}'
+                        else
+                          'Assistance match ${entry['matchId']}',
+                        if (entry['originalId'] != null)
+                          'Original credit ${entry['originalId']}',
                       ].join('\n'),
                     ),
                     trailing: Text('${points > 0 ? '+' : ''}$points pts'),
                   );
                 }),
+                if (data['nextCursor'] case final String cursor)
+                  OutlinedButton(
+                    onPressed: loadingOlder ? null : () => older(data, cursor),
+                    child: Text(
+                      loadingOlder ? 'Loading…' : 'Load older transactions',
+                    ),
+                  ),
                 const SizedBox(height: 24),
                 Text(
                   'Community leaderboard',

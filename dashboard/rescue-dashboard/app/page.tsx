@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import EmergencyIntelligence, { type EmergencyIntelligenceData, type IncidentWeatherData } from '../../src/components/EmergencyIntelligence';
 import IncidentVolunteers, { type VolunteerSummary } from '../../src/components/IncidentVolunteers';
+import CommunicationInbox from '../../src/components/CommunicationInbox';
+import ReliefExercises from '../../src/components/ReliefExercises';
+import MissingPersonExercises from '../../src/components/MissingPersonExercises';
 import AuthoritySignIn from '../../src/components/AuthoritySignIn';
 
 type Status = 'ASSIGNED' | 'ACKNOWLEDGED' | 'EN_ROUTE' | 'ON_SCENE' | 'COMPLETED' | 'UNABLE_TO_RESPOND' | 'CANCELLED';
@@ -206,9 +209,9 @@ export default function RescuePage() {
             </dl>
             {detail.notes && <p className="description">{detail.notes}</p>}
             {nextActions[detail.status]?.length && <div className="field-actions">
-              <label htmlFor="field-note">Field note</label>
+              <label htmlFor="field-note">{detail.status === 'ON_SCENE' ? 'Observed field evidence and reason for recommending resolution' : 'Field note'}</label>
               <textarea id="field-note" maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)} />
-              <div>{nextActions[detail.status]?.map(action => <button key={action.status} disabled={busy}
+              <div>{nextActions[detail.status]?.map(action => <button key={action.status} disabled={busy || (action.status === 'COMPLETED' && !notes.trim())}
                 onClick={() => perform(async () => {
                   await call(`/rescue-assignments/${detail.id}/status`, token, {
                     method: 'PATCH', body: JSON.stringify({ status: action.status, notes: notes.trim() || undefined })
@@ -221,12 +224,21 @@ export default function RescuePage() {
           </>}
         </section>
       </div>
+      <div className="rescue-panel"><CommunicationInbox key={token} client={<T,>(path:string,init?:RequestInit)=>call<T>(path,token,init)} /></div>
       <section className="rescue-panel assistance-panel">
         <h2>Assistance linked to your assignments</h2>
         {assistance.length ? <ul>{assistance.map(item => <li key={item.id}>
           {label(item.request.category)} · {label(item.status)}{item.request.quantity ? ` · Quantity ${item.request.quantity}` : ''}
         </li>)}</ul> : <p>{assistanceError ? 'Assistance data unavailable.' : 'No assistance matches are linked to active assignments.'}</p>}
       </section>
+      <details className="rescue-panel assistance-panel">
+        <summary>Missing-person exercise</summary>
+        <MissingPersonExercises client={<T,>(path: string, init?: RequestInit) => call<T>(path, token, init)} />
+      </details>
+      <details className="rescue-panel assistance-panel">
+        <summary>Assigned recovery milestones</summary>
+        <ReliefExercises client={<T,>(path: string, init?: RequestInit) => call<T>(path, token, init)} />
+      </details>
     </main>
   </>;
 }

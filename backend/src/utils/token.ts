@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { loadConfig } from '../config/env.js';
 import type { AuthUser, JwtTokenPayload } from '../types/auth.types.js';
@@ -14,6 +15,7 @@ export function generateToken(user: AuthUser, expiresIn: string | number = '24h'
   };
   return jwt.sign(payload, config.jwtSecret, {
     algorithm: JWT_ALGORITHM,
+    jwtid: randomUUID(),
     expiresIn
   } as jwt.SignOptions);
 }

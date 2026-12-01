@@ -1,21 +1,21 @@
 # Phase Implementation Backlog — ResQ-Safe 360
 
-**Current working baseline** — [SRS revision 1.3](../project-overview/SRS.md) and its [decision register](../project-overview/DEFAULT_OWNER_DECISIONS.md). The SRS preserves all eight phases and the original primary requirement assignments. Section 22 records historical approval evidence. Section 6 governs routine decisions for the instructed phase. The task packages below retain their evidence and environment prerequisites.
+**Current working baseline** — [SRS revision 1.4](../project-overview/SRS.md) and its [decision register](../project-overview/DEFAULT_OWNER_DECISIONS.md). The SRS preserves all eight phases and the original primary requirement assignments. Section 22 records historical approval evidence. Section 6 governs routine decisions for the instructed phase. The task packages below retain their evidence and environment prerequisites.
 
 **Authority** — Apply the SRS, its §22 decisions, AGENTS.md, current architecture, implementation plan, readiness audit, and then the supporting analysis and historical material, in that order.
 
 ## Current eight-phase backlog
 
-SRS §15.2 supplies the exact primary ID for each of the 219 requirements. The counts below are computed from that register. Phase 8 has three primary requirements and verifies integration of all enabled earlier scope. SRS §§16.1–16.8 govern each phase’s exit.
+SRS §15.2 supplies the exact primary ID for each of the 223 requirements. The counts below are computed from that register. Phase 8 has three primary requirements and verifies integration of all enabled earlier scope. SRS §§16.1–16.8 govern each phase’s exit.
 
 | Phase | SRS phase title | Primary IDs counted | Work boundary |
 |---:|---|---:|---|
 | 1 | Core Platform Foundation | 31 | Identity, server authorization, versioned API and MySQL foundation, protected dashboard shells, Flutter prerequisites and evidence. Use the P1A–P1E tasks below. |
 | 2 | Emergency Reporting and Rescue Coordination | 45 | Full emergency reporting, five-second Quick SOS, nearby alerts, incident lifecycle, operational responder assignments, dispatch and resolution. Apply OD-06/20/23 and retain separate delivery and outcome evidence. |
 | 3 | Offline and Emergency Communication | 34 | Durable offline sync, encrypted peer and supported local/gateway transports, 24-hour relay expiry, dedupe, and separate delivery stages under OD-04/05/15. |
-| 4 | Disaster Intelligence and Routing | 28 | Source-attributed intelligence, observations, verified/current closures and conventional A* under OD-07/08. Polls are Phase 7. |
-| 5 | AI and Machine Learning | 21 | Independent Report Validation and Rescue Team Matching and Priority, simulation-only RL, distinct UDR and optional central AI. Apply OD-09/10/18/22 and preserve human decisions. |
-| 6 | Community and Reward Ecosystem | 38 | Community assistance, missing-person management, verified contribution rewards, appeals and conditional redemption. Apply OD-11/12/13/14/21. Use Phase 4 observations without reassigning them. |
+| 4 | Disaster Intelligence and Routing | 30 | Source-attributed intelligence, observations, verified/current closures and conventional A* under OD-07/08. Polls are Phase 7. |
+| 5 | AI and Machine Learning | 22 | Independent Report Validation and Rescue Team Matching and Priority, simulation-only RL, distinct UDR and optional central AI. Apply OD-09/10/18/22 and preserve human decisions. |
+| 6 | Community and Reward Ecosystem | 39 | Community assistance, missing-person management, verified contribution rewards, appeals and conditional redemption. Apply OD-11/12/13/14/21. Use Phase 4 observations without reassigning them. |
 | 7 | Relief, Recovery and Additional Services | 19 | Learning, compensation, relief, recovery, conditional polls and precise-location retention lifecycle verification. Keep payment evidence separate from award or approval. |
 | 8 | Integration, Testing and Deployment | 3 | Production performance and availability primary requirements plus secondary integration for enabled phases. Approval of deployment, recovery and measured service targets remains separate under OD-17. |
 
@@ -25,7 +25,17 @@ A Phase 1 standard-report fixture can exercise bounded create/read, committed re
 
 Phase 1 foundation acceptance requires executed evidence against its 31 requirements. OD-01 separately approves the academic demonstration scope in SRS §24, which includes Flutter registration/login, standard reporting and Quick SOS, GPS/manual selection and My Reports/status, Admin Dashboard authority login, list/filter/detail/status updates, and MySQL persistence. Complete demonstration acceptance needs later-phase evidence where applicable, including Quick SOS. Release and deployment decisions remain separate.
 
-See the [revision 1.3 phase dependencies](../project-overview/SRS.md#phase-dependencies-under-revision-13) for per-phase OD/DD gates. In particular Phase 2 intake remains usable during Phase 5 inference failure, and Phase 6 ground credits depend on Phase 4 reviewed observations and the existing reconciled ledger.
+See the [revision 1.4 phase dependencies](../project-overview/SRS.md#phase-dependencies-under-revision-14) for per-phase OD/DD gates. In particular Phase 2 intake remains usable during Phase 5 inference failure, and Phase 6 ground credits depend on Phase 4 reviewed observations and the existing reconciled ledger.
+
+## Revision 1.4 ground-report work packages
+
+| Primary phase | SRS IDs | Pending work and acceptance |
+|---|---|---|
+| 4 with Phase 3 sync integration | FR-OBS-03/04/06/07 | Task 12A implemented the local versioned multi-photo contract, private storage and additive migration for existing optional-photo records. Physical device, operational grants, original custody and retention acceptance remain open. Remaining release tests must cover the following contract. Implement selection, preview and removal, server validation, recoverable attachment state, committed receipt and scoped independent Admin review. Test 0/1/5/6 photos, type/byte/pixel boundaries, revoked access, interrupted upload, restart, replay, conflicting content, and unchanged SOS intake. |
+| 5 | FR-AI-RV-01/02 | Task 12B tested the connected post-commit worker, per-photo inference, independent Admin review and version history. Remaining work includes a rights-cleared multi-label dataset, category/quality and demographic or geographic subgroup evaluation, review of thresholds and false alerts, retention controls and explicit operational promotion. |
+| 6 | FR-WAL-04/15 | Use the existing Community Assistance wallet and ledger for ground credits. Prepare a distinct ground credit type/reference, authorized posting and cap readback, atomic uniqueness and UTC-day enforcement, reconciliation and appeal evidence. Test parallel posts, the fourth eligible report, UTC rollover, disabled reward and penalty gates, and preservation of assistance totals. Activation stays BLOCKED pending owner approval and safeguards. |
+
+These packages specify future work. The SRS revision authorizes no implementation in this documentation task.
 
 ## Current Phase 1 tasks
 
@@ -171,3 +181,36 @@ The prior 195-requirement backlog and former task IDs are preserved below for te
 OD-01: MVP and conditional phases; OD-02: identity/roles/jurisdiction; OD-03: unavailable location/dispatch; OD-04: durable offline/Web scope; OD-05: nearby/gateway protocol/device matrix; OD-06: SOS gesture/cancel/notification; OD-07: alert/road data providers; OD-08: route objective/hard constraints; OD-09: RL task/baseline; OD-10: analysis/prioritisation authority; OD-11: independent verification; OD-12: points/penalties/appeals; OD-13: redemption; OD-14: privacy/safeguarding; OD-15: shared API/status contract; OD-16: schema/migration/backfill/rollback; OD-17: deployment/recovery/monitoring; OD-18: AI integration scope. Recommendations in this backlog do not resolve these decisions.
 
 </details>
+
+## Task 12C · Phase 6 wallet
+
+| Work | Status | Exit evidence or dependency |
+|---|---|---|
+| FR-WAL-15 source uniqueness, UTC limits, shared ledger and linked correction | TESTED | Two isolated MySQL workflows cover ground and assistance. See the [acceptance record](../project-overview/FINAL_ACCEPTANCE_REPORT.md#task-12c--ground-report-rewards). |
+| Operational ground issuance under OD-11/12 | BLOCKED | Owner activation and effective terms, deployable reviewer grants and register permissions, appeals and reconciliation remain outstanding. |
+| FR-PEN-01–04 sanctions and FR-WAL-11–12 redemption | Outside Task 12C | Existing gates apply. No sanction, payment or dispatch action is part of a ground credit. |
+
+## Task 13 · Phase exit work
+
+| Priority | Requirement area | Remaining work |
+|---|---|---|
+| P0 | Phases 1–2, SOS and responder scope | Enforce operational Admin and Operator jurisdiction grants throughout precise-location reads, staff inbox and all decisions. Rehearse deactivation, reassignment and expiry of grants. |
+| P0 | Phase 3, notification delivery and peer relay | Use authorized push provider credentials and run Android/iOS background, permissions and device receipt checks. Rehearse multi-device relay and gateway with actual radios. |
+| P0 | Phase 4, assisted routing | Approve a road graph and closure authority. Bind closure validity and route provenance to the deployed graph and verify no-route, alternate routes and dependency outage. |
+| P1 | Phases 5–7, area and sensitive workflows | Validate real area, weather and independently reviewed observations. Resolve missing-person disclosure and retention, relief authority and independent settlement. Calibrate the preserved advisory models on approved data. |
+| P2 | Phase 8, recovery and release | Run provider and system restart, secure restore, measured load, native acceptance and operator exercises against the approved deployment. |
+| P3 | Remaining feature tracks | Retain primary phase ownership and the exact unimplemented and conditional requirements in the audit. |
+
+The phase exit gates remain open. [Task 13 audit and remaining tests](../project-overview/TASK_13_SRS_GAP_AUDIT.md)
+
+## Task 14 · Open exit gates
+
+| Priority | Remaining work |
+|---|---|
+| P0 | Approve jurisdiction identifiers, incoming case mapping, grant provisioning and privileged MFA. Rehearse reassignment, ambiguous or unavailable location, grant renewal and revocation. Extend real policy to ground review, sensitive evidence and historical downloads. |
+| P0 | Approve custody of live device tokens and provider credentials. Rehearse ambiguous provider responses, device deduplication and background receipts on Android and iOS. |
+| P0 | Authorize precise-location holds, erasure, exports, indexes, backups and audit retention. Verify read suppression and lawful erasure across restored and replicated data. |
+| P1 | Approve the road graph, closure authority, weather data terms, monitored provider and agency team data. Validate actual ETA, alternatives and matching without automatic dispatch. |
+| P2 | Set release recovery and performance targets. Run private staging validation with representative traffic, failed provider recovery and monitored queues. |
+
+[Task 14 control and acceptance evidence](../project-overview/TASK_14_OPERATIONAL_READINESS.md)

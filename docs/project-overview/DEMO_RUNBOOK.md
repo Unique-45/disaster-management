@@ -49,7 +49,7 @@ node backend/scripts/demo-check.mjs "$(dirname "$DEMO_ENV")"
 If the ports are already occupied, preserve the running checkout and its generated Next.js and Flutter assets. Start the launcher in a separate copy of the implementation with its own build directories and dependencies. Set the same offset in the launcher and check terminals. For example, `RESQ_DEMO_PORT_OFFSET=11000` uses citizen 14003, Admin 14001, Rescue Team 14002, Express 14030 and FastAPI 19001.
 
 1. For registration, open **Create exercise account** in Flutter. Enter a unique address ending in `@resq-demo.invalid` and a password of at least 15 characters. The presenter privately opens the corresponding JSON message in the fixture’s `mail/` directory. Enter its token in Flutter. Sign in as Admin, open **Account directory**, refresh and activate the verified exercise address. The citizen can now sign in. Open **User profile**, change the display name and reopen the profile to confirm it persisted.
-2. For the observation workflow, use **Ground reports** in Flutter. Submit an exercise description and optionally a JPEG. In Admin **Ground reports**, open it, review the evidence, choose **Verify genuine**, enter internal notes and a contributor-visible explanation, and save. In Flutter, refresh ground-report history and read the human decision. Model assessment can finish separately.
+2. For the observation workflow, use **Ground reports** in Flutter. Enter 10–2000 characters and select one to five synthetic JPEG or PNG photographs. In Admin **Ground reports**, open it, open each photograph, choose **Verify genuine**, record usefulness, enter internal notes and a contributor-visible explanation, and save. In Flutter, refresh ground-report history and read the human decision. Model assessment can finish separately.
 3. For the SOS workflow, grant browser location permission at a controlled exercise location. Tap **SOS**, then confirm within five seconds. Once the receipt appears, open that incident in Admin, record **Under review**, then **Verified** after checking the location, and assign **Demo Flood Response**. In the Rescue Team Dashboard, acknowledge, then record **en route**. Refresh **My Reports** in Flutter and open the same server ID to see the status. Repeat with location permission denied to demonstrate intake without coordinates. Assignment requires an established location.
 
 The launcher checks the Python environment before startup. When compatible packages are missing, the model panel reports unavailable and human review and rule-based emergency intake remain usable. To reproduce the model evaluation and retained failure-path assertions, use the commands in the [sprint verification report](SPRINT_VERIFICATION.md).
@@ -64,7 +64,7 @@ The launcher checks the Python environment before startup. When compatible packa
 6. Sign in a second citizen window as **Community Helper**. In Citizen's **Get help**, create a **Drinking water** request for 12 units using “Demo ward” as the general area. In the Helper's session, create a matching offer for at least 12 units.
 7. In Admin **Assistance & rewards**, refresh and create a match. Optionally enter the verified flood incident ID for team visibility. The Helper refreshes and selects **Accept match**, **Start assistance**, and **Submit completion evidence**. The requester refreshes and selects **Confirm received help**. Admin refreshes, selects **Verify**, adds the synthetic evidence reviewed, and records the decision.
 8. Open **Rewards** in the Helper's Flutter session. The ledger should show one **+25 points** transaction, **First Contribution**, and achievement progress. Refreshing or replaying verification preserves the single transaction. The ledger uses a local exercise policy and recognition points. Optionally enable **Share my points** to put the Helper on the local leaderboard under a generated alias, then turn it off.
-9. Rescue can record arrival and **Recommend resolution**. Refresh Admin as **Operator** to review the field update and record **Resolved**. Check the citizen's resulting status.
+9. Rescue can record arrival and use **Recommend resolution** after entering field evidence. In Admin, sign in as **Operator**, open the current recommendation and enter a reason before approving it or returning it for more evidence. Check the citizen's resulting status.
 10. Open Admin **Risk predictions**. In **Report Validation**, keep the sample synthetic text, confirm it is synthetic, and select **Run Report Validation**. In **Incident Priority**, use Flood, severity 4, 12 affected people, and 1 competing incident. Confirm the values are synthetic and select **Run Incident Priority**. Compare each result's label, model score, input features, prediction time and artifact fingerprint. These are advisory scores from models trained on simulated data.
 
 The startup command loads `resq_ai_demo/validator.joblib` and `priority.joblib` without retraining. Report validation uses the existing character TF-IDF and logistic regression pipeline. Priority uses the existing random forest with integer-encoded category in the order Flood, Fire, Earthquake, Accident, Medical, followed by severity, affected people and competing incidents. The demo does not send incident database records to Python. It presents local sample inference without running the separate rule-based team ranking or reinforcement learning. To inspect the saved-artifact evaluation, run `(cd resq_ai_demo && "${RESQ_AI_PYTHON:-python3}" -B evaluate_saved.py)`.
@@ -104,7 +104,7 @@ The demo launcher applies any missing migrations to its validated socket-only fi
 1. Sign in as a citizen. Open **Alerts**. The external warning feed displays unavailable when no authorized feed is configured. Open **Local weather** and choose a location or enter coordinates. Use a public location for a forecast walkthrough. Read the Open-Meteo source, model time and last update.
 2. In the Admin Dashboard, open **Disaster alerts**. Create a draft with a synthetic area centered on the test location. Publish it, then use **Area disaster alerts** and **Use current location** in Flutter. Open the item to view details. Resolve it in Admin and observe the changed status on the next feed check. The demo marking stays visible.
 3. Open two separate signed-in citizen browser profiles and grant browser geolocation permission for controlled positions within 5 km. Keep the helper app open so its foreground fix stays fresh. Open **Nearby emergency inbox** in the helper. In the reporter, arm Quick SOS, allow the GPS preparation to complete inside the five-second window, and confirm. Verify the incident receipt, then open and respond to the entry in the helper’s inbox. Check the reporter’s Incident Details, Admin incident view and assigned Rescue Team view. A position that is late or unavailable still allows emergency reporting. Device push is unavailable in this setup.
-4. Submit a synthetic ground observation with a small JPEG/PNG through **Ground reports**. In the Admin Dashboard, open the observation, compare the persisted advisory text assessment with the image and enter a human decision with a note. Link it to a verified incident to show the text summary on its active team assignment.
+4. Submit a synthetic ground observation with a small JPEG/PNG through **Ground reports**. In the Admin Dashboard, open the observation, compare the advisory text and per-photo findings with the images and enter a human decision with a note. Link it to a verified incident to show the text summary on its active team assignment.
 5. Use **Request supplies for this incident** or the helper’s **Create assistance offer** action. Admin matches compatible records after the linked incident is verified. Follow the existing acceptance, fulfillment, independent verification and points workflow.
 
 See the [implementation progress and contracts](IMPLEMENTATION_PROGRESS.md) for exact test evidence, provider setup and remaining gates.
@@ -113,7 +113,7 @@ See the [implementation progress and contracts](IMPLEMENTATION_PROGRESS.md) for 
 
 The launcher applies the intelligence migration to its isolated fixture and enables the worker with `EMERGENCY_TRIAGE_ENABLED=true`. Follow the startup commands above to load the new build. If a prior demo uses the same loopback ports, stop its launcher before starting the updated one.
 
-1. Submit a source-labeled synthetic ground report with a description. The citizen receipt can show **Text assessment queued**. Refresh ground-report history to see completion or failure. In Admin **Ground reports**, refresh and open the report to see the model score and reported indicators. Admin can verify, reject, request further evidence or requeue an unsuccessful assessment.
+1. Submit a source-labeled synthetic ground report with a description and one to five photographs. The citizen receipt can show **Advisory assessment queued**. Refresh ground-report history to see completion or failure. In Admin **Ground reports**, refresh and open the report to see Model 1 findings, limitations, comparison and attempt history. Admin can verify, reject, request further evidence or requeue an unsuccessful assessment.
 2. Confirm a synthetic Quick SOS. Open the committed incident in Admin **Incidents** and check **Advisory emergency triage**. The initial priority is visible before the worker's assessment. Nearby inbox creation has its own worker. Follow the usual authorized verification and assignment steps, then open the assigned incident in the Rescue Team Dashboard.
 3. For a verified location, use **Check area weather** on either dashboard, and inspect the separately labeled counts and platform alerts. These are observations and published alerts. Area scoring remains unavailable. Ground-report review does not award or deduct points in this build.
 
@@ -121,3 +121,126 @@ The launcher applies the intelligence migration to its isolated fixture and enab
 
 1. In Admin **Ground report review**, inspect the advisory findings and evidence. Choose **Unable to verify**, **Request further evidence** or a supported final decision. To **Confirm report as false**, enter internal evidence and a separate explanation suitable for the contributor. Save the decision and refresh the citizen’s ground-report history to see its reason. The ground-report points policy is disabled.
 2. To demonstrate a wallet change, use the existing assistance request/offer workflow. After recipient confirmation, have an independent Admin verify fulfillment and enter the contributor-facing explanation. The helper’s **Contribution rewards** history shows the match reference, public reason and 25-point exercise credit. The Admin ledger also shows its associated incident when one exists. A different authorized Admin can reverse the credit with a reason. Both entries remain in the history.
+
+## Task 4 deployment and recovery checks
+
+Use Node.js 22, MySQL 8.4, Flutter with Web support and Python 3.13. Provision a new disposable fixture as above. Task 4 uses offset 12000. Both dashboard rewrites are built with `RESQ_BACKEND_ORIGIN`, so rebuild if the backend address changes. Flutter’s `BACKEND_URL`, `RESQ_LOCAL_DEMO`, `RESQ_REGISTRATION` and `RESQ_GROUND_REPORTS` are build-time defines.
+
+| Configuration | Use |
+|---|---|
+| `DATABASE_URL`, `JWT_SECRET`, `PORT`, `NODE_ENV` | Express startup. Supply secrets from the runtime environment and use a scoped database principal outside the exercise. |
+| `RESQ_LOCAL_DEMO`, `RESQ_CITIZEN_PORT`, `RESQ_DEMO_MAIL_DIR` | Loopback exercise settings created by the launcher. It checks the fixture schema, data directory and disabled TCP networking before configuring migrations. |
+| `A4_PUBLIC_REGISTRATION_ENABLED`, `A4_ABUSE_HMAC_KEY`, `A4_TRUSTED_PROXIES` | Registration configuration. The launcher supplies the private exercise transport. A hosted verification provider needs a verified sender, approved transport and trust configuration. |
+| `RESQ_AI_PYTHON`, `RESQ_AI_ORIGIN`, `RESQ_AI_SHARED_KEY` | The private faculty FastAPI service. The launcher sets the origin and key. Use the pinned Python requirements. |
+| `FORECAST_PROVIDER=open-meteo`, `WEATHER_API_URL`, `ROUTING_SERVICE_URL` | Opt-in forecast, external weather alert client and routing adapter. Apply issuer, coverage, data rights and approval requirements before operational use. |
+| `GROUND_REPORTS_ENABLED`, `NEARBY_INBOX_ENABLED`, `EMERGENCY_TRIAGE_ENABLED` | Local incident features enabled by the exercise launcher. |
+
+The launcher runs Prisma generation and `prisma migrate deploy` on the fixture, builds Express with `npm run build`, and runs `node dist/server.js`. It builds the dashboards with `npm run build` and `npm run build:rescue`, then starts both with `next start`. Flutter uses `flutter build web` and the local static server. Python uses `python3 -B -m uvicorn faculty_api:app`. The launcher supplies the correct directories, flags and bindings.
+
+For a local backup rehearsal, provision a dedicated disposable fixture, populate it with the integration scenario, and confirm its data-directory identity and disabled TCP networking. Run the following against that fixture only. Keep the dump in the private fixture directory.
+
+```bash
+FIXTURE="$(dirname "$DEMO_ENV")"
+umask 077
+mysqldump --no-defaults --socket="$FIXTURE/mysql.sock" -uroot \
+  --single-transaction --order-by-primary --skip-dump-date --hex-blob \
+  --set-gtid-purged=OFF resq_faculty_demo >"$FIXTURE/exercise-backup.sql"
+mysql --no-defaults --socket="$FIXTURE/mysql.sock" -uroot \
+  -e 'CREATE DATABASE resq_restore_check CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci'
+mysql --no-defaults --socket="$FIXTURE/mysql.sock" -uroot resq_restore_check <"$FIXTURE/exercise-backup.sql"
+```
+
+Compare source and restored tables, constraints, migration checksums, histories, unique receipts and ledger entries. Record elapsed restore time and retained records if using a recovery-target rehearsal. For startup failures, check for occupied ports, MySQL `init.log` and `server.log`, both dashboard proxy readiness URLs, the Flutter bootstrap and the model health probe. Provider failure can leave optional outputs unavailable while intake continues. See the [acceptance report](FINAL_ACCEPTANCE_REPORT.md) for the tested scope and production gates.
+
+## Citizen password recovery and active sessions
+
+The launcher applies migration `9g_add_citizen_password_recovery` in a disposable fixture. Choose **Forgot password?** in Flutter, enter an active citizen’s verified exercise email, and find the private mailbox entry whose purpose is `password-reset`. Use the latest token within 15 minutes, set a new password and sign in again. Recovery revokes both prior citizen sessions. Use a temporary exercise account when following this walkthrough so the seeded credentials remain usable for future rehearsals.
+
+From **User profile**, open **Active sessions**. The current session is labeled. Signing out another session revokes it immediately. Use regular **Sign out** for the current session.
+
+The runbook’s `demo-check.mjs` creates a temporary citizen, exercises recovery and session revocation, and leaves the seeded credentials usable. Hosted password recovery requires a configured approved verification transport with explicit support for password-reset mail.
+
+## Citizen sessions after DD-01
+
+New citizen sign-ins issue a 15-minute access JWT and a refresh session with a seven-day absolute expiration. Existing sessions can finish their original lifetime. A fresh sign-in enables refresh. Staff dashboard session behavior is unchanged.
+
+- The local Flutter Web launcher uses `127.0.0.1` for the page and API on separate ports. Use the printed citizen URL. Hosted deployments must use HTTPS, a same-site backend, and the exact citizen page origin in `RESQ_CITIZEN_WEB_ORIGIN`. Set cookie access and CORS only for that configured origin. Refresh secrets use the `__Host-resq_refresh` cookie. The browser retains the access JWT in memory and restores the session after reload.
+- Android stores only authenticated ciphertext in its private, no-backup directory and protects the key with Android Keystore. iOS uses this-device-only Keychain storage when unlocked. A native restart needs a backend connection to validate and rotate the stored credential before it opens the citizen workspace. Native release builds require an HTTPS backend. Native debug builds accept the configured loopback and Android emulator addresses.
+- If native sign-out cannot reach the backend, the app clears its local credential and says revocation could not be confirmed. Reconnect before signing out a browser session so the server can clear its HttpOnly cookie.
+- The losing request in a refresh race receives HTTP 401. A consumed token cannot refresh again. A concurrent sign-out can still revoke that session when the caller also proves possession of the matching access token. If a rotation response is lost and no new credential can be recovered, sign in again.
+
+## Task 7 disaster intelligence exercises
+
+The launcher enables the synthetic workbench and restricted missing-person exercise on the disposable database. In **Risk predictions**, an Admin can use the intelligence workbench without any external provider credentials. Generate fresh exercise inputs from the repository root:
+
+```bash
+node backend/scripts/intelligence-fixture.mjs area > /tmp/resq-area-exercise.json
+node backend/scripts/intelligence-fixture.mjs matching > /tmp/resq-matching-exercise.json
+```
+
+- In **Area evidence assessment**, upload the area fixture, evaluate it and check the saved history. Changing the hazard flag to false produces no elevated signal under this rule. Changing coverage to truncated or removing a reviewed independent contributor makes this fixture unavailable. These results are limited to a synthetic 5 km grid and never appear in the citizen alert feed.
+- In **Rescue team eligibility and ranking**, upload the matching fixture. Remove route evidence and evaluate again to see the recommendation withheld. Both evaluations leave rescue assignments untouched.
+- In **Ground reports**, Admin can request more evidence and enter an explanation visible to the reporting citizen. In Flutter, refresh **Ground reports**, select **Add evidence** on that request, and submit a linked follow-up using the original category. An unrelated citizen cannot create a response.
+- In the missing-person exercise, use **Settings → Missing-person exercise** in Flutter and submit synthetic aliases such as `exercise-traveler-01` and `exercise-north-sector`. In Admin, use the case panel under **Risk predictions** to assign an active exercise team. In the Rescue Team Dashboard, open its missing-person panel, load assignments and report a sighting using a synthetic reference. In Admin, review the pending sighting, confirm the match and record closure. The citizen can refresh the case from Settings. The exercise accepts identifiers only and has no real-photo, public-search, notification or disclosure pathway.
+
+Verify provider provenance before enabling any operational routing. Flutter’s route adapter now consumes the Express contract and returns unavailable without geometry when no route service responds. The live hazard map keeps routing disabled pending approved road data and acceptance.
+
+## Task 9 assistance, relief and compensation exercise
+
+- In **Assistance & rewards**, use the existing citizen request, volunteer offer and completion workflow. For an unreachable recipient, one Admin records alternative evidence and enters the account ID of the independent reviewing Admin. That reviewer opens the match history and records the decision. The match history shows both actions. An unable-to-verify decision closes the review without posting a credit. Use **Load older transactions** in contributor rewards or Admin to page the same ledger.
+- In Flutter **Settings → Relief & recovery exercise**, submit a relief application with a synthetic reference, area, unit, category and quantity. In Admin **Relief & recovery**, enter a stock count with the same category, area and unit. Assign a different Admin as reviewer using the case assignment form. The reviewer approves the need from **My review queue**. The stock owner or a separately delegated case-and-stock custodian reserves stock. Record handover, refresh the case in Flutter, open it and confirm receipt with an exercise reference. Reconcile in Admin.
+- In the same Flutter exercise, submit a compensation application. The assigned reviewer can request evidence or record a decision with a separate applicant-visible reason. The owner chooses a synthetic text file, checks the version receipt and resubmits. To exercise an appeal, revoke the original reviewer grant and assign a different reviewer. Exercise approval does not establish financial eligibility or payment. The exercise accepts neither documents containing personal data nor amounts.
+- Admin can create a dated recovery milestone linked to a verified incident. Its owner records start and submits evidence for closure. Assign a different Admin as reviewer to close it. The assigned Rescue Team can see scoped milestones while its incident assignment is active. Compensation cases and private evidence references are outside the Rescue projection.
+
+## Task 10 protected exercise evidence
+
+Use a newly provisioned socket-only exercise from `backend/scripts/demo-env.sh`. The private environment file holds a per-fixture encryption key. Older fixtures need their original key for any previously encrypted evidence. A missing or incorrect key prevents document retrieval. For synthetic text use a file such as `exercise.txt` containing `exercise-handover` with up to 8 KiB of lowercase exercise-prefixed lines.
+
+- For Admin assignments, obtain the intended staff account UUID from its authenticated `GET /api/v1/auth/me` response. Open the case, select the duty, enter the account ID, exercise purpose and future expiry. Stock custody also requires an inventory record that the delegator owns and that matches the need. The same account cannot serve both duties on that case.
+- From Flutter, open your own application under **Settings → Relief & recovery exercise**. Choose **Upload exercise document**, select the file and open its recorded version to preview. After a request for evidence, upload the new version and record **Resubmit**.
+- In Admin, open **My review queue**, select the case and list its permitted documents. Preview or download a version. The delegating Admin can inspect assignment and access history and revoke the grant. Retry document retrieval as the former reviewer to see the access denial.
+- For recovery, the milestone owner uploads **Assigned-team milestone evidence**. The active assigned Rescue Team can list and preview it from that milestone. For missing-person exercises the Admin responsible for the current search assignment reviews the protected sighting reference.
+
+## Task 11 communication exercise
+
+1. Use the existing disposable faculty database provisioner and launcher above. The launcher sets `COMMUNICATION_ENABLED=true` and `RESQ_LOCAL_DEMO=true` on the local backend. The two additive migrations must be applied before startup.
+2. Sign in to Flutter as a fixture citizen and submit a Quick SOS. Keep its backend receipt. In the Admin communication inbox, open the urgent SOS and acknowledge it. The citizen can see the authority acknowledgement in Settings → Communication inbox. The incident keeps its existing workflow status until an authorized person changes it.
+3. Use the existing human review and assignment workflow. Sign in to the assigned Rescue Team and inspect its communication inbox. Acknowledge the assignment using the field action. The citizen can retrieve the team acknowledgement. Marking a message read only records the inbox action.
+4. Disconnect a dashboard and reconnect, then refresh communication or use Older notifications. A dashboard polls every ten seconds. The Admin summary shows exercise processing and recorded provider attempts. An empty attempts list is expected without a registered fixture binding.
+5. The local device-binding API accepts an explicit permission grant and synthetic token. The integration test exercises outage, retry, provider acceptance, device receipt and invalid-token handling. Ordinary browser use does not register a device or send an OS notification.
+6. On a supported native build with a previously authenticated account and available secure storage, create an offline SOS or queue eligible ground evidence or a community listing. Inspect pending work before reconnecting. Keep the same account and logical submission ID when retrying. A backend receipt confirms persistence. Device or peer delivery requires separate evidence. Flutter Web requires connectivity. Native steps remain a device acceptance procedure.
+
+## Task 12A ground-report walkthrough
+
+1. Provision a fresh socket-only fixture with the existing demo instructions. The seeder grants ground review to the two designated fixture Admins. An upgraded older fixture keeps historical data and denies review until an authorized fixture administrator provisions the new grant. Use synthetic photos only.
+2. In **Ground reports**, enter a description, optionally set observation time and capture location, then select 1–5 JPEG or PNG files. Use **Photograph** to preview or the remove button to change the set. Limits apply to selected bytes before encoding. Individual files must fit within 600,000 bytes and 12,000,000 pixels. The entire set must fit within 3,000,000 bytes.
+3. Submit on Flutter Web with connectivity. On a supported native client, find unconfirmed submissions in **Communication inbox → Pending submissions**. Retry the original after interruption. Use **Correct report** on a validation rejection to restore the text and photos, replace a failed photo and submit under the original ID. Physical-device background behavior needs a separate acceptance run.
+4. In the Admin desk, open the report and each active photograph. Check integrity references, provenance and observation time. Request further evidence with a citizen-visible reason or enter an independent decision and private rationale. A clarification may reuse the existing photo set. A media response supplies a complete replacement set. Review earlier versions in the same desk. The citizen sees the decision through report history and the enabled exercise inbox.
+
+## Task 12B · Reviewing Model 1
+
+Use the Task 12A synthetic intake walkthrough. Prepare the pinned CLIP snapshot and Python dependencies using the [AI instructions](../../resq_ai_demo/README.md). Start the normal local launcher with that interpreter in `RESQ_AI_PYTHON`. Open **Admin → Ground reports → Open report → Model 1 assessment history**. **Refresh assessments** shows the current evidence revision, every recorded attempt, the submitted text classification, each photograph’s result and quality, combined observations, relative prompt scores, limitations and model fingerprints. Open the original report’s review photographs to inspect the evidence. Save an independent decision through the existing form.
+
+After completion or failure, **Request reassessment** queues another generation for the current submission. Earlier attempts remain available, including failures. A text-only clarification uses the photo set active at that evidence revision. Use `RESQ_CHECK_GROUND_MODEL=true` when running the existing HTTP smoke script to require a completed real image assessment through the Admin proxy.
+
+## Inspect a ground-report reward
+
+Sign in as a scoped Admin, open **Ground reports**, and select a report. Read the human review, reward eligibility, policy state and daily count. The normal fixture reports disabled issuance, including after an eligible verification. Sign in as the reporting citizen and tap the submitted report for the decision. Open the Community Assistance wallet for posted history. A reversal carries a separate entry.
+
+To reproduce the authorized synthetic positive case, provision a **fresh** socket-only fixture with `bash backend/scripts/demo-env.sh`. From `backend`, source the exact private environment file printed by the script and run the following command.
+
+```sh
+RUN_GROUND_REWARD_EXERCISE=true COMMUNICATION_ENABLED=true GROUND_REPORTS_ENABLED=true node --import tsx --test tests/integration/ground-rewards.mysql.test.ts
+```
+
+The test requires one initial disabled policy record and verifies the socket, database name, private data directory and disabled TCP networking before inserting its test approval. It appends a disabled decision on exit. The application has no activation endpoint or enable flag.
+
+For a future authorized deployment, restrict the application principal to SELECT on the policy register. An authorized change administrator must verify owner approval and the references for published terms, reconciliation and appeals, obtain the seed-row lock with SELECT FOR UPDATE in a transaction, append the attributed decision with its effective date and version, and commit. Follow the same lock protocol for suspension. Preserve the prior entries. Provisioning production roles and executing a real change remain pending.
+
+## Task 13 · SOS follow-up and resolution review
+
+Open a committed Quick SOS in **My Reports → View incident**. Enter a synthetic update in **Reporter updates** and submit it while connected. Check the receipt and read the update from the same incident in the Admin Dashboard. Review availability depends on exercise mode. Use a second citizen account to confirm that another user's follow-up is inaccessible.
+
+In the Rescue Team Dashboard, bring the assignment to **On scene** and submit a resolution recommendation with a reason and field evidence. In the Admin Dashboard, sign in as **Operator**, open the current recommendation and record the review reason. Return a recommendation to request more evidence, or approve it to resolve the incident. Check the citizen's incident status after each decision.
+
+The launcher continues to provision Express workers, both Next.js dashboards and Flutter Web from one private MySQL fixture. The authenticated faculty FastAPI service is enabled when the selected Python interpreter passes the dependency check. Use the documented setup at the top of this runbook and check **Backend readiness** before connecting clients.

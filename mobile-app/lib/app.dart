@@ -23,8 +23,9 @@ import 'features/settings/settings_screen.dart';
 import 'features/settings/citizen_profile.dart';
 
 class DisasterApp extends StatelessWidget {
-  const DisasterApp({super.key, this.simulated = false});
+  const DisasterApp({super.key, this.simulated = false, this.storageUnavailable = false});
   final bool simulated;
+  final bool storageUnavailable;
 
   @override
   Widget build(BuildContext context) {
@@ -34,9 +35,20 @@ class DisasterApp extends StatelessWidget {
       title: AppConstants.appName,
       theme: AppTheme.lightTheme,
       debugShowCheckedModeBanner: false,
-      builder: simulated || facultyDemo
-          ? (context, child) => Banner(message: simulated ? 'SIMULATED' : 'LOCAL DEMO', location: BannerLocation.topStart, child: child)
-          : null,
+      builder: (context, child) {
+        Widget content = child ?? const SizedBox.shrink();
+        if (storageUnavailable) {
+          content = Column(children: [
+            const Material(child: SafeArea(bottom: false, child: Text(
+              'Protected storage unavailable. Offline changes cannot be saved.',
+            ))),
+            Expanded(child: content),
+          ]);
+        }
+        return simulated || facultyDemo
+            ? Banner(message: simulated ? 'SIMULATED' : 'LOCAL DEMO', location: BannerLocation.topStart, child: content)
+            : content;
+      },
       initialRoute: '/',
       onGenerateRoute: (settings) {
         switch (settings.name) {

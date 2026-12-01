@@ -43,5 +43,11 @@ export const verifyCitizenEmailSchema = z.object({
 }).strict();
 
 export const sessionLoginSchema = citizenRegistrationSchema.extend({
-  surface: z.enum(['citizen', 'admin', 'rescue'])
+  surface: z.enum(['citizen', 'admin', 'rescue']),
+  sessionTransport: z.enum(['WEB', 'NATIVE']).optional()
 }).strict();
+
+export const requestPasswordResetSchema = citizenRegistrationSchema.pick({ email: true });
+export const resetPasswordSchema = verifyCitizenEmailSchema.extend({
+  password: citizenRegistrationSchema.shape.password
+});

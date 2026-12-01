@@ -452,6 +452,35 @@ void main() {
       expect(repo.currentPendingSyncCount, 0);
     });
 
+    test('committed retry retains the current assigned state without resubmitting', () async {
+      final store = InMemoryReportStore();
+      var posts = 0;
+      final repo = RemoteEmergencyRepository(
+        localStore: store,
+        apiClient: ApiClient(
+          baseUrl: 'http://mock.example/api',
+          client: MockClient((request) async {
+            posts++;
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'requestId': requestId,
+                'data': {...receiptData(duplicate: true), 'status': 'ASSIGNED'},
+              }),
+              200,
+              headers: {'x-request-id': requestId},
+            );
+          }),
+        ),
+      );
+      final result = await repo.createReport(newReport());
+      expect(result.incidentStatus, IncidentStatus.assigned);
+      expect(result.syncState, SyncState.serverAcknowledged);
+      await repo.retrySyncReport(submissionId);
+      expect(posts, 1);
+      expect((await store.loadReports()).single.incidentStatus, IncidentStatus.assigned);
+    });
+
     test('createReport successfully posts to backend and marks serverAcknowledged', () async {
       final mockClient = MockClient((request) async {
         expect(request.method, 'POST');
@@ -660,7 +689,7 @@ void main() {
         expect(request.url.path, '/api/routes');
 
         final body = jsonDecode(request.body) as Map<String, dynamic>;
-        expect(body['origin']['latitude'], 28.6139);
+        expect(body['start']['latitude'], 28.6139);
         expect(body['destination']['longitude'], 77.2150);
 
         return http.Response(
@@ -669,14 +698,14 @@ void main() {
             'data': {
               'status': 'ROUTE_FOUND',
               // GeoJSON convention: [longitude, latitude]
-              'route': [
+              'coordinates': [
                 [77.2090, 28.6139],
                 [77.2120, 28.6145],
                 [77.2150, 28.6200]
               ],
-              'distance': 1650,
-              'duration': 480,
-              'blockedSegmentsExcluded': 1,
+              'distanceMeters': 1650,
+              'algorithm': 'A_STAR',
+              'calculatedAt': '2026-10-31T12:00:00Z',
               'warnings': ['Road closure avoided']
             },
             'requestId': 'route-req-777'
@@ -697,14 +726,26 @@ void main() {
 
       expect(result.status, RouteStatus.routeFound);
       expect(result.distanceMeters, 1650);
-      expect(result.estimatedDurationSeconds, 480);
+      expect(result.estimatedDurationSeconds, 0);
       expect(result.geometry.length, 3);
       // Verify geometry was converted from GeoJSON [lng, lat] to RoutePoint(lat, lng)
       expect(result.geometry.first.latitude, 28.6139);
       expect(result.geometry.first.longitude, 77.2090);
       expect(result.geometry.last.latitude, 28.6200);
       expect(result.geometry.last.longitude, 77.2150);
-      expect(result.blockedEdgesExcluded, true);
+      expect(result.blockedEdgesExcluded, false);
+    });
+
+    test('routing outage has no route geometry or fabricated distance', () async {
+      final api = ApiClient(baseUrl: 'http://test.invalid/api', client: MockClient(
+        (_) async => http.Response('{"success":false}', 503),
+      ));
+      final result = await RemoteRouteRepository(apiClient: api).getRoute(
+        originLat: 19.07, originLng: 72.87, destLat: 19.09, destLng: 72.9,
+      );
+      expect(result.status, RouteStatus.serviceUnavailable);
+      expect(result.geometry, isEmpty);
+      expect(result.distanceMeters, 0);
     });
   });
 }

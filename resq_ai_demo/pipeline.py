@@ -4,11 +4,12 @@ Model 1 /ground, SOS triage /triage, Model 2 /risk, Model 3 /route.
 Scores and thresholds are DEMO values, not approved disaster criteria.
 """
 import base64
+import hashlib
+import os
+from pathlib import Path
 import heapq
 import io
-import json
 import re
-import urllib.request
 from functools import lru_cache
 from types import SimpleNamespace
 from typing import Literal, Optional
@@ -18,58 +19,158 @@ from pydantic import BaseModel, Field
 from app import Report, ValidateIn, app, distance_km, validate
 
 LEVELS = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-WEATHER_WORDS = {
-    "heavy_rain": r"heavy rain|cloudburst|raining heavily",
-    "flooding": r"flood|water ?logging|water entering|water level",
-    "strong_wind": r"storm|strong wind|cyclone|trees? fell",
-    "heat": r"heat ?wave|extreme heat",
+
+# ---------- Model 1: multimodal ground intelligence ----------
+# condition: (words looked for in text, description given to the image model)
+CONDITIONS = {
+    "waterlogging_flooding": (r"flood|water ?logg|water entering|water level|submerged",
+                              "a photo of a flooded or waterlogged road"),
+    "heavy_rain": (r"heavy rain|cloudburst|raining heavily|downpour",
+                   "a photo of heavy rainfall"),
+    "storm_damage": (r"storm|strong wind|cyclone|fallen tree|trees? fell",
+                     "a photo of fallen trees after a storm"),
+    "infrastructure_damage": (r"crack|erosion|(bridge|road|building|wall)\W+(\w+\W+){0,2}(damaged|broken|collapsed)|damaged (bridge|road|building|wall)",
+                              "a photo of a damaged bridge, road or building"),
+    "fire": (r"\bfire\b|smoke|burning", "a photo of a fire or smoke"),
+    "landslide": (r"landslide|mudslide|rocks? fell", "a photo of a landslide"),
+    "drainage_overflow": (r"drain|sewer|gutter", "a photo of an overflowing drain"),
+    "debris": (r"debris|rubble", "a photo of debris blocking a street"),
 }
-IMAGE_LABELS = {
-    "FLOOD": "a photo of a flood", "FIRE": "a photo of a fire",
-    "EARTHQUAKE": "a photo of earthquake damage", "ACCIDENT": "a photo of a road accident",
-    "MEDICAL": "a photo of an injured or sick person",
-    "OTHER": "a photo unrelated to any emergency",
+NOTHING = "a photo with no disaster or bad weather"
+
+
+CLIP_NAME = "openai/clip-vit-base-patch32"
+CLIP_REVISION = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
+CLIP_SHA256 = "a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f"
+
+CLIP_FILES = {
+    "pytorch_model.bin": CLIP_SHA256,
+    "config.json": "b575ef3c36f2a057fa19e221650105052d61cc9c1a972ec15019c6261ec98770",
+    "merges.txt": "f526393189112391ce6f9795d4695f704121ce452c3aad1f5335cc41337eba85",
+    "preprocessor_config.json": "910e70b3956ac9879ebc90b22fb3bc8a75b6a0677814500101a4c072bd7857bd",
+    "special_tokens_map.json": "f8c0d6c39aee3f8431078ef6646567b0aba7f2246e9c54b8b99d55c22b707cbf",
+    "tokenizer.json": "b556ac8c99757ffb677208af34bc8c6721572114111a6e0aaf5fa69ff0b8d842",
+    "tokenizer_config.json": "34b7336e4bee12e0a9730eaf5189f582ef3c3eea5027f65730e5717256755aad",
+    "vocab.json": "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363",
 }
 
 
-# ---------- Model 1: report text, image and ground data ----------
 @lru_cache(maxsize=1)
 def image_model():
-    from transformers import pipeline  # optional: pip install transformers torch pillow
-    return pipeline("zero-shot-image-classification", model="openai/clip-vit-base-patch32")
+    from transformers import pipeline
+    from huggingface_hub import snapshot_download
+    configured = os.environ.get("RESQ_CLIP_DIR")
+    bundled_cache = Path.home() / ".cache" / "resq-safe" / CLIP_REVISION
+    folder = configured or (str(bundled_cache) if bundled_cache.is_dir() else snapshot_download(
+        CLIP_NAME, revision=CLIP_REVISION, local_files_only=True))
+    for filename, expected in CLIP_FILES.items():
+        with (Path(folder) / filename).open("rb") as handle:
+            if hashlib.file_digest(handle, "sha256").hexdigest() != expected:
+                raise ValueError("Unrecognized CLIP artifact: " + filename)
+    return pipeline("zero-shot-image-classification", model=folder, device=-1, framework="pt")
 
 
-def check_image(image_base64, category):
+def image_hash(image):
+    """Small average hash: similar pictures give similar bits."""
+    pixels = list(image.convert("L").resize((8, 8)).tobytes())
+    mean = sum(pixels) / 64
+    return f"{sum(1 << i for i, p in enumerate(pixels) if p > mean):016x}"
+
+
+def assess_image(image_base64):
     if not image_base64:
         return {"status": "no_image"}
-    if category not in IMAGE_LABELS:
-        return {"status": "not_checked", "reason": "unknown category"}
     try:
-        from PIL import Image
-        image = Image.open(io.BytesIO(base64.b64decode(image_base64))).convert("RGB")
-        best = image_model()(image, candidate_labels=list(IMAGE_LABELS.values()))[0]
-    except Exception as err:  # missing package, download failure or bad image
-        return {"status": "not_checked", "reason": type(err).__name__}
-    expected = best["label"] == IMAGE_LABELS[category]
-    return {"status": "matches_type" if expected else "does_not_match",
-            "seen": best["label"], "score": round(float(best["score"]), 2)}
+        from PIL import Image, ImageFilter, ImageStat
+    except ImportError:
+        return {"status": "not_classified", "reason": "Image decoder unavailable"}
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(image_base64, validate=True))) as source:
+            if source.format not in ("JPEG", "PNG") or source.width * source.height > 12_000_000:
+                raise ValueError("Unsupported image")
+            image = source.convert("RGB")
+    except Exception as err:
+        return {"status": "unreadable", "reason": type(err).__name__}
+
+    grey = image.convert("L")
+    problems = []
+    if min(image.size) < 300:
+        problems.append("low resolution")
+    brightness = ImageStat.Stat(grey).mean[0]
+    if brightness < 40:
+        problems.append("very dark")
+    if brightness > 220:
+        problems.append("very bright")
+    grey.thumbnail((512, 512))
+    edges = grey.filter(ImageFilter.FIND_EDGES)
+    if min(edges.size) < 3 or ImageStat.Stat(edges.crop((1, 1, edges.width - 1, edges.height - 1))).var[0] < 100:
+        problems.append("possibly blurred or featureless")
+
+    result = {"status": "not_classified", "hash": image_hash(image),
+              "quality": "poor" if problems else "acceptable", "problems": problems}
+    try:
+        labels = [c[1] for c in CONDITIONS.values()] + [NOTHING]
+        best = image_model()(image, candidate_labels=labels)[0]
+    except Exception as err:  # package missing or model download failed
+        result["reason"] = type(err).__name__
+        return result
+    names = {c[1]: name for name, c in CONDITIONS.items()}
+    score = float(best["score"])
+    condition = "unclear" if score < 0.40 else names.get(best["label"], "none_visible")
+    result.update(status="classified", condition=condition, topPrompt=best["label"], score=score)
+    return result
+
+
+def check_consistency(observed, image):
+    condition = image.get("condition")
+    if not observed or condition in (None, "unclear"):
+        return "cannot_assess"
+    if condition in observed:
+        return "consistent"
+    water = {"waterlogging_flooding", "heavy_rain", "drainage_overflow"}
+    if condition in water and water & set(observed):
+        return "related"
+    return "inconsistent"
 
 
 class GroundIn(BaseModel):
     report: Report
     recent: list[Report] = []
     image_base64: Optional[str] = None
+    recentImageHashes: list[str] = []  # saved from earlier results
 
 
 @app.post("/ground")
 def ground(body: GroundIn):
     result = validate(ValidateIn(report=body.report, recent=body.recent))
     text = (body.report.description or "").lower()
-    result["groundData"] = [k for k, p in WEATHER_WORDS.items() if re.search(p, text)]
-    result["image"] = check_image(body.image_base64, body.report.category)
-    if result["image"]["status"] == "does_not_match" and result["label"] == "likely_genuine":
+    observed = [name for name, (words, _) in CONDITIONS.items() if re.search(words, text)]
+    image = assess_image(body.image_base64)
+    consistency = check_consistency(observed, image)
+
+    if "hash" in image and "featureless" not in " ".join(image["problems"]):
+        value = int(image["hash"], 16)
+        if any(bin(value ^ int(h, 16)).count("1") <= 5 for h in body.recentImageHashes):
+            result["label"] = "possible_duplicate"
+            result["indicators"].append("image looks like an earlier one")
+    if consistency == "inconsistent" and result["label"] == "likely_genuine":
         result["label"] = "uncertain"
-    result["note"] = "An image match does not prove the photo is real or recent."
+        result["indicators"].append("text and image disagree")
+
+    seen = image.get("condition")
+    result.update(
+        textObservations=observed,
+        image=image,
+        consistency=consistency,
+        groundData=sorted(set(observed) | ({seen} if seen in CONDITIONS else set())),
+        needsHumanReview=True,
+        limitations=[
+            "Text classifier is trained on simulated data; text rules are English only",
+            "Keyword extraction ignores negation, such as 'no flooding'",
+            "Cannot tell whether a photo is original, recent or taken at this location",
+            "Water depth is not measured",
+        ],
+    )
     return result
 
 
@@ -93,18 +194,6 @@ def triage(body: TriageIn):
 
 
 # ---------- Model 2: area risk ----------
-def fetch_weather(lat, lon):
-    url = ("https://api.open-meteo.com/v1/forecast"
-           f"?latitude={lat}&longitude={lon}&current=precipitation,wind_speed_10m,temperature_2m")
-    try:
-        with urllib.request.urlopen(url, timeout=3) as res:
-            now = json.load(res)["current"]
-        return {"source": "open-meteo", "time": now["time"], "rain_mm": now["precipitation"],
-                "wind_kmh": now["wind_speed_10m"], "temp_c": now["temperature_2m"]}
-    except Exception:
-        return None
-
-
 class Weather(BaseModel):
     rain_mm: float
     wind_kmh: float
@@ -126,42 +215,14 @@ class RiskIn(BaseModel):
 
 @app.post("/risk")
 def risk(body: RiskIn):
-    if body.demoWeather:
-        weather = {"source": "SIMULATED", **body.demoWeather.model_dump()}
-    else:
-        weather = fetch_weather(body.latitude, body.longitude)
-    score, reasons = 0, []
-
-    def add(points, why):
-        nonlocal score
-        score += points
-        reasons.append(f"+{points} {why}")
-
-    if weather is None:
-        reasons.append("weather unavailable (not treated as safe)")
-    else:
-        if weather["rain_mm"] >= 7:
-            add(3, "heavy rain")
-        if weather["wind_kmh"] >= 50:
-            add(2, "strong wind")
-        if weather["temp_c"] >= 45:
-            add(2, "extreme heat")
-    genuine = sum(r.label == "likely_genuine" for r in body.reports)
-    uncertain = sum(r.label == "uncertain" for r in body.reports)
-    if genuine:
-        add(min(genuine, 4), f"{genuine} likely genuine report(s)")
-    if uncertain:
-        add(1, f"{uncertain} uncertain report(s)")
-    if any(r.groundData for r in body.reports if r.label != "suspicious"):
-        add(1, "ground conditions mentioned in reports")
-    if body.sosPriorities:
-        add(min(len(body.sosPriorities) * 2, 4), f"{len(body.sosPriorities)} SOS")
-
-    level = 0 if score < 3 else 1 if score < 5 else 2 if score < 8 else 3
-    # An SOS can raise the area priority but weather can never lower it.
-    level = max([level] + [LEVELS.index(p) for p in body.sosPriorities])
-    return {"risk": LEVELS[level], "score": score, "reasons": reasons,
-            "weather": weather, "method": "rules (demo thresholds)"}
+    # Legacy inputs contain classifier labels but no reviewed, dated observations
+    # or forecast validity. Express evaluates the versioned area exercise contract.
+    return {
+        "risk": "UNAVAILABLE", "score": None,
+        "reasons": ["Reviewed observation provenance, coverage and forecast validity are required."],
+        "weather": {"source": "SIMULATED", **body.demoWeather.model_dump()} if body.demoWeather else None,
+        "method": "legacy demo input", "operational": False,
+    }
 
 
 # ---------- Model 3: A* routing on a small DEMO road map ----------

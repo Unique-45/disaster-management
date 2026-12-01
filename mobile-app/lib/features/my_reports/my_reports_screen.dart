@@ -110,6 +110,10 @@ class MyReportsScreen extends StatelessWidget {
                               ),
                               child: Text('View incident · ${report.incidentStatus.label}'),
                             ),
+                          if (report.attempts >= 10 && report.syncState == SyncState.retryRequired)
+                            const Text('Automatic retries paused. Retry Sync keeps the same submission ID.'),
+                          if (report.photoLocalPath != null && report.photoUploadId == null)
+                            const Text('Photo has no backend upload receipt.'),
                           const SizedBox(height: 10),
                           Row(
                             children: [

@@ -74,3 +74,21 @@ The [implementation progress](IMPLEMENTATION_PROGRESS.md) records requirement an
 ## December deadline rehearsal
 
 The separate five-service stack passed the refreshed local startup and both connected incident exercises. The [verification report](SPRINT_VERIFICATION.md) records exercise account activation, profile changes, authenticated inference, exact scope, regressions and the remaining gates. The [runbook](DEMO_RUNBOOK.md) includes the reproducible HTTP check and browser walkthrough.
+
+
+## Task 12A · 2 December 2026
+
+DEMO READY for the seeded synthetic ground-report API and Admin review exercise. Flutter Web is online-only. Flutter form and queue evidence comes from host tests. Camera hardware, OS background execution and production data remain outside this acceptance. Use the [multi-photo walkthrough](DEMO_RUNBOOK.md#task-12a-ground-report-walkthrough).
+
+
+## Task 12B · 2 December 2026
+
+TESTED on the local integrated exercise using the saved validator and pinned CLIP weights. The Admin desk displays one- and five-photo assessment results, partial evidence, failure history and a scoped reassessment action. See the [walkthrough](DEMO_RUNBOOK.md#task-12b--reviewing-model-1) and [acceptance report](FINAL_ACCEPTANCE_REPORT.md#task-12b-multimodal-ground-intelligence-assessment).
+
+## Task 12C · Ground-report reward status
+
+The Admin ground-report desk shows the issuance gate, human eligibility, UTC cap and any posted corrections. The citizen report receipt opens its reward decision and the assistance wallet includes both contribution sources. The faculty demo starts with ground issuance disabled. Positive posting and rollback were exercised only in an isolated MySQL test. [Acceptance evidence](FINAL_ACCEPTANCE_REPORT.md#task-12c--ground-report-rewards)
+
+## Task 13 · Connected SOS exercise
+
+The citizen's committed Quick SOS now accepts a connected text follow-up. The Admin exercise shows its attributed receipt. Rescue submits field evidence with a recommendation and the Operator can return it or record final resolution. The next faculty demonstration should exercise the return and resubmission path. [Walkthrough](DEMO_RUNBOOK.md#task-13--sos-follow-up-and-resolution-review)

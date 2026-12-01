@@ -11,20 +11,21 @@ type Listing = {
   status: string; requestMatch: { id: string } | null; offerMatch: { id: string } | null;
 };
 type Transaction = {
-  id: string; matchId: string; kind: string; points: number; policy: string; reason?: string; createdAt: string;
-  match: { incidentId?: string | null; offer: { category: string } };
+  id: string; matchId: string | null; groundReportId?:string; originalId?:string; kind: string; points: number; policy: string; reason?: string; createdAt: string;
+  match: { incidentId?: string | null; offer: { category: string } } | null;
 };
-type Rewards = { items: Transaction[]; availablePoints: number; verifiedContributions: number };
+type Rewards = { items: Transaction[]; nextCursor?: string; availablePoints: number; verifiedContributions: number };
 const label = (value: string) => value.replaceAll('_', ' ').toLowerCase();
 
 export default function CommunityDesk() {
   const [list, setList] = useState<Listing[]>([]);
   const [rewards, setRewards] = useState<Rewards>();
+  const [history, setHistory] = useState<{ status: string; actorId?: string; reason?: string; createdAt: string; id: string }[]>();
   const [requestId, setRequestId] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [review, setReview] = useState<{ id: string; action: 'VERIFY' | 'REJECT' | 'reverse' }>();
+  const [review, setReview] = useState<{ id: string; action: 'VERIFY' | 'REJECT' | 'RECORD_ALTERNATIVE_EVIDENCE' | 'UNABLE_TO_VERIFY' | 'reverse' }>();
 
   async function refresh() {
     const [listResult, rewardResult] = await Promise.all([
@@ -37,6 +38,27 @@ export default function CommunityDesk() {
   }
 
   useEffect(() => { void refresh().finally(() => setBusy(false)); }, []);
+
+  async function showHistory(id: string) {
+    setBusy(true);
+    setHistory(undefined);
+    setError('');
+    try {
+      const result = await request<{ items: NonNullable<typeof history> }>('/v1/community/matches/' + id + '/history');
+      if (result.error) setError(result.error);
+      else setHistory(result.data.items);
+    } finally { setBusy(false); }
+  }
+
+  async function loadOlderRewards() {
+    if (!rewards?.nextCursor) return;
+    setBusy(true);
+    try {
+      const result = await request<Rewards>('/v1/community/rewards?cursor=' + rewards.nextCursor);
+      if (result.error) setError(result.error);
+      else setRewards({ ...result.data, items: [...rewards.items, ...result.data.items] });
+    } finally { setBusy(false); }
+  }
 
   async function submit(path: string, body: object, feedback: string) {
     if (busy) return;
@@ -91,17 +113,18 @@ export default function CommunityDesk() {
       </form>
     </section>
     {review && <section className={styles.panel}>
-      <h2>{review.action === 'reverse' ? 'Reverse credit' : review.action === 'VERIFY' ? 'Verify fulfillment' : 'Reject match'}</h2>
+      <h2>{review.action === 'reverse' ? 'Reverse credit' : review.action === 'VERIFY' ? 'Verify fulfillment' : label(review.action)}</h2>
       <form onSubmit={event => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         const reason = form.get('reason');
         const citizenReason = form.get('citizenReason') || undefined;
         void submit(review.action === 'reverse' ? `/v1/community/rewards/${review.id}/reverse`
-          : `/v1/community/matches/${review.id}/actions`, { reason, citizenReason, ...(review.action === 'reverse' ? {} : { action: review.action }) },
+          : `/v1/community/matches/${review.id}/actions`, { reason, citizenReason, ...(review.action === 'RECORD_ALTERNATIVE_EVIDENCE' && { reviewerId: form.get('reviewerId') }), ...(review.action === 'reverse' ? {} : { action: review.action }) },
           review.action === 'VERIFY' ? 'Verification and point credit recorded.' : 'Decision recorded.');
       }}>
-        {review.action !== 'REJECT' && <label>Explanation visible to the contributor<textarea name="citizenReason" minLength={4} maxLength={500} required /></label>}
+        {review.action === 'RECORD_ALTERNATIVE_EVIDENCE' && <label>Independent reviewer account ID<input required name="reviewerId" /></label>}
+        {['VERIFY', 'reverse'].includes(review.action) && <label>Explanation visible to the contributor<textarea name="citizenReason" minLength={4} maxLength={500} required /></label>}
         <label>Internal evidence or reason<textarea name="reason" minLength={4} maxLength={500} required /></label>
         <button disabled={busy}>Record decision</button> <button type="button" onClick={() => setReview(undefined)}>Cancel</button>
       </form>
@@ -115,22 +138,33 @@ export default function CommunityDesk() {
           <div><strong>{label(item.kind)} · {label(item.category)}</strong><p>{item.description}</p>
             <small>{item.linkedEmergency ? `Linked to ${item.incidentId} · ` : ''}{item.area}{item.quantity ? ` · Quantity ${item.quantity}` : ''}</small></div>
           <div className={styles.controls}><span>{label(item.status)}</span>
-            {item.kind === 'OFFER' && match && !['VERIFIED', 'REJECTED'].includes(item.status) &&
+            {item.kind === 'OFFER' && match && <button disabled={busy} onClick={() => void showHistory(match.id)}>Match history</button>}
+            {item.kind === 'OFFER' && match && !['VERIFIED', 'REJECTED', 'UNABLE_TO_VERIFY'].includes(item.status) &&
               <><button disabled={busy} onClick={() => setReview({ id: match.id, action: 'REJECT' })}>Reject</button>
-                {item.status === 'FULFILLMENT_CONFIRMED' && <button disabled={busy} onClick={() => setReview({ id: match.id, action: 'VERIFY' })}>Verify</button>}</>}
+                {item.status === 'COMPLETION_SUBMITTED' &&
+                  <button disabled={busy} onClick={() => setReview({ id: match.id, action: 'RECORD_ALTERNATIVE_EVIDENCE' })}>Record alternative evidence</button>}
+                {['COMPLETION_SUBMITTED', 'ALTERNATIVE_EVIDENCE_REVIEW', 'FULFILLMENT_CONFIRMED'].includes(item.status) &&
+                  <button disabled={busy} onClick={() => setReview({ id: match.id, action: 'UNABLE_TO_VERIFY' })}>Unable to verify</button>}
+                {['FULFILLMENT_CONFIRMED', 'ALTERNATIVE_EVIDENCE_REVIEW'].includes(item.status) && <button disabled={busy} onClick={() => setReview({ id: match.id, action: 'VERIFY' })}>Verify</button>}</>}
           </div>
         </article>;
       })}</div>
     </section>
+    {history && <section className={styles.panel}><h2>Match history</h2>
+      <ol>{history.map(event => <li key={event.id}>{label(event.status)} · {new Date(event.createdAt).toLocaleString()}
+        {event.actorId && ' · ' + event.actorId}{event.reason && ' · ' + event.reason}</li>)}</ol>
+      <button onClick={() => setHistory(undefined)}>Close history</button>
+    </section>}
     <section className={styles.panel}>
       <h2>Reward ledger</h2>
+      {rewards?.nextCursor && <button disabled={busy} onClick={() => void loadOlderRewards()}>Load older transactions</button>}
       {rewards && <p>{rewards.availablePoints} available points · {rewards.verifiedContributions} verified contributions</p>}
       {rewards?.items.length === 0 && <p>No point transactions yet.</p>}
       <div className={styles.rows}>{rewards?.items.map(entry => <article key={entry.id}>
-        <div><strong>{entry.points > 0 ? '+' : ''}{entry.points} points · {label(entry.match.offer.category)}</strong>
-          <p>{entry.reason}</p><p>Assistance match {entry.matchId}{entry.match.incidentId && <> · Incident {entry.match.incidentId}</>}</p><small>{new Date(entry.createdAt).toLocaleString()} · {entry.policy}</small></div>
-        {entry.kind === 'CREDIT' && !rewards.items.some(other => other.matchId === entry.matchId && other.kind === 'REVERSAL') &&
-          <button disabled={busy} onClick={() => setReview({ id: entry.matchId, action: 'reverse' })}>Review reversal</button>}
+        <div><strong>{entry.points > 0 ? '+' : ''}{entry.points} points · {entry.match ? label(entry.match.offer.category) : label(entry.kind)}</strong>
+          <p>{entry.reason}</p><p>{entry.groundReportId ? 'Ground report '+entry.groundReportId : 'Assistance match '+entry.matchId}{entry.originalId && ' · Original credit '+entry.originalId}{entry.match?.incidentId && <> · Incident {entry.match.incidentId}</>}</p><small>{new Date(entry.createdAt).toLocaleString()} · {entry.policy}</small></div>
+        {entry.kind === 'CREDIT' && entry.matchId && !rewards.items.some(other => other.matchId === entry.matchId && other.kind === 'REVERSAL') &&
+          <button disabled={busy} onClick={() => setReview({ id: entry.matchId!, action: 'reverse' })}>Review reversal</button>}
       </article>)}</div>
     </section>
   </section>;

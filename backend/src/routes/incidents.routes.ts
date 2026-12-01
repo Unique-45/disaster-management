@@ -28,6 +28,11 @@ export function createIncidentsRouter(service?: IncidentService): Router {
   router.patch('/emergencies/:id/status', optionalAuthenticate, requireAuth, controller.updateStatus);
   router.get('/emergencies/:id/history', optionalAuthenticate, requireAuth, controller.getHistory);
 
+  for (const path of ['/reports/:id/followups', '/incidents/:id/followups', '/emergencies/:id/followups']) {
+    router.post(path, optionalAuthenticate, requireAuth, authorize('CITIZEN'), controller.addFollowup);
+    router.get(path, optionalAuthenticate, requireAuth, authorize('CITIZEN', 'ADMIN', 'OPERATOR'), controller.listFollowups);
+  }
+
   return router;
 }
 

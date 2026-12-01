@@ -311,9 +311,9 @@ void main() {
     });
 
     test(
-        '7. Repeated synchronization does not duplicate records (idempotent clientSubmissionId)',
+        '7. Manual retry preserves a previously acknowledged report',
         () async {
-      // Backend returns duplicate: true on repeated submission per API.md and OFFLINE_SYNC.md
+      // The first received response may itself be an idempotent backend replay.
       final mockClient = createMockHttpClient(
         customResponseData: {
           'incident_id': replayIncidentId,
@@ -350,15 +350,10 @@ void main() {
       expect(firstResult.syncState, SyncState.serverAcknowledged);
       expect(firstResult.incidentId, replayIncidentId);
 
-      // Second sync (e.g. repeated sync or retry)
       await repo.retrySyncReport('client-idempotent-uuid-777');
-      expect(httpCallCount, 2);
-
-      // Both requests used the same clientSubmissionId
-      final firstBody = jsonDecode(capturedRequests[0].body);
-      final secondBody = jsonDecode(capturedRequests[1].body);
-      expect(firstBody['clientSubmissionId'], 'client-idempotent-uuid-777');
-      expect(secondBody['clientSubmissionId'], 'client-idempotent-uuid-777');
+      expect(httpCallCount, 1);
+      final body = jsonDecode(capturedRequests.single.body);
+      expect(body['clientSubmissionId'], 'client-idempotent-uuid-777');
 
       // Local list has only 1 report, properly acknowledged
       final myReports = await repo.getMyReports();

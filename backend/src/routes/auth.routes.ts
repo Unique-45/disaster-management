@@ -1,12 +1,50 @@
 import { z } from 'zod';
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { AuthController, createPublicRegistrationHandlers, type PublicRegistrationOptions } from '../controllers/auth.controller.js';
 import { getPrismaClient } from '../db/client.js';
 import { login } from '../services/session.service.js';
-import { ValidationError } from '../utils/errors.js';
-import { sessionLoginSchema } from '../validators/auth.validator.js';
+import { ForbiddenError, NotFoundError, UnauthorizedError, ValidationError } from '../utils/errors.js';
+import { allowedCitizenOrigin } from '../middleware/citizenWebOrigin.js';
+import { endCitizenSession, rotateCitizenRefresh } from '../services/citizenRefresh.service.js';
+import { sessionLoginSchema, verifyCitizenEmailSchema } from '../validators/auth.validator.js';
 import { optionalAuthenticate, requireAuth, authorize } from '../middleware/authenticate.js';
+
+const refreshCookie = '__Host-resq_refresh';
+function expectedSession(req: Request) {
+  const value = req.get('X-ResQ-Session-Id');
+  if (value !== undefined && !z.string().uuid().safeParse(value).success) {
+    throw new ValidationError('Invalid session reference.');
+  }
+  return value;
+}
+
+const cookieOptions = { httpOnly: true, secure: true, sameSite: 'strict', path: '/' } as const;
+
+function checkWebSession(req: Request) {
+  if (!allowedCitizenOrigin(req.get('Origin')) || req.get('X-ResQ-Session') !== 'web') {
+    throw new ForbiddenError('Browser session origin could not be verified.');
+  }
+}
+
+function readRefresh(req: Request) {
+  const web = Boolean(req.get('Origin')) || req.get('X-ResQ-Session') !== undefined;
+  if (web) {
+    checkWebSession(req);
+    if (req.body && Object.keys(req.body).length) throw new ValidationError('Unexpected browser session fields.');
+    const matches = (req.get('Cookie') ?? '').split(';').map(item => item.trim())
+      .filter(item => item.startsWith(refreshCookie + '='));
+    const token = matches.length === 1 ? matches[0].slice(refreshCookie.length + 1) : undefined;
+    return { web, token: verifyCitizenEmailSchema.shape.token.safeParse(token).data };
+  }
+  return { web, token: verifyCitizenEmailSchema.safeParse(req.body).data?.token };
+}
+
+function respondWithSession(res: Response, data: Awaited<ReturnType<typeof login>>, web: boolean) {
+  const { refreshToken, ...access } = data;
+  if (web && refreshToken) res.cookie(refreshCookie, refreshToken, { ...cookieOptions, expires: new Date(data.expiresAt) });
+  res.json({ success: true, data: web ? access : data, requestId: res.locals.requestId });
+}
 
 export function createAuthRouter(_prismaClient?: PrismaClient): Router {
   const router = Router();
@@ -29,13 +67,34 @@ export function createVersionedAuthRouter(prismaClient?: PrismaClient, registrat
     try {
       const input = sessionLoginSchema.safeParse(req.body);
       if (!input.success) throw new ValidationError('Invalid sign-in request.');
-      const { email, password, surface } = input.data;
-      const data = await login(prismaClient ?? getPrismaClient(), email, password, surface);
-      res.json({ success: true, data, requestId: res.locals.requestId });
+      const { email, password, surface, sessionTransport } = input.data;
+      const web = sessionTransport === 'WEB';
+      if (web) checkWebSession(req);
+      if ((web && surface !== 'citizen') || (surface === 'citizen' && !web && req.get('Origin'))) {
+        throw new ForbiddenError('This sign-in requires the configured citizen browser session.');
+      }
+      const data = await login(prismaClient ?? getPrismaClient(), email, password, surface, sessionTransport);
+      respondWithSession(res, data, web);
     } catch (error) {
       next(error);
     }
   });
+  router.post('/refresh', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { web, token } = readRefresh(req);
+    if (!token) throw new UnauthorizedError('Session unavailable.');
+    const data = await rotateCitizenRefresh(prismaClient ?? getPrismaClient(), token, web ? 'WEB' : 'NATIVE', expectedSession(req));
+    respondWithSession(res, data, web);
+  });
+  router.post('/session/end', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { web, token } = readRefresh(req);
+    if (token) await endCitizenSession(prismaClient ?? getPrismaClient(), token, web ? 'WEB' : 'NATIVE',
+      expectedSession(req), /^Bearer (\S+)$/i.exec(req.get('Authorization') ?? '')?.[1]);
+    if (web) res.clearCookie(refreshCookie, cookieOptions);
+    res.json({ success: true, data: {}, requestId: res.locals.requestId });
+  });
+
   router.get('/me', optionalAuthenticate, requireAuth, authController.getMe);
   const citizenOnly = [optionalAuthenticate, requireAuth, authorize('CITIZEN')];
   router.get('/profile', ...citizenOnly, async (req, res) => {
@@ -59,6 +118,32 @@ export function createVersionedAuthRouter(prismaClient?: PrismaClient, registrat
     });
     res.json({ success: true, data: profile, requestId: res.locals.requestId });
   });
+  router.get('/sessions', ...citizenOnly, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = req.user!;
+    const sessions = await (prismaClient ?? getPrismaClient()).authSession.findMany({
+      where: { userId: user.id, role: 'CITIZEN', revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true, createdAt: true, expiresAt: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
+    });
+    res.json({ success: true, data: {
+      items: sessions.map(session => ({ ...session, current: session.id === user.sessionId }))
+    }, requestId: res.locals.requestId });
+  });
+  router.post('/sessions/:id/revoke', ...citizenOnly, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const input = z.string().uuid().safeParse(req.params.id);
+    if (!input.success) throw new ValidationError('Provide a valid session ID.');
+    const user = req.user!;
+    if (input.data === user.sessionId) throw new ValidationError('Use Sign out for this session.');
+    const now = new Date();
+    const result = await (prismaClient ?? getPrismaClient()).authSession.updateMany({
+      where: { id: input.data, userId: user.id, role: 'CITIZEN', revokedAt: null, expiresAt: { gt: now } },
+      data: { revokedAt: now }
+    });
+    if (result.count !== 1) throw new NotFoundError('Active session not found.');
+    res.json({ success: true, data: { revoked: true }, requestId: res.locals.requestId });
+  });
   router.post('/logout', optionalAuthenticate, requireAuth, async (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
@@ -77,6 +162,10 @@ export function createVersionedAuthRouter(prismaClient?: PrismaClient, registrat
     const handlers = createPublicRegistrationHandlers(registration, prismaClient ? () => prismaClient : undefined);
     router.post('/register', handlers.register);
     router.post('/resend-verification', handlers.resend);
+    if (registration.transport.sendPasswordResetEmail) {
+      router.post('/password-reset/request', handlers.requestReset);
+      router.post('/password-reset/complete', handlers.completeReset);
+    }
   }
 
   return router;

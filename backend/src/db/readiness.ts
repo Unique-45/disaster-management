@@ -21,7 +21,25 @@ const additiveMigrations = [
   ['9c_link_community_listings', 'a6caae89f1aa6eae59f6635441338929a03a10958ae1a722b7604409582f53ae'],
   ['9d_add_intelligence_jobs', 'c8505d59e5caef17d9a42768f20aa89921766f12930f4640e87d6bd900083f60'],
   ['9e_add_report_review_outcomes', '96bf9156e129ee95305cbbf4242836fc1755a798615b834381338424ec96e560'],
-  ['9f_add_citizen_activation', '70d001b5d6d01e69aa12882db6e95d93995d717099b8125360b759b998fe06e7']
+  ['9f_add_citizen_activation', '70d001b5d6d01e69aa12882db6e95d93995d717099b8125360b759b998fe06e7'],
+  ['9g_add_citizen_password_recovery', '6fa454cefb9921ca5e0882fc503c5ab5394b1d6fa84f67b10b15308ae7fe1eef'],
+  ['9h_add_citizen_refresh_tokens', '1a5593ac6457320b8740323307ba62b3ad98047ed35f657a1bcda868bae250a2'],
+  ['9i_add_area_risk_exercises', '29f8b40c5b6250a8a77c0a4c8152f719292cd24d4258facda3c677a6a5349481'],
+  ['9j_add_missing_person_exercises', 'ba3aa19469c720e7e2f0b26373f1902fde4738af3fc08d6a2528984c37d3ec07'],
+  ['9k_add_relief_and_assistance_review', '1aec838d46f0a406c2e71e5526dca407b81808a0228dd86ed66bd6ef527369fa'],
+  ['9l_add_case_custody', 'cd6b4e852ec52d9f3ffd146c2ad3dda1224ae3bde33510c75e755780497b872b'],
+  ['9m_assign_assistance_evidence_reviewer', '969ca25c350e4d392397c686af0937f08641fd80168a606abad21e2e53c42f52'],
+  ['9n_scope_sensitive_evidence_reads', '956e2da2a8dba077b22dee2562547fc19f56960689b8d4f59161bdf5de028275'],
+  ['9o_add_citizen_review_reason', 'f7909a8f42fbc8530da7d56cc9e2947d6df1a2e6b2fcc438b25bebf15dcc0a1c'],
+  ['9p_add_communication_delivery', 'b5ad199dfdcd00f41254b16b03cf83f2cbc4e686eb53bc74d642fd92924fe8f6'],
+  ['9q_link_sos_communication', 'a6b42c515ca3e480207e3c51d872fab9ea1ad492c83c56b2af43dc38bbfa5c59'],
+  ['9r_add_ground_photo_custody', '2a0366da3fcf3b64b8ae4587bb660c43c17b79537d7f8c160466ab3ca01eb0c4'],
+  ['9s_ground_original_and_demo_review_scope', '21b01b9848ba1ed305089206931a75a6e46181b4eb5d58df352ab5afc5829895'],
+  ['9t_ground_read_audit', '6a642e5e18e38184c572ee7ba71def0f3c5695b924ac6e32745be0ee20e0280c'],
+  ['9u_ground_assessment_history', '33bdfa73218f17910db216cf572ecb723ef6912afe96cc8d49db3af9d8722289'],
+  ['9v_ground_rewards', '2abdebd662aaffefe9ebb2c462985b27bee5c3087448685e738f2115f465f685'],
+  ['9w_incident_followups', '4bba20d319ff21057dcc6c50679af71236c858ad4326d8bb7f0c31cfb2314374'],
+  ['9x_staff_jurisdiction', 'd188c7d3b21aa49d1a53af24cd9f5ff51b1a3d742050b473bba8b5a0b3f58fc8']
 ] as const;
 
 const requiredColumns = {
@@ -153,7 +171,7 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     SELECT /*+ MAX_EXECUTION_TIME(250) */ migration_name AS migrationName, checksum,
       finished_at AS finishedAt, rolled_back_at AS rolledBackAt
     FROM _prisma_migrations
-    LIMIT 16
+    LIMIT ${additiveMigrations.length + 4}
   `;
   const initial = migrations.find(row => row.migrationName === '0_init');
   const credentials = migrations.find(row => row.migrationName === '1_add_user_credentials');
@@ -162,11 +180,30 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
   const a4SchemaApplied = isAppliedMigration(a4, A4_MIGRATION_CHECKSUM);
   const appliedAdditions = additiveMigrations.map(([name, checksum]) =>
     isAppliedMigration(migrations.find(row => row.migrationName === name), checksum));
-  const [sessionSchema, locationSchema, communitySchema, recognitionSchema, loginLimitSchema, disasterAlertSchema, groundReportSchema, nearbySchema, communityLinkSchema, intelligenceSchema, reviewOutcomeSchema, activationSchema] = appliedAdditions;
+  const [sessionSchema, locationSchema, communitySchema, recognitionSchema, loginLimitSchema, disasterAlertSchema, groundReportSchema, nearbySchema, communityLinkSchema, intelligenceSchema, reviewOutcomeSchema, activationSchema, recoverySchema, refreshSchema, areaRiskExerciseSchema, missingPersonExerciseSchema, reliefExerciseSchema, custodySchema, evidenceReviewerSchema, sensitiveReadsSchema, citizenReasonSchema, communicationSchema, noticeLinksSchema, groundPhotoSchema] = appliedAdditions;
   if (!isAppliedMigration(initial, INITIAL_MIGRATION_CHECKSUM)
     || migrations.length !== 1 + Number(credentialSchemaApplied) + Number(a4SchemaApplied) + appliedAdditions.filter(Boolean).length
     || (sessionSchema && !a4SchemaApplied) || (locationSchema && !sessionSchema) || (communitySchema && !locationSchema)
     || (disasterAlertSchema && !loginLimitSchema) || (groundReportSchema && !disasterAlertSchema)
+    || (reliefExerciseSchema && !missingPersonExerciseSchema)
+    || (groundPhotoSchema && !noticeLinksSchema)
+    || (process.env.GROUND_REPORTS_ENABLED === 'true' && !groundPhotoSchema)
+    || (noticeLinksSchema && !communicationSchema)
+    || (communicationSchema && !citizenReasonSchema)
+    || (process.env.COMMUNICATION_ENABLED === 'true' && !noticeLinksSchema)
+    || (citizenReasonSchema && !sensitiveReadsSchema)
+    || (sensitiveReadsSchema && !evidenceReviewerSchema)
+    || (evidenceReviewerSchema && !custodySchema)
+    || (custodySchema && !reliefExerciseSchema)
+    || (process.env.RELIEF_EXERCISES_ENABLED === 'true' && !citizenReasonSchema)
+    || (missingPersonExerciseSchema && !areaRiskExerciseSchema)
+    || (process.env.MISSING_PERSON_EXERCISES_ENABLED === 'true' && !sensitiveReadsSchema)
+    || (areaRiskExerciseSchema && !refreshSchema)
+    || (process.env.AREA_EXERCISES_ENABLED === 'true' && !areaRiskExerciseSchema)
+    || (refreshSchema && !recoverySchema)
+    || ((process.env.RESQ_LOCAL_DEMO === 'true' || process.env.RESQ_CITIZEN_WEB_ORIGIN) && !refreshSchema)
+    || (recoverySchema && !sessionSchema)
+    || (process.env.RESQ_DEMO_MAIL_DIR && !recoverySchema)
     || (activationSchema && !reviewOutcomeSchema)
     || (process.env.RESQ_DEMO_MAIL_DIR && !activationSchema)
     || (reviewOutcomeSchema && !intelligenceSchema)
@@ -180,6 +217,11 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     return false;
   }
 
+  const jurisdictionSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9x_staff_jurisdiction')];
+  if ((process.env.NODE_ENV === 'production' || process.env.STAFF_JURISDICTION_STAGING === 'true') && !jurisdictionSchema) {
+    return false;
+  }
+
   const columns = await db.$queryRaw<ColumnRow[]>`
     SELECT /*+ MAX_EXECUTION_TIME(250) */ c.TABLE_NAME AS tableName, c.COLUMN_NAME AS columnName,
       c.DATA_TYPE AS dataType, c.COLUMN_TYPE AS columnType, c.CHARACTER_MAXIMUM_LENGTH AS characterLength,
@@ -190,7 +232,7 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     WHERE c.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE'
       AND c.TABLE_NAME IN ('users', 'incident_reports', 'incident_status_history',
         'user_credentials', 'email_verification_challenges', 'auth_abuse_buckets',
-        'auth_sessions', 'community_rewards', 'citizen_activations')
+        'auth_sessions', 'community_rewards', 'citizen_activations', 'citizen_password_recovery', 'citizen_refresh_tokens', 'area_risk_exercises', 'missing_person_exercises', 'missing_person_exercise_events', 'relief_exercise_stock', 'relief_exercise_cases', 'relief_exercise_events','case_delegations','case_documents','case_custody_events','ground_reports','ground_report_photos','ground_report_reviews')
   `;
   const columnsByName = new Map(columns.map(column => [`${column.tableName}.${column.columnName}`, column]));
   const hasRequiredColumns = Object.entries(requiredColumns).every(([table, fields]) =>
@@ -200,6 +242,29 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
         && (type !== 'varchar' || (Number(column.characterLength) >= 191 && column.characterSet === 'utf8mb4'));
     })
   );
+  if (groundPhotoSchema && (
+    columnsByName.get('ground_reports.observedAt')?.nullable !== 'YES' ||
+    !columnsByName.has('ground_reports.submittedPhotoCount') ||
+    !columnsByName.has('ground_reports.responseToRevision') ||
+    columnsByName.get('ground_report_photos.sealedJpeg')?.dataType !== 'mediumblob' ||
+    !columnsByName.has('ground_report_photos.derivativeSha256') ||
+    !columnsByName.has('ground_report_reviews.useful')
+  )) return false;
+  if (custodySchema && ['case_documents.envelope','case_delegations.expiresAt','case_custody_events.resourceId']
+    .some(name => !columnsByName.has(name))) return false;
+  if (reliefExerciseSchema && (!columnsByName.has('relief_exercise_stock.available') ||
+      !columnsByName.has('relief_exercise_cases.revision') || !columnsByName.has('relief_exercise_events.actorId'))) return false;
+  if (missingPersonExerciseSchema && (!columnsByName.has('missing_person_exercises.teamId') ||
+      !columnsByName.has('missing_person_exercise_events.exerciseReference'))) return false;
+  if (areaRiskExerciseSchema && ['id', 'assessedById', 'createdAt', 'result'].some(
+    name => !columnsByName.has(`area_risk_exercises.${name}`)
+  )) return false;
+  if (refreshSchema && ['digest', 'sessionId', 'transport', 'consumedAt'].some(
+    name => !columnsByName.has(`citizen_refresh_tokens.${name}`)
+  )) return false;
+  if (recoverySchema && ['userId', 'tokenDigest', 'expiresAt', 'requests'].some(
+    name => !columnsByName.has(`citizen_password_recovery.${name}`)
+  )) return false;
   if (activationSchema && ['adminId', 'userId', 'requestId', 'activatedAt'].some(
     name => !columnsByName.has(`citizen_activations.${name}`)
   )) return false;

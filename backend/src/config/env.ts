@@ -47,6 +47,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const databaseUrl = env.DATABASE_URL || 'mysql://root:password@localhost:3306/disaster_management';
 
+  if (nodeEnv === 'production' && env.RESQ_LOCAL_DEMO === 'true') {
+    throw new Error('RESQ_LOCAL_DEMO is unavailable in production.');
+  }
+
   if (nodeEnv === 'production' && !env.DATABASE_URL) {
     throw new Error('DATABASE_URL is required in production mode');
   }

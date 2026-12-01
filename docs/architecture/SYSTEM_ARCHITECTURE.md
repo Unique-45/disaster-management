@@ -645,3 +645,9 @@ Some linked technical documents may be incomplete; listing a document does not i
 - Bluetooth/offline branch: `origin/feature/bluetooth-offline:README.md` only.
 - Dashboard integration branch: `origin/feature/dashboard-integration:README.md` only.
 - Integration branch: `origin/feature/integration:README.md` only.
+
+## Task 12B · Model 1 ground-report assessment
+
+The Phase 3/4 intake transaction commits the report, evidence and pending state. The existing Express worker claims the committed row with a bounded lease. The worker reads and verifies only the sanitized review derivatives, resolves a clarification against its inherited photo set at that revision and sends the text and ordered derivative slots to the private loopback FastAPI adapter. Each returned slot must match the submitted digest and position.
+
+The worker stores the fenced attempt and updates the report summary in one MySQL transaction. Attempts are immutable and unique by submission, generation and attempt. The Admin desk reads scoped, paginated history across the root and its follow-ups. Reassessment checks the current submission and generation, records the actor and queues the same worker. Service failures have bounded backoff. An unreadable or missing photo remains visible in its declared slot. The citizen receives lifecycle status. Only the independent human review route changes verification or usefulness. Operational area evidence still requires human verification. Model 1 has no dispatch, routing, wallet or penalty write path.

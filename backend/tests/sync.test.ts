@@ -602,7 +602,8 @@ test('Sync: 13. Database failure on item handled gracefully', async () => {
   assert.equal(res.body.data.synced, 0);
   assert.equal(res.body.data.failed, 1);
   assert.equal(res.body.data.items[0].syncStatus, 'FAILED');
-  assert.match(res.body.data.items[0].error, /Database connection pool exhausted/);
+  assert.match(res.body.data.items[0].error, /Retry with the same submission ID/);
+  assert.doesNotMatch(JSON.stringify(res.body), /connection pool/);
 });
 
 // 14. Correct response envelopes

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import request from 'supertest';
-import { IncidentStatus, VerificationStatus, UserRole } from '@prisma/client';
+import { IncidentStatus, VerificationStatus, UserRole, Prisma } from '@prisma/client';
 import { createTestApp as createApp } from './helpers/sessions.js';
 import { IncidentService } from '../src/services/incident.service.js';
 import { sessionToken as generateToken } from './helpers/sessions.js';
@@ -237,4 +237,24 @@ test('Lifecycle: Audit history retrieval (GET /api/reports/:id/history)', async 
   assert.equal(response.body.success, true);
   assert.ok(Array.isArray(response.body.data.items));
   assert.ok(response.body.data.items.length >= 1);
+});
+
+test('Competing incident transition returns a conflict and creates no audit row', async () => {
+  const { mockPrisma, incidents, history } = createMockLifecyclePrisma();
+  mockPrisma.incidentReport.update = async () => {
+    throw new Prisma.PrismaClientKnownRequestError('Internal database detail', {
+      code: 'P2025', clientVersion: 'test'
+    });
+  };
+  const app = createApp({ incidentService: new IncidentService(mockPrisma) });
+  const token = generateToken({ id: '00000000-0000-0000-0000-000000000002',
+    role: UserRole.OPERATOR, displayName: 'Operator Dan' });
+  const result = await request(app).patch(`/api/reports/${incidents[0].id}/status`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ status: 'UNDER_REVIEW', reason: 'Reviewed case.' });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.error.code, 'CONFLICT');
+  assert.equal(incidents[0].status, 'RECEIVED');
+  assert.equal(history.length, 1);
+  assert.doesNotMatch(result.text, /Internal database detail/);
 });

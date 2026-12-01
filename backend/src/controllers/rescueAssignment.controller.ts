@@ -54,7 +54,7 @@ export class RescueAssignmentController {
         throw new ValidationError('Invalid query parameters', details);
       }
 
-      const teams = await this.service.listTeams(parseResult.data);
+      const teams = await this.service.listTeams(parseResult.data, req.user);
 
       res.status(200).json({
         success: true,

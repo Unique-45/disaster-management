@@ -6,7 +6,8 @@ import { AuthAbuseService, canonicalSource } from '../services/authAbuse.service
 import { createPendingVerificationChallenge, provePendingCitizenPassword, registerPendingCitizen, verifyCitizenEmail } from '../services/credential.service.js';
 import { getPrismaClient } from '../db/client.js';
 import { AppError, ServiceUnavailableError, UnauthorizedError } from '../utils/errors.js';
-import { citizenRegistrationSchema, verifyCitizenEmailSchema } from '../validators/auth.validator.js';
+import { requestPasswordReset, resetCitizenPassword } from '../services/passwordRecovery.service.js';
+import { citizenRegistrationSchema, verifyCitizenEmailSchema, requestPasswordResetSchema, resetPasswordSchema } from '../validators/auth.validator.js';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -29,26 +30,30 @@ export interface PublicRegistrationOptions {
 export function createPublicRegistrationHandlers(options: PublicRegistrationOptions, getPrisma = getPrismaClient) {
   const abuse = new AuthAbuseService(options.hmacKey);
   let nextCleanup = 0;
-  const deliveryQueue: VerificationEmailMessage[] = [];
+  const deliveryQueue: Array<{ message: VerificationEmailMessage; kind: 'verification' | 'password_reset' }> = [];
   let delivering = false;
 
-  function scheduleDelivery(message: VerificationEmailMessage): void {
+  function scheduleDelivery(message: VerificationEmailMessage, kind: 'verification' | 'password_reset' = 'verification'): void {
+    const prefix = kind + '_email';
     if (deliveryQueue.length >= 32) {
-      verificationLog(message.correlationId, 'unavailable', 'verification_email_queue_rejected');
+      verificationLog(message.correlationId, 'unavailable', prefix + '_queue_rejected');
       return;
     }
-    deliveryQueue.push(message);
+    deliveryQueue.push({ message, kind });
     if (delivering) return;
     delivering = true;
     setImmediate(async () => {
-      for (let work = deliveryQueue.shift(); work; work = deliveryQueue.shift()) {
+      for (let job = deliveryQueue.shift(); job; job = deliveryQueue.shift()) {
+        const work = job.message;
+        const event = job.kind + '_email';
         try {
           const correlationId = uuidPattern.test(work.correlationId) ? work.correlationId
             : createHash('sha256').update(work.correlationId).digest('hex');
-          await options.transport.sendVerificationEmail({ ...work, correlationId });
-          verificationLog(work.correlationId, 'accepted', 'verification_email_provider_accepted');
+          if (job.kind === 'password_reset') await options.transport.sendPasswordResetEmail!({ ...work, correlationId });
+          else await options.transport.sendVerificationEmail({ ...work, correlationId });
+          verificationLog(work.correlationId, 'accepted', event + '_provider_accepted');
         } catch {
-          verificationLog(work.correlationId, 'unavailable', 'verification_email_provider_failed');
+          verificationLog(work.correlationId, 'unavailable', event + '_provider_failed');
         }
       }
       delivering = false;
@@ -107,7 +112,37 @@ export function createPublicRegistrationHandlers(options: PublicRegistrationOpti
     };
   }
 
-  return { register: handler('register'), resend: handler('resend') };
+  const requestReset: RequestHandler = async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = requestPasswordResetSchema.safeParse(req.body);
+    if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Provide a valid email address.');
+    if (!await options.ready()) throw new ServiceUnavailableError();
+    const requestId: string = res.locals.requestId;
+    try {
+      const message = await requestPasswordReset(getPrisma(), parsed.data.email);
+      if (message) scheduleDelivery({ ...message, correlationId: requestId }, 'password_reset');
+    } catch {
+      verificationLog(requestId, 'unavailable', 'password_reset_request_failed');
+    }
+    res.status(202).json({ success: true, data: {
+      message: 'If this account can be recovered, password reset instructions will be sent when available.'
+    }, requestId });
+  };
+
+  const completeReset: RequestHandler = async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = resetPasswordSchema.safeParse(req.body);
+    if (!parsed.success) throw new AppError(400, 'VALIDATION_ERROR', 'Provide a valid reset token and new password.');
+    if (!await options.ready()) throw new ServiceUnavailableError();
+    const { token, password } = parsed.data;
+    const requestId: string = res.locals.requestId;
+    const completed = await resetCitizenPassword(getPrisma(), token, password);
+    verificationLog(requestId, completed ? 'verified' : 'rejected', 'citizen_password_reset');
+    if (!completed) throw new AppError(409, 'PASSWORD_RESET_UNAVAILABLE', 'This password reset token cannot be used.');
+    res.json({ success: true, data: { passwordReset: true }, requestId });
+  };
+
+  return { register: handler('register'), resend: handler('resend'), requestReset, completeReset };
 }
 
 export class AuthController {

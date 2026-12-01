@@ -1,3 +1,4 @@
+import { exerciseJurisdiction } from './jurisdiction.service.js';
 import type { PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../db/client.js';
 import type { HttpRoutingClient } from '../integrations/routing/httpRoutingClient.js';
@@ -25,17 +26,21 @@ export type AnyRoutingClient = HttpRoutingClient | MockRoutingClient;
 export class RoutingService {
   private client: AnyRoutingClient;
   private prisma: PrismaClient;
+  private readonly needsApprovedProvider: boolean;
 
   constructor(client?: AnyRoutingClient, prismaClient?: PrismaClient) {
     this.prisma = prismaClient ?? getPrismaClient();
 
+    const approvedGraphSha256 = process.env.ROUTING_APPROVED_GRAPH_SHA256;
+    this.needsApprovedProvider = !client && (!process.env.ROUTING_SERVICE_URL || !/^[a-f0-9]{64}$/.test(approvedGraphSha256 ?? ''));
     if (client) {
       this.client = client;
     } else {
       const config = loadConfig();
       this.client = new DefaultHttpRoutingClient({
         baseUrl: config.routingServiceUrl,
-        timeoutMs: config.routingTimeoutMs
+        timeoutMs: config.routingTimeoutMs,
+        approvedGraphSha256
       });
     }
   }
@@ -45,10 +50,17 @@ export class RoutingService {
   }
 
   async calculateRoute(input: CalculateRouteRequestInput): Promise<RouteResult> {
-    // 1. Resolve active closures from database if requested or avoidRoadClosureIds specified
+    if (this.needsApprovedProvider && !exerciseJurisdiction()) {
+      throw new ServiceUnavailableError('An approved road-network routing provider is unavailable.');
+    }
+    if (!exerciseJurisdiction() && input.avoidRoadClosureIds?.length) {
+      throw new ServiceUnavailableError('Approved closure authority is unavailable for requested observations.');
+    }
+    // Resolve each requested closure before forwarding a route request.
     let closuresData: { id: string; latitude: number; longitude: number; description?: string; source?: string }[] = [];
 
     if (input.avoidRoadClosureIds && input.avoidRoadClosureIds.length > 0) {
+      const now = new Date();
       try {
         const foundClosures = await this.prisma.roadClosure.findMany({
           where: {
@@ -56,6 +68,12 @@ export class RoutingService {
           }
         });
 
+        const unsafe = foundClosures.some(closure =>
+          closure.status !== 'ACTIVE' || closure.verificationStatus !== 'VERIFIED' ||
+          !closure.expiresAt || closure.expiresAt <= now ||
+          closure.updatedAt > now || now.getTime() - closure.updatedAt.getTime() >= 3_600_000
+        );
+        if (unsafe) throw new ValidationError('Requested road closures need current verification before a route can be calculated.');
         closuresData = foundClosures.map(c => ({
           id: c.id,
           latitude: c.latitude,
@@ -63,8 +81,12 @@ export class RoutingService {
           description: c.description,
           source: c.source
         }));
-      } catch {
-        // Safe database lookup fallback: forward raw IDs if database query fails
+      } catch (error) {
+        if (error instanceof ValidationError) throw error;
+        throw new ServiceUnavailableError('Requested road closure evidence is unavailable.');
+      }
+      if (closuresData.length !== new Set(input.avoidRoadClosureIds).size) {
+        throw new ValidationError('One or more requested road closures are unknown.');
       }
     }
 

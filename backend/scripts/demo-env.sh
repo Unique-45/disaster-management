@@ -29,6 +29,7 @@ export A4_PUBLIC_REGISTRATION_ENABLED=false
 export PORT=3030
 node -e 'const {randomBytes} = require("node:crypto"); const keys = ["citizen", "helper", "admin", "reviewer", "operator", "rescue", "reserve"]; process.stdout.write(JSON.stringify(Object.fromEntries(keys.map(key => [key, randomBytes(18).toString("base64url")])), null, 2) + "\n");' > "$RESQ_DEMO_PASSWORD_FILE"
 {
+  node -e 'process.stdout.write("export RESQ_EXERCISE_DOCUMENT_KEY=" + require("node:crypto").randomBytes(32).toString("hex") + "\n")'
   printf "export DATABASE_URL='%s'\n" "$DATABASE_URL"
   printf "export JWT_SECRET='%s'\n" "$JWT_SECRET"
   printf "export RESQ_DEMO_PASSWORD_FILE='%s'\n" "$RESQ_DEMO_PASSWORD_FILE"

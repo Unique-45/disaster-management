@@ -1,3 +1,5 @@
+import { exerciseJurisdiction, jurisdictionScope, lockStaffGrant, staffRole } from './jurisdiction.service.js';
+import { queueNotice, communicationEnabled } from '../services/communication.service.js';
 import { Prisma, RescueAssignmentStatus, IncidentStatus, VerificationStatus, UserRole, type PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../db/client.js';
 import type {
@@ -47,6 +49,7 @@ export class RescueAssignmentService {
       throw new ForbiddenError('Only administrators can create rescue teams');
     }
 
+    if (!exerciseJurisdiction()) throw new ForbiddenError('Team jurisdiction requires authorized provisioning.');
     const team = await this.prisma.rescueTeam.create({
       data: {
         id: input.id,
@@ -59,8 +62,8 @@ export class RescueAssignmentService {
     return team;
   }
 
-  async listTeams(query: ListRescueTeamsQuery) {
-    const whereClause: Prisma.RescueTeamWhereInput = {};
+  async listTeams(query: ListRescueTeamsQuery, caller?: AuthUser) {
+    const whereClause: Prisma.RescueTeamWhereInput = await jurisdictionScope(this.prisma, caller, 'ASSIGN');
     if (query.teamType) {
       whereClause.teamType = query.teamType;
     }
@@ -89,12 +92,14 @@ export class RescueAssignmentService {
       await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${incidentId} FOR UPDATE`;
       const incident = await tx.incidentReport.findUnique({ where: { id: incidentId } });
       if (!incident) throw new NotFoundError('Incident not found.');
+      await lockStaffGrant(tx, user, incident.jurisdictionKey, 'ASSIGN');
       if (incident.status !== IncidentStatus.VERIFIED || incident.verificationStatus !== VerificationStatus.VERIFIED ||
           incident.latitude === null || incident.longitude === null || !incident.locationSource ||
           incident.locationSource === 'LAST_KNOWN') {
         throw new ConflictError('Verify the incident and establish its location before assigning a team.');
       }
       const team = await tx.rescueTeam.findUnique({ where: { id: input.rescueTeamId } });
+      if (!exerciseJurisdiction() && team?.jurisdictionKey !== incident.jurisdictionKey) throw new NotFoundError('Rescue team not found.');
       if (!team?.isActive) throw new ValidationError('Select an active rescue team.');
       const assignment = await tx.rescueAssignment.create({
         data: {
@@ -128,6 +133,9 @@ export class RescueAssignmentService {
         });
       }
 
+      await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { assignment: assignment.id }, 3);
+      await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { admin:true }, 2);
+      if (incident.reporterId) await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { owner:incident.reporterId }, 2);
       return assignment;
     });
 
@@ -147,7 +155,7 @@ export class RescueAssignmentService {
 
   async getAssignmentById(id: string, caller?: AuthUser) {
     const assignment = await this.prisma.rescueAssignment.findFirst({
-      where: { id, ...this.assignmentScope(caller) },
+      where: { id, ...await this.assignmentScope(caller) },
       include: {
         rescueTeam: true,
         incident: { select: {
@@ -165,7 +173,9 @@ export class RescueAssignmentService {
     return {
       id: assignment.id,
       incidentId: assignment.incidentId,
-      incident: assignment.incident,
+      incident: (staffRole(caller) && !exerciseJurisdiction()) || assignment.incident.status === 'RESOLVED'
+        ? { ...assignment.incident, latitude: null, longitude: null, locationSource: null }
+        : assignment.incident,
       rescueTeam: {
         id: assignment.rescueTeam.id,
         name: assignment.rescueTeam.name,
@@ -181,7 +191,7 @@ export class RescueAssignmentService {
 
   async listAssignments(query: ListRescueAssignmentsQuery, caller?: AuthUser) {
     const limit = query.limit;
-    const whereClause: Prisma.RescueAssignmentWhereInput = { AND: [this.assignmentScope(caller)] };
+    const whereClause: Prisma.RescueAssignmentWhereInput = { AND: [await this.assignmentScope(caller)] };
 
     if (query.incidentId) {
       whereClause.incidentId = query.incidentId;
@@ -228,8 +238,8 @@ export class RescueAssignmentService {
     return { items, nextCursor };
   }
 
-  private assignmentScope(user?: AuthUser): Prisma.RescueAssignmentWhereInput {
-    if (user?.role === UserRole.ADMIN || user?.role === UserRole.OPERATOR) return {};
+  private async assignmentScope(user?: AuthUser): Promise<Prisma.RescueAssignmentWhereInput> {
+    if (staffRole(user)) return { incident: await jurisdictionScope(this.prisma, user, 'READ') };
     if (user?.role === UserRole.RESPONDER && user.rescueTeamId) {
       return { rescueTeamId: user.rescueTeamId, status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] } };
     }
@@ -238,7 +248,7 @@ export class RescueAssignmentService {
 
   async updateAssignmentStatus(id: string, input: UpdateRescueAssignmentStatusInput, user: AuthUser, requestId?: string) {
     const target = await this.prisma.rescueAssignment.findFirst({
-      where: { id, ...this.assignmentScope(user) }, select: { incidentId: true }
+      where: { id, ...await this.assignmentScope(user) }, select: { incidentId: true }
     });
     if (!target) throw new NotFoundError('Rescue assignment not found.');
     if (user.role === UserRole.RESPONDER && input.status === 'CANCELLED') {
@@ -250,19 +260,25 @@ export class RescueAssignmentService {
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${target.incidentId} FOR UPDATE`;
       const assignment = await tx.rescueAssignment.findFirst({
-        where: { id, ...this.assignmentScope(user) }, include: { incident: true }
+        where: { id, ...await this.assignmentScope(user) }, include: { incident: true }
       });
       if (!assignment) throw new NotFoundError('Rescue assignment not found.');
+      if (staffRole(user)) await lockStaffGrant(tx, user, assignment.incident.jurisdictionKey, 'ASSIGN');
       if (!ALLOWED_ASSIGNMENT_TRANSITIONS[assignment.status].includes(input.status)) {
         throw new ConflictError('Refresh the assignment and choose an available status transition.');
       }
       if (assignment.incident.status !== 'ASSIGNED' && assignment.incident.status !== 'IN_PROGRESS') {
         throw new ConflictError('This incident is no longer active for field updates.');
       }
+      if (input.status === 'COMPLETED' && !input.notes?.trim()) {
+        throw new ValidationError('Record the observed field evidence and reason for recommending resolution.');
+      }
       const updated = await tx.rescueAssignment.update({
         where: { id },
         data: {
-          status: input.status, completedAt: input.status === 'COMPLETED' ? new Date() : null,
+          status: input.status,
+          completedAt: input.status === 'COMPLETED'
+            ? new Date(Math.max(Date.now(), assignment.updatedAt.getTime() + 1)) : null,
           notes: input.notes ?? assignment.notes
         }
       });
@@ -272,13 +288,15 @@ export class RescueAssignmentService {
       if (nextStatus !== previousStatus) {
         await tx.incidentReport.update({ where: { id: target.incidentId }, data: { status: nextStatus } });
       }
-      await tx.incidentStatusHistory.create({
+      const history = await tx.incidentStatusHistory.create({
         data: {
           incidentId: target.incidentId, previousStatus, newStatus: nextStatus,
           changedByUserId: user.id, requestId,
           reason: `Team update: ${input.status}${input.notes ? ` — ${input.notes}` : ''}`
         }
       });
+      await queueNotice(tx, history.id, 'TEAM_' + input.status, { admin:true }, 2);
+      if (assignment.incident.reporterId) await queueNotice(tx, history.id, 'TEAM_' + input.status, { owner:assignment.incident.reporterId }, 2);
       return { id: updated.id, status: updated.status, updatedAt: updated.updatedAt.toISOString(),
         completedAt: updated.completedAt?.toISOString() ?? null };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });

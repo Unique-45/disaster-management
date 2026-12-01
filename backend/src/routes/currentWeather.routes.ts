@@ -17,6 +17,8 @@ const currentFields = z.object({
 });
 
 const providerResult = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
   current: currentFields,
   daily: z.object({
     time: z.array(z.string().regex(/^\d{4}-\d\d-\d\d$/)).max(3),
@@ -32,6 +34,8 @@ const keepForMs = 3 * 3600_000;
 
 interface WeatherSample {
   source: 'Open-Meteo';
+  requestedCell: { latitude: number; longitude: number };
+  providerGrid: { latitude: number; longitude: number };
   retrievedAt: string;
   current: {
     validAt: string;
@@ -68,12 +72,15 @@ async function fetchWeather(url: URL, timeoutMs: number): Promise<WeatherSample>
     }
     const { current, daily } = result.data;
     const validAt = new Date(`${current.time}Z`);
-    if (!Number.isFinite(validAt.getTime())) {
+    if (!Number.isFinite(validAt.getTime()) || validAt.toISOString().slice(0, 16) !== current.time ||
+        validAt.getTime() > Date.now() + 15 * 60_000 || validAt.getTime() < Date.now() - 6 * 3600_000) {
       throw new AppError(502, 'INVALID_WEATHER_RESPONSE', 'The weather provider returned an invalid timestamp.');
     }
 
     return {
       source: 'Open-Meteo',
+      requestedCell: { latitude: Number(url.searchParams.get('latitude')), longitude: Number(url.searchParams.get('longitude')) },
+      providerGrid: { latitude: result.data.latitude, longitude: result.data.longitude },
       retrievedAt: new Date().toISOString(),
       current: {
         validAt: validAt.toISOString(),
@@ -131,8 +138,9 @@ export function createCurrentWeatherRouter(env: NodeJS.ProcessEnv = process.env)
     const key = `${latitude},${longitude}`;
     const saved = cache.get(key);
     const age = Date.now() - (saved?.savedAt ?? 0);
-    if (saved && age < freshForMs) {
-      res.json({ success: true, data: { ...saved.sample, state: 'CURRENT' }, requestId: res.locals.requestId });
+    if (saved && age < freshForMs && Date.now() - Date.parse(saved.sample.current.validAt) < 6 * 3600_000) {
+      const state = Date.now() - Date.parse(saved.sample.current.validAt) < freshForMs ? 'CURRENT' : 'STALE';
+      res.json({ success: true, data: { ...saved.sample, state }, requestId: res.locals.requestId });
       return;
     }
 
@@ -173,9 +181,9 @@ export function createCurrentWeatherRouter(env: NodeJS.ProcessEnv = process.env)
       }
 
       const sample = await lookup;
-      res.json({ success: true, data: { ...sample, state: 'CURRENT' }, requestId: res.locals.requestId });
+      res.json({ success: true, data: { ...sample, state: Date.now() - Date.parse(sample.current.validAt) < freshForMs ? 'CURRENT' : 'STALE' }, requestId: res.locals.requestId });
     } catch (error) {
-      if (!saved || age >= keepForMs || !(error instanceof AppError)) throw error;
+      if (!saved || age >= keepForMs || Date.now() - Date.parse(saved.sample.current.validAt) >= 6 * 3600_000 || !(error instanceof AppError)) throw error;
       res.json({ success: true, data: { ...saved.sample, state: 'STALE', failureCode: error.code }, requestId: res.locals.requestId });
     }
   });

@@ -1,9 +1,9 @@
 # Default owner decisions
 
-**SRS revision 1.3 · 1 December 2026**
+**SRS revision 1.4 · 2 December 2026**
 Use this register with the [SRS](SRS.md#default-owner-decisions-and-autonomous-development-policy) and the [requirements audit](SRS_AUDIT_REPORT.md). OD identifiers preserve their §22 meanings. DD identifiers refine requirements where a single OD spans several independent decisions. Audit references beginning with § identify audit sections.
 
-Every entry below has status **DEFAULT SET** and revision history **1.3 · 1 December 2026 · initial documented development default**. This shared history applies individually until superseded by a dated row-specific change. Implementation or test status requires separate evidence. The category governs the operation described in that entry. Where decisions intersect, apply each restriction to its operation.
+Unless a dated row-specific revision says otherwise, each entry has status **DEFAULT SET** and revision history **1.3 · 1 December 2026 · initial documented development default**. This shared history applies individually until superseded by a dated row-specific change. Implementation or test status requires separate evidence. The category governs the operation described in that entry. Where decisions intersect, apply each restriction to its operation.
 
 ## Decision index
 
@@ -234,15 +234,17 @@ Separate assistance and ground evidence. Assistance requires completion plus rec
 
 **Contribution points and recognition** · Category B · DEFAULT SET
 
-**SRS requirements** FR-VER-01, FR-WAL-01, FR-WAL-04, FR-WAL-07, FR-WAL-09, FR-WAL-10, FR-WAL-14, FR-LB-01, FR-LB-02, FR-VER-02, FR-VER-03, FR-VER-04, FR-WAL-02, FR-WAL-03, FR-WAL-05, FR-WAL-06, FR-WAL-08, FR-WAL-11, FR-WAL-12, FR-WAL-13, FR-PEN-01, FR-PEN-02, FR-PEN-03, FR-PEN-04
+**SRS requirements** FR-VER-01, FR-WAL-01, FR-WAL-04, FR-WAL-07, FR-WAL-09, FR-WAL-10, FR-WAL-14, FR-WAL-15, FR-LB-01, FR-LB-02, FR-VER-02, FR-VER-03, FR-VER-04, FR-WAL-02, FR-WAL-03, FR-WAL-05, FR-WAL-06, FR-WAL-08, FR-WAL-11, FR-WAL-12, FR-WAL-13, FR-PEN-01, FR-PEN-02, FR-PEN-03, FR-PEN-04
 
 **Audit** AUD-11, AUD-12
 
-Keep existing faculty assistance rule of 25 exercise points per independently verified match. Proposed development schedule for ground reports is 5 recognition points once per useful independently verified contribution, maximum 3 rewards per contributor per UTC day, no rollover. Snapshot policy version and effective time. Use distinct source identities and the existing assistance ledger. No retroactive grant by default.
+Keep existing faculty assistance rule of 25 exercise points per independently verified match. Proposed development schedule for ground reports is 5 recognition points once per useful independently verified contribution, maximum 3 rewards and 15 points per contributor per UTC day, no rollover. Use server UTC posting date and enforce the source uniqueness and the cap atomically. Snapshot policy version and effective time. Use the existing Community Assistance wallet, ledger and history, with a distinct ground-credit transaction type and stable observation reference. No retroactive grant by default.
 
 - **Rationale and assumptions.** Separate schedules preserve prior credits and limit duplicate incentives.
-- **Implementation permission and activation limits.** Implement disabled ground policy and synthetic postings. Require independent verification, published terms, effective date, reconciliation and appeal path before activation. Badges use verified totals only. No cash value.
-- **Acceptance criteria.** Race credits across daily cap and retry after lost receipt. One source earns once. Prior exercise balance and history reconcile.
+- **Implementation permission and activation limits.** Implement disabled ground policy and synthetic postings. Keep rewards disabled until explicit activation approval, independent Admin review, published terms, effective date, reconciliation and an appeal path are in place. DD-13 keeps the proposed 25-point penalty inactive. Badges use verified totals only. No cash value.
+- **Acceptance criteria.** Race credits across daily cap and retry after lost receipt. One source earns once. Exercise the UTC boundary, fourth otherwise eligible report, and a denied or pending review. Observe zero ground credit with the gate off. Prior assistance balances and the combined history reconcile.
+
+**Revision 1.4 · 2 December 2026.** Refined the ground schedule and posting contract for owner review. Activation approval is outstanding.
 
 ### OD-13
 
@@ -444,43 +446,49 @@ Self-service edit optional display name (1–60 trimmed characters when set), la
 
 **Ground observation intake** · Category A · DEFAULT SET
 
-**SRS requirements** FR-CIT-04, FR-CIT-07, FR-OBS-01, FR-OBS-02, FR-OBS-03, FR-API-04, NFR-SEC-06
+**SRS requirements** FR-CIT-04, FR-CIT-07, FR-OBS-01, FR-OBS-02, FR-OBS-03, FR-OBS-06, FR-OBS-07, FR-API-04, NFR-SEC-06
 
 **Audit** AUD-03
 
-Separate ground intake from standard emergency reporting. Use FLOOD, FIRE, EARTHQUAKE, LANDSLIDE, ROAD_BLOCKAGE, MEDICAL or OTHER, description 10–2000 characters, observed time, source and optional location with capture time and accuracy. Accept one optional camera/gallery JPEG or PNG ≤600,000 bytes. Verify actual content and enforce a 12-megapixel decoded pixel budget, strip metadata and store sanitized derivative under private access.
+Separate ground intake from standard emergency reporting. Use FLOOD, FIRE, EARTHQUAKE, LANDSLIDE, ROAD_BLOCKAGE, MEDICAL or OTHER, description 10–2000 characters, observed time, source and optional location with capture time and accuracy. Require 1–5 camera or gallery JPEG or PNG photos for completion. Support preview, removal and feedback at the limit. Validate actual content, 600,000 bytes per photo, 3,000,000 total photo bytes before sanitization and excluding transfer encoding, and 12,000,000 decoded pixels per photo. Store sanitized derivatives under private access with metadata stripped. Change limits only through an approved specification revision.
 
-- **Rationale and assumptions.** Citizens can contribute when GPS, gallery or camera is unavailable.
-- **Implementation permission and activation limits.** Implement capture, denial fallback and commit receipt keyed by OD-15. Real-person media needs DD-21 retention controls.
-- **Acceptance criteria.** Photo, no photo and denied camera all reach review. Reject disguised or oversized content. Retry same key once, changed content conflicts. No SOS event.
+- **Rationale and assumptions.** Location remains optional. When camera or gallery access prevents completion, show the reason and preserve the draft where supported. Standard Report and Quick SOS use their own submission criteria.
+- **Implementation permission and activation limits.** Preserve text and photos on interrupted uploads and supported durable restart. Report per-photo status, retry the same submission ID, and return a completed receipt only after all declared evidence commits under OD-15. Real-person media needs DD-21 retention controls.
+- **Acceptance criteria.** Test zero, one, five and six photos, exact size boundaries, denied permissions, disguised content, interrupted upload, restart and lost receipt. Invalid or incomplete evidence cannot complete. Equivalent replay returns one report. Changed content under an accepted ID conflicts. Ground reports emit no SOS.
+
+**Revision 1.4 · 2 December 2026.** Supersedes the single optional photo default for this workflow. See SRS §11.1.1.
 
 ### DD-04
 
 **Assessment jobs and extraction** · Category A · DEFAULT SET
 
-**SRS requirements** FR-OBS-02, FR-OBS-04, FR-AI-RV-01, FR-INTG-04, NFR-AI-01
+**SRS requirements** FR-OBS-02, FR-OBS-04, FR-AI-RV-01, FR-AI-RV-02, FR-INTG-04, NFR-AI-01
 
 **Audit** AUD-04, AUD-05
 
-Commit report and pending job together. Worker claims a 60 s lease, times out inference at 10 s and retries transient failures up to three times with backoff. Fence writes with the current lease token. Unique result by report revision, task and engine version. Expose pending, running, assessed, failed and superseded. Extract category and attributed hazard mentions with text span, negation, uncertainty, time and source. Keep OD-22 authenticity output separate.
+Commit report and pending job together. Worker claims a 60 s lease, times out inference at 10 s and retries transient failures up to three times with backoff. Fence writes with the current lease token. Unique result by report revision, task and engine version. Expose pending, running, assessed, failed and superseded. Extract category and attributed hazard mentions with text span, negation, uncertainty, time and source. Keep the OD-22 text classification attributed separately. Model 1 also evaluates the category and quality of every validated photo, compares text and images and records duplicate indicators, limitations, assessment time and component provenance. Preserve the text validator and evaluate reuse of the existing CLIP capability. Compare per-image failure and unavailable states.
 
 - **Rationale and assumptions.** A phrase match may refer to a past, negated or disputed hazard.
-- **Implementation permission and activation limits.** Build private service-authenticated workers and human readback. No image/location authentication or dispatch from extraction.
-- **Acceptance criteria.** Compare “road blocked”, “road is not blocked” and ambiguous text. Kill worker and race lease recovery. Only one current result, earlier versions retained. Review works during outage.
+- **Implementation permission and activation limits.** Build private service-authenticated workers and human readback. Classification confidence, consistency and EXIF are insufficient to establish authenticity, factual correctness, capture time or location. AI does not authorize verification, dispatch, rewards or sanctions.
+- **Acceptance criteria.** Compare “road blocked”, “road is not blocked” and ambiguous text. Kill worker and race lease recovery. Only one current result, earlier versions retained. Report commit and independent Admin review work during outages. Exercise all photos in a revision and confirm a partial assessment is visible.
+
+**Revision 1.4 · 2 December 2026.** Adds multimodal ground assessment and keeps DD-07 area risk separate.
 
 ### DD-05
 
 **Ground evidence exchange and history** · Category B · DEFAULT SET
 
-**SRS requirements** FR-OBS-03, FR-OBS-04, FR-VER-03, FR-VER-04, FR-CIT-08
+**SRS requirements** FR-OBS-03, FR-OBS-04, FR-OBS-06, FR-OBS-07, FR-WAL-15, FR-VER-03, FR-VER-04, FR-CIT-08
 
 **Audit** AUD-06, AUD-09, AUD-12
 
-Scoped reviewer may verify, reject, request more information, mark unable to verify, or confirm false with contradictory evidence. Request specifies missing fact and citizen-safe reason. Only original reporter may append text or sanitized media to that revision. Return to review. Preserve actor, time, private rationale, evidence version and public explanation. Notify own inbox on request and outcome.
+A scoped Admin independent of the contributor reviews the description, every submitted photograph, both assessment modalities and available location and time. The Admin may verify usefulness, reject, request more information, mark unable to verify, or confirm false with contradictory evidence. Request specifies missing fact and citizen-safe reason. Only original reporter may append text or sanitized media to that revision. Return to review. Preserve actor, time, private rationale, evidence version and public explanation. Notify own inbox on request and outcome.
 
 - **Rationale and assumptions.** New evidence can correct a finding. Falsehood alone does not establish intent.
-- **Implementation permission and activation limits.** Build revision-checked workflow, private notes and reporter history. Deny Operator until evidence-specific grant exists. No direct wallet posting.
+- **Implementation permission and activation limits.** Build revision-checked workflow, private notes and reporter history. Preserve role restrictions. An Operator cannot provide the independent Admin verification required for a ground reward. Fact review has no direct wallet side effect. A separately authorized reward action uses the existing ledger and displays the daily cap state under OD-12.
 - **Acceptance criteria.** Race two reviewers. One stale revision fails. Citizen can answer and see history without private notes. All factual outcomes alone generate zero debits.
+
+**Revision 1.4 · 2 December 2026.** Specifies Admin verification for this workflow and the independent reward authorization boundary.
 
 ### DD-06
 

@@ -1,3 +1,4 @@
+import { communicationEnabled, localExercise, processCommunication, processPush } from './services/communication.service.js';
 import { createApp } from './app.js';
 import { getPrismaClient } from './db/client.js';
 import { deliverNearbyInbox, nearbyEnabled } from './services/nearbyEmergency.service.js';
@@ -13,15 +14,35 @@ const host = process.env.RESQ_LOCAL_DEMO === 'true' ? '127.0.0.1' : '0.0.0.0';
 
 function scheduleWorker(name: string, processBatch: () => Promise<void>) {
   let running = false;
+  let completed = 0;
+  let failed = 0;
+  let lastSucceededAt: string | null = null;
+  let lastDurationMs: number | null = null;
   setInterval(() => {
     if (running) return;
     running = true;
-    processBatch().catch(() => {
+    const started = performance.now();
+    processBatch().then(() => {
+      completed++;
+      lastSucceededAt = new Date().toISOString();
+    }).catch(() => {
+      failed++;
       console.warn(JSON.stringify({ event: 'worker_failed', worker: name }));
-    }).finally(() => { running = false; });
+    }).finally(() => {
+      lastDurationMs = Math.round(performance.now() - started);
+      running = false;
+    });
   }, 4000).unref();
+  setInterval(() => {
+    console.info(JSON.stringify({ event: 'worker_summary', worker: name,
+      completed, failed, running, lastSucceededAt, lastDurationMs }));
+  }, 60_000).unref();
 }
 
+if (communicationEnabled()) {
+  scheduleWorker('communication_inbox', () => processCommunication(getPrismaClient()));
+  if (localExercise()) scheduleWorker('exercise_push', () => processPush(getPrismaClient()));
+}
 if (nearbyEnabled()) scheduleWorker('nearby_inbox', () => deliverNearbyInbox(getPrismaClient()));
 if (groundAssessmentsEnabled()) scheduleWorker('ground_assessment', () => processGroundAssessments(getPrismaClient()));
 if (process.env.EMERGENCY_TRIAGE_ENABLED === 'true') {

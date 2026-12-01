@@ -1,3 +1,4 @@
+import { incidentScope } from '../services/jurisdiction.service.js';
 import { Router } from 'express';
 import type { IncidentStatus, NearbyResponse, Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -72,11 +73,11 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
   router.get('/nearby/inbox', ...citizen, async (req, res) => {
     const now = new Date();
     const rows = await db().nearbyNotification.findMany({
-      where: { recipientId: req.user!.id },
+      where: { recipientId: req.user!.id, incidentId: { not:null } },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       take: 100,
       select: {
-        id: true, distanceBand: true, createdAt: true, openedAt: true, response: true,
+        id: true, distanceBand: true, createdAt: true, openedAt: true, response: true, attempts:{select:{state:true}},
         event: { select: {
           expiresAt: true, incident: {
             select: { incidentType: true, reportKind: true, severity: true, status: true, verificationStatus: true }
@@ -84,7 +85,7 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
         } }
       }
     });
-    const items = rows.map(({ event, ...row }) => ({
+    const items = rows.flatMap(({ event, attempts, ...row }) => !event ? [] : [{
       ...row,
       incidentType: event.incident.incidentType,
       reportKind: event.incident.reportKind,
@@ -93,16 +94,17 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
       active: event.expiresAt > now && !closed(event.incident.status),
       expiresAt: event.expiresAt,
       channel: 'IN_APP',
-      pushState: 'UNAVAILABLE'
-    }));
+      pushState: attempts.length ? 'EXERCISE_ATTEMPTS_RECORDED' : 'UNAVAILABLE',
+      exerciseAttemptStates: attempts.map(attempt => attempt.state)
+    }]);
     res.json({ success: true, data: { items }, requestId: res.locals.requestId });
   });
 
   router.patch('/nearby/inbox/:id/open', ...citizen, async (req, res) => {
     const id = parse(uuid, req.params.id);
     const recipientId = req.user!.id;
-    await db().nearbyNotification.updateMany({ where: { id, recipientId, openedAt: null }, data: { openedAt: new Date() } });
-    const row = await db().nearbyNotification.findFirst({ where: { id, recipientId }, select: { openedAt: true } });
+    await db().nearbyNotification.updateMany({ where: { id, recipientId, incidentId:{not:null}, openedAt: null }, data: { openedAt: new Date() } });
+    const row = await db().nearbyNotification.findFirst({ where: { id, recipientId, incidentId:{not:null} }, select: { openedAt: true } });
     if (!row?.openedAt) throw new NotFoundError('Notification was not found.');
     res.json({ success: true, data: row, requestId: res.locals.requestId });
   });
@@ -115,7 +117,7 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
       const own = await tx.nearbyNotification.findFirst({
         where: { id, recipientId }, include: { event: { select: { expiresAt: true } } }
       });
-      if (!own) throw new NotFoundError('Notification was not found.');
+      if (!own?.event || !own.incidentId) throw new NotFoundError('Notification was not found.');
       const [incident] = await tx.$queryRaw<{ status: IncidentStatus }[]>`
         SELECT status FROM incident_reports WHERE id = ${own.incidentId} FOR UPDATE
       `;
@@ -140,20 +142,14 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
   router.get('/incident-volunteers/:incidentId', ...auth, async (req, res) => {
     const user = req.user!;
     const incidentId = parse(uuid, req.params.incidentId);
-    const scope: Prisma.IncidentReportWhereInput = user.role === 'ADMIN' ? {} : user.role === 'CITIZEN' ? { reporterId: user.id }
-      : user.role === 'RESPONDER' && user.rescueTeamId ? {
-        rescueAssignments: { some: {
-          rescueTeamId: user.rescueTeamId,
-          status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] }
-        } }
-      } : { id: '' };
+    const scope = await incidentScope(db(), user);
     const data = await db().incidentReport.findFirst({
       where: { AND: [{ id: incidentId }, scope] },
       select: {
         status: true,
         nearbyEvent: { select: {
           createdAt: true, processedAt: true, expiresAt: true,
-          recipients: { select: { id: true, response: true, respondedAt: true, openedAt: true } }
+          recipients: { select: { id: true, response: true, respondedAt: true, openedAt: true, _count:{select:{attempts:true}} } }
         } }
       }
     });
@@ -169,7 +165,7 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
       processedAt: event?.processedAt ?? null,
       inboxEntries: event?.recipients.length ?? 0,
       recipientOpens: event?.recipients.filter(row => row.openedAt != null).length ?? 0,
-      pushState: 'UNAVAILABLE'
+      pushState: event?.recipients.some(row => row._count.attempts > 0) ? 'EXERCISE_ATTEMPTS_RECORDED' : 'UNAVAILABLE'
     }, requestId: res.locals.requestId });
   });
 

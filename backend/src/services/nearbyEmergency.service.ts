@@ -1,3 +1,4 @@
+import { enqueuePush } from './communication.service.js';
 import type { IncidentReport, Prisma, PrismaClient } from '@prisma/client';
 import { distanceKm } from '../utils/distance.js';
 
@@ -61,7 +62,11 @@ export async function deliverNearbyInbox(db: PrismaClient, now = new Date()) {
           distanceBand: distance <= 1 ? 'WITHIN_1_KM' : 'WITHIN_5_KM'
         });
       }
-      if (recipients.length) await tx.nearbyNotification.createMany({ data: recipients, skipDuplicates: true });
+      if (recipients.length) {
+        await tx.nearbyNotification.createMany({ data: recipients, skipDuplicates: true });
+        if (process.env.COMMUNICATION_ENABLED === 'true') await enqueuePush(tx,
+          await tx.nearbyNotification.findMany({where:{incidentId:incident.id},select:{id:true,recipientId:true}}),now);
+      }
     });
   }
 }

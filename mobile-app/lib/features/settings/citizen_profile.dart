@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../data/remote/api_client.dart';
+import 'citizen_sessions.dart';
 
 class CitizenProfile extends StatefulWidget {
   const CitizenProfile({super.key, required this.api});
@@ -92,6 +93,15 @@ class _CitizenProfileState extends State<CitizenProfile> {
             onPressed: () => loadOrSave(save: false),
             child: const Text('Retry profile'),
           ),
+        OutlinedButton(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => CitizenSessions(api: widget.api),
+            ),
+          ),
+          child: const Text('Active sessions'),
+        ),
         if (busy) const LinearProgressIndicator(),
         if (message.isNotEmpty)
           Semantics(liveRegion: true, child: Text(message)),

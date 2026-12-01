@@ -1,3 +1,4 @@
+import { queueNotice, communicationEnabled } from '../services/communication.service.js';
 import { Router, type RequestHandler } from 'express';
 import { IncidentType, type DisasterAlert, type Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -182,6 +183,11 @@ export function createDisasterAlertsRouter(prisma?: PrismaClient, isDemo = false
       if (update.count !== 1) throw new ConflictError('The alert was updated. Refresh before editing.');
       const saved = await db.disasterAlert.findUniqueOrThrow({ where: { id: prior.id } });
       await recordChange(db, saved, req.user!.id);
+      if (saved.status !== 'DRAFT') await queueNotice(db, saved.id + ':' + saved.revision, 'WARNING_' + saved.status, {admin:true}, 2);
+      if (saved.publishedAt && saved.isDemo === (process.env.RESQ_LOCAL_DEMO === 'true')) {
+        await queueNotice(db, saved.id + ':' + saved.revision, 'AREA_WARNING_' + saved.status,
+          {warning:saved.id,revision:saved.revision},2,saved.status === 'PUBLISHED' ? saved.expiresAt : undefined);
+      }
       return saved;
     });
     res.json({ success: true, data: { ...alert, displayStatus: alert.status }, requestId: res.locals.requestId });

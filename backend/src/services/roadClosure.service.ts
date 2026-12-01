@@ -1,3 +1,4 @@
+import { exerciseJurisdiction } from './jurisdiction.service.js';
 import { Prisma, RoadConditionStatus, VerificationStatus, UserRole, type PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../db/client.js';
 import type { CreateRoadClosureInput, ListRoadClosuresQuery, UpdateRoadClosureStatusInput } from '../validators/roadClosure.validator.js';
@@ -13,7 +14,7 @@ export class RoadClosureService {
 
   async createClosure(input: CreateRoadClosureInput, user?: AuthUser) {
     const isPrivileged = user?.role === UserRole.ADMIN || user?.role === UserRole.OPERATOR;
-    const defaultVerification = isPrivileged
+    const defaultVerification = isPrivileged && exerciseJurisdiction()
       ? (input.verificationStatus ?? VerificationStatus.VERIFIED)
       : VerificationStatus.UNVERIFIED;
 
@@ -24,7 +25,7 @@ export class RoadClosureService {
         description: input.description,
         latitude: input.latitude,
         longitude: input.longitude,
-        source: input.source,
+        source: exerciseJurisdiction() ? input.source : 'USER_OBSERVATION',
         reportedAt: new Date(input.reportedAt),
         expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
         verificationStatus: defaultVerification,
@@ -121,7 +122,7 @@ export class RoadClosureService {
     const isPrivileged = user.role === UserRole.ADMIN || user.role === UserRole.OPERATOR;
     const isReporter = record.reportedByUserId === user.id;
 
-    if (!isPrivileged && !isReporter) {
+    if ((!isPrivileged || !exerciseJurisdiction()) && (!isReporter || record.verificationStatus === VerificationStatus.VERIFIED)) {
       throw new ForbiddenError('You do not have permission to update this road closure');
     }
 
@@ -129,7 +130,7 @@ export class RoadClosureService {
       where: { id },
       data: {
         status: input.status,
-        verificationStatus: isPrivileged && input.verificationStatus
+        verificationStatus: isPrivileged && exerciseJurisdiction() && input.verificationStatus
           ? input.verificationStatus
           : record.verificationStatus
       }

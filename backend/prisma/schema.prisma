@@ -135,6 +135,19 @@ model AuthAbuseBucket {
 }
 
 model User {
+  jurisdictionGrants StaffJurisdictionGrant[]
+  incidentFollowups IncidentFollowup[]
+  demoGroundReviewer Boolean @default(false)
+  delegates CaseDelegation[] @relation("delegate")
+  delegations CaseDelegation[] @relation("grantor")
+  caseUploads CaseDocument[]
+  custodyActions CaseCustodyEvent[]
+  reliefExerciseCases ReliefExerciseCase[]
+  reliefExerciseStock ReliefExerciseStock[]
+  reliefExerciseEvents ReliefExerciseEvent[]
+  missingPersonExercises MissingPersonExercise[]
+  missingPersonExerciseEvents MissingPersonExerciseEvent[]
+  areaRiskExercises AreaRiskExercise[]
   activation CitizenActivation? @relation("activatedCitizen")
   approvedActivations CitizenActivation[] @relation("activatingAdmin")
   nearbyPosition        NearbyPosition?
@@ -158,6 +171,7 @@ model User {
   credential             UserCredential?
   sessions               AuthSession[]
   communityListings      CommunityListing[]
+  assignedEvidenceReviews CommunityMatchEvent[] @relation("communityEvidenceReviewer")
   communityEvents        CommunityMatchEvent[]
   communityRewards       CommunityReward[]       @relation("CommunityRewardOwner")
   reviewedRewards        CommunityReward[]       @relation("CommunityRewardReviewer")
@@ -170,6 +184,7 @@ model User {
 }
 
 model AuthSession {
+  devices PushBinding[]
   id        String    @id @default(uuid())
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -177,6 +192,8 @@ model AuthSession {
   expiresAt DateTime  @db.DateTime(3)
   revokedAt DateTime? @db.DateTime(3)
   createdAt DateTime  @default(now())
+
+  refreshTokens CitizenRefreshToken[]
 
   @@index([userId, revokedAt, expiresAt])
   @@map("auth_sessions")
@@ -193,6 +210,7 @@ model UserCredential {
   updatedAt       DateTime  @updatedAt @db.DateTime(3)
 
   verificationChallenge EmailVerificationChallenge?
+  passwordRecovery CitizenPasswordRecovery?
 
   @@map("user_credentials")
 }
@@ -207,6 +225,10 @@ model EmailVerificationChallenge {
 }
 
 model IncidentReport {
+  jurisdictionKey String? @db.VarChar(64)
+  followups IncidentFollowup[]
+  communications CommunicationEvent[]
+  reliefExerciseCases ReliefExerciseCase[]
   triage                  EmergencyTriage?
   linkedCommunityListings CommunityListing[]
   reportKind              EmergencyReportKind   @default(STANDARD)
@@ -241,7 +263,22 @@ model IncidentReport {
   @@index([severity])
   @@index([createdAt])
   @@index([latitude, longitude])
+  @@index([jurisdictionKey], map: "incident_jurisdiction_idx")
   @@map("incident_reports")
+}
+
+model IncidentFollowup {
+  incidentId   String
+  submissionId String         @db.VarChar(36)
+  authorId     String
+  message      String         @db.VarChar(1000)
+  receivedAt   DateTime       @default(now()) @db.DateTime(3)
+  incident     IncidentReport @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  author       User           @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@id([incidentId, submissionId])
+  @@index([authorId])
+  @@map("incident_followups")
 }
 
 model IncidentStatusHistory {
@@ -303,6 +340,8 @@ model AssistanceOffer {
 }
 
 model RescueTeam {
+  jurisdictionKey String? @db.VarChar(64)
+  missingPersonExercises MissingPersonExercise[]
   id        String         @id @default(uuid())
   name      String         @unique
   teamType  RescueTeamType
@@ -315,10 +354,12 @@ model RescueTeam {
 
   @@index([teamType])
   @@index([isActive])
+  @@index([jurisdictionKey], map: "team_jurisdiction_idx")
   @@map("rescue_teams")
 }
 
 model RescueAssignment {
+  communications CommunicationEvent[]
   id               String                 @id @default(uuid())
   incidentId       String
   incident         IncidentReport         @relation(fields: [incidentId], references: [id], onDelete: Cascade)
@@ -387,6 +428,8 @@ enum CommunityStatus {
   VERIFIED
   CANCELLED
   REJECTED
+  ALTERNATIVE_EVIDENCE_REVIEW
+  UNABLE_TO_VERIFY
 }
 
 model CommunityListing {
@@ -414,6 +457,7 @@ model CommunityListing {
 }
 
 model CommunityMatch {
+  custodyEvents CaseCustodyEvent[]
   id         String                @id @default(uuid())
   requestId  String                @unique
   offerId    String                @unique
@@ -431,6 +475,9 @@ model CommunityMatch {
 }
 
 model CommunityMatchEvent {
+  reviewerId String?
+  reviewer User? @relation("communityEvidenceReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  protectedEvidence Bytes? @db.Blob
   id        String          @id @default(uuid())
   matchId   String
   actorId   String
@@ -447,11 +494,22 @@ model CommunityMatchEvent {
 enum CommunityRewardKind {
   CREDIT
   REVERSAL
+  GROUND_CREDIT
+  GROUND_REVERSAL
 }
 
 model CommunityReward {
   id         String              @id @default(uuid())
-  matchId    String
+  matchId    String?
+  groundReportId String?
+  reviewRevision Int?
+  verification GroundReportReview? @relation(fields:[groundReportId, reviewRevision], references:[reportId,revision], onDelete:Restrict, onUpdate:Restrict)
+  originalId String? @unique
+  original CommunityReward? @relation("rewardCorrection",fields:[originalId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+  correction CommunityReward? @relation("rewardCorrection")
+  policyChangeId Int?
+  policyChange GroundRewardPolicyChange? @relation(fields:[policyChangeId],references:[id],onDelete:Restrict)
+  policyEffectiveAt DateTime? @db.DateTime(3)
   userId     String
   reviewerId String
   citizenReason String?        @db.VarChar(500)
@@ -460,10 +518,11 @@ model CommunityReward {
   policy     String
   reason     String              @db.VarChar(500)
   createdAt  DateTime            @default(now())
-  match      CommunityMatch      @relation(fields: [matchId], references: [id], onDelete: Restrict)
+  match      CommunityMatch?      @relation(fields: [matchId], references: [id], onDelete: Restrict)
   user       User                @relation("CommunityRewardOwner", fields: [userId], references: [id], onDelete: Restrict)
   reviewer   User                @relation("CommunityRewardReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
 
+  @@unique([groundReportId,kind])
   @@unique([matchId, kind])
   @@index([userId, createdAt])
   @@map("community_rewards")
@@ -502,6 +561,7 @@ model DisasterAlert {
 }
 
 model DisasterAlertChange {
+  communications CommunicationEvent[]
   alertId   String
   revision  Int
   actorId   String
@@ -525,7 +585,23 @@ enum GroundReportStatus {
   CONFIRMED_FALSE
 }
 
+model GroundAssessmentRun {
+  id String @id
+  reportId String
+  report GroundReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+  generation Int
+  attempt Int
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  outcome String @db.VarChar(24)
+  result Json?
+  @@unique([reportId, generation, attempt])
+  @@map("ground_assessment_runs")
+}
+
 model GroundReport {
+  assessmentGeneration Int @default(1)
+  assessmentRuns GroundAssessmentRun[]
+  custodyEvents CaseCustodyEvent[]
   assessmentAttempts   Int                  @default(0)
   assessmentLeaseUntil DateTime?
   assessmentRetryAt    DateTime?
@@ -536,12 +612,15 @@ model GroundReport {
   submissionDigest     String               @db.Char(64)
   type                 IncidentType
   description          String               @db.Text
-  observedAt           DateTime
+  observedAt           DateTime?
   latitude             Float?
   longitude            Float?
   locationAccuracyM    Float?
   locationCapturedAt   DateTime?
   imageJpeg            Bytes?               @db.MediumBlob
+  submittedPhotoCount  Int?
+  responseToId         String?
+  responseToRevision   Int?
   assessment           Json?
   assessmentAt         DateTime?
   status               GroundReportStatus   @default(RECEIVED)
@@ -555,6 +634,11 @@ model GroundReport {
   related              GroundReport?        @relation("GroundReportLinks", fields: [relatedId], references: [id], onDelete: Restrict)
   evidence             GroundReport[]       @relation("GroundReportLinks")
   reviews              GroundReportReview[]
+  photos               GroundReportPhoto[]
+  responseTo           GroundReport?        @relation("GroundReportResponses", fields: [responseToId], references: [id], onDelete: Restrict)
+  responses            GroundReport[]       @relation("GroundReportResponses")
+
+  @@unique([responseToId, responseToRevision])
 
   @@unique([reporterId, clientSubmissionId])
   @@index([status, createdAt])
@@ -564,11 +648,47 @@ model GroundReport {
   @@map("ground_reports")
 }
 
+model GroundReportPhoto {
+  reportId         String
+  position         Int
+  sourceFormat     String       @db.VarChar(4)
+  sourceBytes      Int
+  sourceWidth      Int
+  sourceHeight     Int
+  sourceSha256     String       @db.Char(64)
+  derivativeSha256 String       @db.Char(64)
+  sealedOriginal   Bytes?       @db.MediumBlob
+  sealedJpeg       Bytes        @db.MediumBlob
+  report           GroundReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
+
+  @@id([reportId, position])
+  @@index([sourceSha256])
+  @@map("ground_report_photos")
+}
+
+model GroundRewardPolicyChange {
+  id Int @id @default(autoincrement())
+  state String @db.VarChar(12)
+  version String @db.VarChar(60)
+  authority String @db.VarChar(191)
+  approvalRef String? @db.VarChar(191)
+  termsRef String? @db.VarChar(191)
+  reconciliationRef String? @db.VarChar(191)
+  appealRef String? @db.VarChar(191)
+  effectiveAt DateTime @db.DateTime(3)
+  recordedAt DateTime @default(now()) @db.DateTime(3)
+  entries CommunityReward[]
+  @@map("ground_reward_policy_changes")
+}
+
 model GroundReportReview {
+  rewardEvidence String? @db.VarChar(20)
+  rewardEntries CommunityReward[]
   reportId   String
   revision   Int
   actorId    String
   status     GroundReportStatus
+  useful      Boolean?
   citizenReason String?        @db.Text
   notes      String             @db.Text
   incidentId String?
@@ -620,15 +740,20 @@ model NearbyEmergencyEvent {
 }
 
 model NearbyNotification {
+  communicationId String?
+  communication CommunicationEvent? @relation(fields: [communicationId], references: [id], onDelete: Cascade)
+  acknowledgedAt DateTime?
+  attempts PushAttempt[]
+  @@unique([communicationId, recipientId])
   id           String                 @id @default(uuid())
-  incidentId   String
+  incidentId   String?
   recipientId  String
-  distanceBand String
+  distanceBand String?
   createdAt    DateTime               @default(now())
   openedAt     DateTime?
   response     NearbyResponse         @default(NONE)
   respondedAt  DateTime?
-  event        NearbyEmergencyEvent   @relation(fields: [incidentId], references: [incidentId], onDelete: Restrict)
+  event        NearbyEmergencyEvent?  @relation(fields: [incidentId], references: [incidentId], onDelete: Restrict)
   recipient    User                   @relation(fields: [recipientId], references: [id], onDelete: Restrict)
   history      NearbyResponseChange[]
 
@@ -670,4 +795,279 @@ model CitizenActivation {
   admin       User     @relation("activatingAdmin", fields: [adminId], references: [id], onDelete: Restrict)
 
   @@map("citizen_activations")
+}
+
+model CitizenPasswordRecovery {
+  userId      String         @id @db.VarChar(191)
+  tokenDigest Bytes?         @unique @db.Binary(32)
+  expiresAt   DateTime?      @db.DateTime(3)
+  requests    Json
+  credential  UserCredential @relation(fields: [userId], references: [userId], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("citizen_password_recovery")
+}
+
+enum RefreshTransport {
+  WEB
+  NATIVE
+}
+
+model CitizenRefreshToken {
+  digest     Bytes            @id @db.Binary(32)
+  sessionId  String           @db.VarChar(191)
+  transport  RefreshTransport
+  consumedAt DateTime?        @db.DateTime(3)
+  session    AuthSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([sessionId])
+  @@map("citizen_refresh_tokens")
+}
+
+model AreaRiskExercise {
+  id           String   @id @default(uuid())
+  assessedById String
+  assessedBy   User     @relation(fields: [assessedById], references: [id], onDelete: Restrict)
+  createdAt    DateTime @default(now()) @db.DateTime(3)
+  result       Json
+
+  @@index([createdAt, id])
+  @@map("area_risk_exercises")
+}
+
+model MissingPersonExercise {
+  custodyEvents CaseCustodyEvent[]
+  id         String   @id
+  reporterId String
+  teamId     String?
+  alias      String   @db.VarChar(80)
+  area       String   @db.VarChar(80)
+  status     String   @default("SUBMITTED") @db.VarChar(32)
+  revision   Int      @default(1)
+  createdAt  DateTime @default(now()) @db.DateTime(3)
+  reporter   User     @relation(fields: [reporterId], references: [id], onDelete: Restrict)
+  team       RescueTeam? @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  events     MissingPersonExerciseEvent[]
+
+  @@index([teamId, status], map: "missing_person_exercises_scope_idx")
+  @@index([reporterId])
+  @@map("missing_person_exercises")
+}
+
+model MissingPersonExerciseEvent {
+  protectedReference Bytes? @db.Blob
+  caseId             String
+  revision           Int
+  actorId            String
+  action             String   @db.VarChar(32)
+  exerciseReference  String   @db.VarChar(80)
+  createdAt          DateTime @default(now()) @db.DateTime(3)
+  record             MissingPersonExercise @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  actor              User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@id([caseId, revision])
+  @@map("missing_person_exercise_events")
+}
+
+model ReliefExerciseStock {
+  grants CaseDelegation[]
+  id        String   @id @default(uuid())
+  ownerId   String
+  category  String   @db.VarChar(32)
+  agency    String   @db.VarChar(80)
+  area      String   @db.VarChar(80)
+  unit      String   @db.VarChar(80)
+  total     Int
+  available Int
+  countedAt DateTime @default(now()) @db.DateTime(3)
+  owner     User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  cases     ReliefExerciseCase[]
+
+  @@map("relief_exercise_stock")
+}
+
+model ReliefExerciseCase {
+  grants CaseDelegation[]
+  documents CaseDocument[]
+  custodyHistory CaseCustodyEvent[]
+  id        String   @id
+  ownerId   String
+  stockId   String?
+  incidentId String?
+  incident  IncidentReport? @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  kind      String   @db.VarChar(32)
+  category  String?  @db.VarChar(32)
+  reference String   @db.VarChar(80)
+  area      String   @db.VarChar(80)
+  unit      String?  @db.VarChar(80)
+  quantity  Int?
+  dueAt     DateTime? @db.DateTime(3)
+  status    String   @default("SUBMITTED") @db.VarChar(32)
+  revision  Int      @default(1)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  owner     User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  stock     ReliefExerciseStock? @relation(fields: [stockId], references: [id], onDelete: Restrict)
+  events    ReliefExerciseEvent[]
+
+  @@index([ownerId, id])
+  @@map("relief_exercise_cases")
+}
+
+model ReliefExerciseEvent {
+  citizenReason String? @db.VarChar(80)
+  caseId    String
+  revision  Int
+  actorId   String
+  action    String   @db.VarChar(32)
+  reference String   @db.VarChar(80)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  exercise  ReliefExerciseCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  actor     User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@id([caseId, revision])
+  @@map("relief_exercise_events")
+}
+
+model CaseDelegation {
+  id String @id @default(uuid())
+  caseId String
+  exercise ReliefExerciseCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  duty String @db.VarChar(16)
+  subjectId String
+  subject User @relation("delegate", fields: [subjectId], references: [id], onDelete: Restrict)
+  grantorId String
+  grantor User @relation("grantor", fields: [grantorId], references: [id], onDelete: Restrict)
+  stockId String?
+  stock ReliefExerciseStock? @relation(fields: [stockId], references: [id], onDelete: Restrict)
+  purpose String @db.VarChar(80)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+  @@index([caseId, duty])
+  @@map("case_delegations")
+}
+
+model CaseDocument {
+  id String @id @default(uuid())
+  caseId String
+  exercise ReliefExerciseCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  uploaderId String
+  uploader User @relation(fields: [uploaderId], references: [id], onDelete: Restrict)
+  category String @db.VarChar(20)
+  version Int
+  digest String @db.Char(64)
+  envelope Bytes @db.Blob
+  createdAt DateTime @default(now())
+  @@unique([caseId, category, version])
+  @@map("case_documents")
+}
+
+model CaseCustodyEvent {
+  groundReportId String?
+  groundReport GroundReport? @relation(fields: [groundReportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([groundReportId, actorId, action])
+  id String @id @default(uuid())
+  caseId String?
+  matchId String?
+  missingPersonId String?
+  match CommunityMatch? @relation(fields: [matchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  missingPerson MissingPersonExercise? @relation(fields: [missingPersonId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  exercise ReliefExerciseCase? @relation(fields: [caseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorId String
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action String @db.VarChar(32)
+  resourceId String?
+  createdAt DateTime @default(now())
+  @@index([caseId, createdAt])
+  @@map("case_custody_events")
+}
+
+model CommunicationEvent {
+  sourceIncidentId String?
+  sourceIncident IncidentReport? @relation(fields:[sourceIncidentId], references:[id], onDelete:Cascade)
+  warningId String?
+  warningRevision Int?
+  warning DisasterAlertChange? @relation(fields: [warningId, warningRevision], references: [alertId, revision], onDelete: Restrict)
+  id String @id @default(uuid())
+  eventKey String @unique
+  kind String @db.VarChar(64)
+  audience String @db.VarChar(16)
+  ownerId String?
+  assignmentId String?
+  assignment RescueAssignment? @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  synthetic Boolean
+  priority Int
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  processedAt DateTime?
+  lastUserId String?
+  entries NearbyNotification[]
+  @@index([processedAt, priority, createdAt])
+  @@map("communication_events")
+}
+
+model PushBinding {
+  id String @id @default(uuid())
+  deviceId String @unique
+  tokenHash String @unique @db.Char(64)
+  sessionId String
+  session AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  revokedAt DateTime?
+  attempts PushAttempt[]
+  @@map("push_bindings")
+}
+
+model PushAttempt {
+  id String @id @default(uuid())
+  notificationId String
+  bindingId String
+  binding PushBinding @relation(fields: [bindingId], references: [id], onDelete: Cascade)
+  notification NearbyNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  state String @default("QUEUED") @db.VarChar(24)
+  tries Int @default(0)
+  nextAt DateTime @default(now())
+  acceptedAt DateTime?
+  deliveredAt DateTime?
+  @@unique([notificationId, bindingId])
+  @@index([state, nextAt])
+  @@map("push_attempts")
+}
+
+enum JurisdictionStaffRole {
+  ADMIN
+  OPERATOR
+}
+
+enum JurisdictionPermission {
+  READ
+  LOCATION
+  REVIEW
+  ASSIGN
+  NOTIFY
+}
+
+model StaffJurisdictionGrant {
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, map: "staff_grant_user_fk")
+  role JurisdictionStaffRole
+  jurisdictionKey String @db.VarChar(64)
+  permission JurisdictionPermission
+  validFrom DateTime @db.DateTime(3)
+  expiresAt DateTime @db.DateTime(3)
+  revokedAt DateTime? @db.DateTime(3)
+
+  @@id([userId, role, jurisdictionKey, permission])
+  @@index([jurisdictionKey, permission], map: "staff_grant_scope_idx")
+  @@map("staff_jurisdiction_grants")
+}
+
+model IncidentLocationAccess {
+  id String @id @default(uuid())
+  actorId String
+  incidentId String
+  accessedAt DateTime @default(now()) @db.DateTime(3)
+
+  @@index([actorId, accessedAt], map: "incident_location_actor_idx")
+  @@index([incidentId, accessedAt], map: "incident_location_incident_idx")
+  @@map("incident_location_access")
 }

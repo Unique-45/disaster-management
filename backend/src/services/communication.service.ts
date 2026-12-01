@@ -1,0 +1,146 @@
+import { activeGrant, jurisdictionScope, staffRole } from './jurisdiction.service.js';
+import { distanceKm } from '../utils/distance.js';
+import { createHash } from 'node:crypto';
+import { Prisma, type PrismaClient, type CommunicationEvent } from '@prisma/client';
+import type { AuthUser } from '../types/auth.types.js';
+
+export const communicationEnabled = () => process.env.COMMUNICATION_ENABLED === 'true';
+export const localExercise = () => process.env.RESQ_LOCAL_DEMO === 'true' && process.env.NODE_ENV !== 'production';
+const active = ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] as const;
+type Tx = Prisma.TransactionClient;
+type Audience = { admin: true } | { owner: string } | { assignment: string } | { warning: string; revision:number };
+
+export async function queueNotice(tx: Tx, source: string, kind: string, audience: Audience, priority = 1, expiresAt?: Date, sourceIncidentId?: string) {
+  if (!communicationEnabled()) return;
+  if ('admin' in audience && !localExercise() && !sourceIncidentId) return;
+  const target = 'admin' in audience ? 'ADMIN' : 'owner' in audience ? 'OWNER' : 'warning' in audience ? 'WARNING' : 'TEAM';
+  const ownerId = 'owner' in audience ? audience.owner : undefined;
+  const assignmentId = 'assignment' in audience ? audience.assignment : undefined;
+  const eventKey = createHash('sha256').update(JSON.stringify([source, kind, target, ownerId, assignmentId])).digest('hex');
+  await tx.communicationEvent.upsert({ where: { eventKey }, update: {}, create: {
+    eventKey, kind, sourceIncidentId, audience: target, ownerId, assignmentId, priority,
+    ...('warning' in audience && {warningId:audience.warning,warningRevision:audience.revision}),
+    synthetic: localExercise(), expiresAt: expiresAt ?? new Date(Date.now() + (priority === 3 ? 30 : 1440) * 60000)
+  } });
+}
+
+export async function noticeScope(db: Tx, user: AuthUser): Promise<Prisma.NearbyNotificationWhereInput> {
+  const audience: Prisma.CommunicationEventWhereInput = user.role === 'ADMIN' && localExercise()
+    ? { OR: [{ audience: 'ADMIN' }, { audience: 'OWNER', ownerId: user.id }] }
+    : staffRole(user) && !localExercise()
+      ? { OR: [{ audience: 'OWNER', ownerId: user.id }, { audience: 'ADMIN',
+        sourceIncident: await jurisdictionScope(db, user, 'NOTIFY') }] }
+    : user.role === 'RESPONDER' && user.rescueTeamId
+      ? { audience: 'TEAM', assignment: { rescueTeamId: user.rescueTeamId, status: { in: [...active] } } }
+      : user.role === 'CITIZEN' ? { OR:[{audience:'OWNER',ownerId:user.id},{audience:'WARNING'}] } : {audience:'OWNER',ownerId:user.id};
+  return { recipientId: user.id,
+    OR: [{communication: {kind: {not: 'GROUND_REPORT_SUBMITTED'}}}, {recipient: {demoGroundReviewer: true}}],
+    communication: { ...audience, synthetic: localExercise() } };
+}
+
+function audienceFilter(event: CommunicationEvent, teamId?: string, jurisdictionKey?: string | null, now = new Date()): Prisma.UserWhereInput {
+  if (event.audience === 'OWNER') return { id: event.ownerId ?? '' };
+  if (event.audience === 'ADMIN' && event.synthetic) return { role: 'ADMIN', ...(event.kind === 'GROUND_REPORT_SUBMITTED' && {demoGroundReviewer: true}) };
+  if (event.audience === 'ADMIN' && jurisdictionKey) {
+    return { OR: (['ADMIN', 'OPERATOR'] as const).map(role => ({
+      role, jurisdictionGrants: { some: { role, jurisdictionKey, permission: 'NOTIFY', ...activeGrant(now) } }
+    })) };
+  }
+  if (event.audience === 'WARNING' && event.warningId) return {role:'CITIZEN',OR:[
+    {nearbyPosition:{expiresAt:{gt:event.createdAt}}},{nearbyNotifications:{some:{communication:{warningId:event.warningId}}}}
+  ]};
+  if (event.audience === 'TEAM' && teamId) return { role: 'RESPONDER', rescueTeamId: teamId };
+  return { id: '' };
+}
+
+export async function processCommunication(db: PrismaClient, now = new Date()) {
+  if (localExercise()) {
+    // The exercise retention window bounds history without deleting operational records.
+    const cutoff = new Date(now.getTime() - 90 * 86400000);
+    const aged = await db.communicationEvent.findMany({where:{synthetic:true,expiresAt:{lt:cutoff}},take:100,select:{id:true}});
+    if (aged.length) await db.communicationEvent.deleteMany({where:{id:{in:aged.map(e=>e.id)}}});
+  }
+  const candidates = await db.communicationEvent.findMany({ where: {
+    processedAt: null, synthetic: localExercise(),
+    OR: [{ synthetic: true }, { audience: { not: 'ADMIN' } },
+      { sourceIncident: { jurisdictionKey: { not: null } } }, { expiresAt: { lte: now } }]
+  },
+    orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }], take: 25, select: { id: true } });
+  for (const { id } of candidates) await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM communication_events WHERE id = ${id} FOR UPDATE`;
+    const event = await tx.communicationEvent.findUnique({ where: { id }, include: { assignment: true, warning:true, sourceIncident: { select: { jurisdictionKey: true } } } });
+    if (!event || event.processedAt) return;
+    const team = event.assignment && active.some(s => s === event.assignment!.status) ? event.assignment.rescueTeamId : undefined;
+    const candidates = event.expiresAt <= now ? [] : await tx.user.findMany({
+      where: { AND: [audienceFilter(event, team, event.sourceIncident?.jurisdictionKey, now), { isActive: true, createdAt: { lte: event.createdAt },
+        ...(event.lastUserId && { id: { gt: event.lastUserId } }) }] }, orderBy: { id: 'asc' }, take: 100, select: { id: true, ...(event.warning && {nearbyPosition:true}) }
+    });
+    let users = candidates;
+    if (event.warning && event.warningId) {
+      const previous = await tx.nearbyNotification.findMany({where:{recipientId:{in:candidates.map(c=>c.id)},communication:{warningId:event.warningId}},
+        distinct:['recipientId'],select:{recipientId:true}});
+      const reached = new Set(previous.map(r=>r.recipientId));
+      const snapshot = event.warning.snapshot as {latitude:number;longitude:number;radiusKm:number};
+      users = candidates.filter(c => reached.has(c.id) || (event.warning!.status === 'PUBLISHED' && c.nearbyPosition &&
+        c.nearbyPosition.expiresAt > now && c.nearbyPosition.capturedAt <= event.createdAt &&
+        distanceKm(snapshot.latitude,snapshot.longitude,c.nearbyPosition.latitude,c.nearbyPosition.longitude) +
+          c.nearbyPosition.accuracyMeters / 1000 <= snapshot.radiusKm));
+    }
+    if (users.length) {
+      await tx.nearbyNotification.createMany({ data: users.map(user => ({ communicationId: id, recipientId: user.id, createdAt:event.createdAt })), skipDuplicates: true });
+      if (event.synthetic && event.expiresAt > now) {
+        const rows = await tx.nearbyNotification.findMany({ where: { communicationId: id, recipientId: { in: users.map(u => u.id) } },
+          select: { id: true, recipientId: true } });
+        await enqueuePush(tx, rows, now);
+      }
+    }
+    await tx.communicationEvent.update({ where: { id }, data: candidates.length < 100 ? { processedAt: now } : { lastUserId: candidates[99].id } });
+  });
+}
+
+export async function enqueuePush(tx: Tx, rows: { id: string; recipientId: string }[], now: Date) {
+  if (!communicationEnabled() || !localExercise() || !rows.length) return;
+  const bindings = await tx.pushBinding.findMany({ where: { revokedAt: null, session: {
+    userId: { in: rows.map(r => r.recipientId) }, revokedAt: null, expiresAt: { gt: now }
+  } }, select: { id: true, session: { select: { userId: true } } } });
+  const data = rows.flatMap(r => bindings.filter(b => b.session.userId === r.recipientId)
+    .map(b => ({ notificationId: r.id, bindingId: b.id })));
+  if (data.length) await tx.pushAttempt.createMany({ data, skipDuplicates: true });
+}
+
+export interface ExercisePushProvider {
+  accept(input: { tokenHash: string; idempotencyKey: string; payload: { type: 'INBOX_CHANGED' } }): Promise<'ACCEPTED' | 'INVALID_TOKEN' | 'TRANSIENT'>;
+}
+export const exercisePushProvider: ExercisePushProvider = { async accept() { return 'ACCEPTED'; } };
+
+export async function processPush(db: PrismaClient, provider: ExercisePushProvider = exercisePushProvider, now = new Date()) {
+  if (!localExercise()) return;
+  const jobs = await db.pushAttempt.findMany({ where: { state: 'QUEUED', nextAt: { lte: now } }, orderBy: [{ nextAt: 'asc' }, { id: 'asc' }],
+    take: 50, select: { id: true } });
+  for (const { id } of jobs) await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM push_attempts WHERE id = ${id} FOR UPDATE`;
+    const job = await tx.pushAttempt.findUnique({ where: { id }, include: {
+      binding: { include: { session: { include: { user: true } } } },
+      notification: { include: { communication: true, event: { include: { incident: { select: { status: true } } } } } }
+    } });
+    if (!job || job.state !== 'QUEUED' || job.nextAt > now) return;
+    const { binding, notification } = job;
+    const { session } = binding;
+    const expiry = notification.communication?.expiresAt ?? notification.event?.expiresAt;
+    let state = 'CANCELLED';
+    let result: string | undefined;
+    if (!expiry || expiry <= now) state = 'EXPIRED';
+    else if (!binding.revokedAt && !session.revokedAt && session.expiresAt > now && session.user.isActive &&
+      session.userId === notification.recipientId && session.role === session.user.role &&
+      (notification.communication ? await tx.nearbyNotification.count({ where: { id: notification.id, ...await noticeScope(tx, session.user) } })
+        : session.role === 'CITIZEN' && notification.event && !['REJECTED','RESOLVED','DUPLICATE'].includes(notification.event.incident.status))) {
+      try { result = await provider.accept({ tokenHash: binding.tokenHash, idempotencyKey: id, payload: { type: 'INBOX_CHANGED' } }); }
+      catch { result = 'TRANSIENT'; }
+      state = result === 'ACCEPTED' ? 'PROVIDER_ACCEPTED' : result === 'TRANSIENT' && job.tries < 3 ? 'QUEUED' : 'FAILED';
+      if (result === 'INVALID_TOKEN') await tx.pushBinding.update({ where: { id: binding.id }, data: { revokedAt: now } });
+    }
+    await tx.pushAttempt.update({ where: { id }, data: { state, tries: { increment: result ? 1 : 0 },
+      ...(state === 'PROVIDER_ACCEPTED' && { acceptedAt: now }),
+      ...(state === 'QUEUED' && { nextAt: new Date(now.getTime() + [1,5,15][job.tries] * 60000) }) } });
+  });
+}

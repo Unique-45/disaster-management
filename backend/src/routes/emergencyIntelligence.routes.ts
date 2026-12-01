@@ -1,3 +1,4 @@
+import { exerciseJurisdiction, incidentScope } from '../services/jurisdiction.service.js';
 import { Router } from 'express';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -19,11 +20,7 @@ export function createEmergencyIntelligenceRouter(prisma?: PrismaClient) {
       if (!id.success) throw new ValidationError('Provide a valid incident ID.');
       const user = req.user!;
       const db = prisma ?? getPrismaClient();
-      const scope: Prisma.IncidentReportWhereInput = user.role === 'RESPONDER' ? {
-        rescueAssignments: {
-          some: { rescueTeamId: user.rescueTeamId ?? '', status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] } }
-        }
-      } : {};
+      const scope = await incidentScope(db, user);
       const incident = await db.incidentReport.findFirst({
         where: { id: id.data, ...scope },
         select: { latitude: true, longitude: true, locationSource: true, verificationStatus: true, triage: true }
@@ -34,7 +31,7 @@ export function createEmergencyIntelligenceRouter(prisma?: PrismaClient) {
       const { latitude, longitude } = incident;
       const verifiedArea = latitude !== null && longitude !== null && incident.verificationStatus === 'VERIFIED' &&
         (incident.locationSource === 'GPS' || incident.locationSource === 'USER_PIN');
-      const isDemo = process.env.RESQ_LOCAL_DEMO === 'true';
+      const isDemo = exerciseJurisdiction();
       const areaAlerts = verifiedArea ? (await alertsForLocation(db, { latitude, longitude }, isDemo, now))
         .filter(alert => alert.status === 'PUBLISHED')
         .map(({ id, title, area, severity, source, sourceKind, expiresAt }) =>
@@ -60,9 +57,15 @@ export function createEmergencyIntelligenceRouter(prisma?: PrismaClient) {
         }
         areaEvidence = { radiusKm, since, generatedAt: now, limited: observations.length > 500, counts: [...counts.values()] };
       }
+      const triage = incident.triage;
+      const queueAgeSeconds = triage && !triage.assessedAt
+        ? Math.max(0, Math.floor((now.getTime() - triage.queuedAt.getTime()) / 1000)) : null;
       res.json({
         success: true,
-        data: { triage: incident.triage, areaAlerts, areaEvidence, areaRiskState: 'UNAVAILABLE' },
+        data: {
+          triage: triage ? { ...triage, queueAgeSeconds, assessmentDelayed: queueAgeSeconds !== null && queueAgeSeconds >= 60 } : null,
+          areaAlerts, areaEvidence, areaRiskState: 'UNAVAILABLE'
+        },
         requestId: res.locals.requestId
       });
     });

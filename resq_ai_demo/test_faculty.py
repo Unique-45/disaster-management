@@ -11,6 +11,15 @@ from faculty_api import PriorityFeatures, TextFeatures, health, priority, valida
 
 
 class FacultyModelsTest(unittest.TestCase):
+    def test_legacy_area_risk_abstains_without_reviewed_area_evidence(self):
+        from pipeline import RiskIn, risk
+        for weather in [None, {"rain_mm": 12, "wind_kmh": 68, "temp_c": 25}]:
+            result = risk(RiskIn(latitude=0, longitude=0, demoWeather=weather,
+                                 reports=[{"label": "likely_genuine"}], sosPriorities=["CRITICAL"]))
+            self.assertEqual(result["risk"], "UNAVAILABLE")
+            self.assertIsNone(result["score"])
+            self.assertFalse(result["operational"])
+
     def test_model_provenance(self):
         status = health()
         self.assertEqual(status["trainingData"], "SIMULATED")

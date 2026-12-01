@@ -1,5 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { validateSyntheticReport } from '../integrations/facultyModel.js';
+import { randomUUID } from 'node:crypto';
+import { readGroundPhoto } from './groundReportEvidence.js';
+import { assessSyntheticGround, type GroundModelPhoto } from '../integrations/facultyModel.js';
 
 const maxAttempts = 3;
 const leaseMs = 60_000;
@@ -45,41 +47,98 @@ function eligible(now: Date): Prisma.GroundReportWhereInput {
   ] };
 }
 
-export async function processGroundAssessments(db: PrismaClient, predict = validateSyntheticReport, now = new Date()) {
-  const jobs = await db.groundReport.findMany({
-    where: eligible(now), orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 4,
-    select: { id: true, description: true, type: true, assessmentAttempts: true }
-  });
-  await Promise.all(jobs.map(async ({ id, description, type, assessmentAttempts }) => {
-    const until = new Date(now.getTime() + leaseMs);
-    const claimed = await db.groundReport.updateMany({
-      where: { id, ...eligible(now), assessmentAttempts },
-      data: { assessmentLeaseUntil: until, assessmentAttempts: { increment: 1 } }
-    });
-    if (claimed.count !== 1) return;
-    try {
-      const { label, score, indicators, model, trainingData, generatedAt } = await predict({ description });
-      await db.groundReport.updateMany({
-        where: { id, assessmentLeaseUntil: until },
-        data: {
-          assessment: { label, score, indicators, model, trainingData, generatedAt,
-            intelligence: extractGroundIntelligence(description, type) },
-          assessmentAt: new Date(generatedAt), assessmentLeaseUntil: null, assessmentRetryAt: null, assessmentFailedAt: null
-        }
-      });
-    } catch {
-      await db.groundReport.updateMany({
-        where: { id, assessmentLeaseUntil: until },
-        data: {
-          assessmentFailedAt: now, assessmentLeaseUntil: null,
-          assessmentRetryAt: new Date(now.getTime() + leaseMs * (assessmentAttempts + 1))
-        }
-      });
+const jobFields = {
+  id: true, createdAt:true, description: true, type: true, assessmentAttempts: true, assessmentGeneration: true,
+  submittedPhotoCount: true, responseToId: true, responseToRevision: true
+} as const;
+type Job = Prisma.GroundReportGetPayload<{select: typeof jobFields}>;
+
+async function evidenceFor(db: PrismaClient, job: Job) {
+  let owner = {id: job.id, submittedPhotoCount: job.submittedPhotoCount};
+  if (job.submittedPhotoCount === 0 && job.responseToId && job.responseToRevision !== null) {
+    // A clarification inherits the last complete photo set as of its own immutable revision.
+    owner = await db.groundReport.findFirst({
+      where: {responseToId: job.responseToId, responseToRevision: {lt: job.responseToRevision}, submittedPhotoCount: {gt: 0}},
+      orderBy: {responseToRevision:'desc'}, select: {id:true, submittedPhotoCount:true}
+    }) ?? await db.groundReport.findUniqueOrThrow({where:{id:job.responseToId}, select:{id:true, submittedPhotoCount:true}});
+  }
+  const rows = await db.groundReportPhoto.findMany({where:{reportId:owner.id}, orderBy:{position:'asc'},
+    select:{reportId:true, position:true, sourceSha256:true, derivativeSha256:true, sealedJpeg:true}});
+  const photos: GroundModelPhoto[] = [];
+  const duplicateIndicators: string[] = [];
+  const seen = new Map<string,number>();
+  for (let position = 1; position <= (owner.submittedPhotoCount ?? 0); position++) {
+    const row = rows.find(photo => photo.position === position);
+    let jpeg: string | null = null;
+    if (row) {
+      try { jpeg = readGroundPhoto(row); } catch { /* Retain the declared slot on custody failure. */ }
+      const previous = seen.get(row.sourceSha256);
+      if (previous !== undefined) duplicateIndicators.push(`Photos ${previous} and ${position} have identical submitted bytes.`);
+      else seen.set(row.sourceSha256, position);
     }
-  }));
-  // A worker that died after claiming its last attempt leaves a recoverable, visible failure.
-  await db.groundReport.updateMany({
-    where: { assessmentAt: null, assessmentAttempts: { gte: maxAttempts }, assessmentLeaseUntil: { lte: now } },
-    data: { assessmentLeaseUntil: null, assessmentFailedAt: now }
+    photos.push({position, sha256:row?.derivativeSha256 ?? null, jpeg});
+  }
+  // The local fixture is one review jurisdiction. Identity and prior report IDs stay private.
+  if (seen.size) {
+    const root = job.responseToId ?? job.id;
+    const previous = await db.groundReportPhoto.groupBy({by:['sourceSha256'],
+      where:{sourceSha256:{in:[...seen.keys()]},report:{createdAt:{lt:job.createdAt},id:{not:root},
+        OR:[{responseToId:null},{responseToId:{not:root}}]}},
+    });
+    for (const row of previous) duplicateIndicators.push(
+      `Photo ${seen.get(row.sourceSha256)} repeats exact file bytes from an earlier report. Independent review required.`);
+  }
+  return {ownerId:owner.id, photos, duplicateIndicators};
+}
+
+export async function processGroundAssessments(db: PrismaClient, predict = assessSyntheticGround, now = new Date()) {
+  const jobs = await db.groundReport.findMany({
+    where: eligible(now), orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 4, select: jobFields
+  });
+  // Serialize bounded requests per worker so one report's photos fit the service timeout.
+  for (const job of jobs) {
+    const {id, assessmentGeneration, assessmentAttempts} = job;
+    const attempt = assessmentAttempts + 1;
+    const until = new Date(Math.max(Date.now(), now.getTime()) + leaseMs);
+    const claimed = await db.groundReport.updateMany({
+      where: {id, ...eligible(now), assessmentGeneration, assessmentAttempts},
+      data: {assessmentLeaseUntil: until, assessmentAttempts: {increment: 1}}
+    });
+    if (!claimed.count) continue;
+    const assessmentId = randomUUID();
+    let result: Prisma.InputJsonObject | undefined;
+    let completedAt: Date | null = null;
+    let outcome = 'EVIDENCE_UNAVAILABLE';
+    try {
+      const {ownerId, photos, duplicateIndicators} = await evidenceFor(db, job);
+      outcome = 'SERVICE_UNAVAILABLE';
+      const {features: _features, ...model} = await predict({description:job.description, photos});
+      result = {...model, assessmentId, reportId:job.responseToId ?? id, submissionId:id, photoSetId:ownerId,
+        evidenceRevision:job.responseToRevision === null ? 1 : job.responseToRevision + 1,
+        evidenceSource:'COMMITTED_REVIEW_DERIVATIVE', duplicateIndicators, advisoryOutcome:'HUMAN_REVIEW_REQUIRED',
+        intelligence:extractGroundIntelligence(job.description, job.type)};
+      const transient = model.images.some(image => ['not_classified','no_image'].includes(image.status));
+      const unreadable = model.images.some(image => image.status === 'unreadable');
+      outcome = transient ? 'IMAGE_UNAVAILABLE' : unreadable ? 'PARTIAL_EVIDENCE' : 'ASSESSED';
+      if (!transient) completedAt = new Date(model.generatedAt);
+    } catch { /* Store a minimized failure for this attempt. Intake and review stay available. */ }
+    await db.$transaction(async tx => {
+      const updated = await tx.groundReport.updateMany({
+        where: {id, assessmentLeaseUntil:until, assessmentGeneration, assessmentAttempts:attempt},
+        data: {assessment: result, assessmentAt:completedAt, assessmentLeaseUntil:null,
+          assessmentFailedAt:completedAt ? null : now, assessmentRetryAt:completedAt ? null : new Date(now.getTime()+leaseMs*attempt)}
+      });
+      if (updated.count) await tx.groundAssessmentRun.create({data:{
+        id:assessmentId, reportId:id, generation:assessmentGeneration, attempt, outcome, result
+      }});
+    });
+  }
+  const expired = await db.groundReport.findMany({where:{
+    assessmentAt:null, assessmentAttempts:{gte:maxAttempts}, assessmentLeaseUntil:{lte:now}
+  }, take:20, select:{id:true,assessmentGeneration:true,assessmentAttempts:true,assessmentLeaseUntil:true}});
+  for (const row of expired) await db.$transaction(async tx => {
+    const changed = await tx.groundReport.updateMany({where:row,data:{assessmentLeaseUntil:null,assessmentFailedAt:now}});
+    if (changed.count) await tx.groundAssessmentRun.create({data:{id:randomUUID(),reportId:row.id,
+      generation:row.assessmentGeneration,attempt:row.assessmentAttempts,outcome:'LEASE_EXPIRED'}});
   });
 }

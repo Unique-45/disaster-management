@@ -5,7 +5,9 @@ import { getPrismaClient } from '../db/client.js';
 import { z } from 'zod';
 import { facultyModelStatus, predictSyntheticPriority, priorityFeatures, validateSyntheticReport, validationFeatures } from '../integrations/facultyModel.js';
 import { demoMailbox } from '../integrations/email/demoMailbox.js';
-import { ConflictError, ValidationError } from '../utils/errors.js';
+import { areaRiskInput, evaluateAreaRisk } from '../services/areaRiskExercise.service.js';
+import { teamMatchingInput, rankExerciseTeams } from '../services/teamMatchingExercise.service.js';
+import { ConflictError, ServiceUnavailableError, ValidationError } from '../utils/errors.js';
 import { authorize, optionalAuthenticate, requireAuth } from '../middleware/authenticate.js';
 
 export function createOperationsRouter(prisma?: PrismaClient) {
@@ -48,6 +50,47 @@ export function createOperationsRouter(prisma?: PrismaClient) {
       res.json({ success: true, data: { active: true }, requestId: res.locals.requestId });
     });
   }
+
+  const exerciseAccess = [optionalAuthenticate, requireAuth, authorize('ADMIN')];
+  function exerciseDB() {
+    if (process.env.RESQ_LOCAL_DEMO !== 'true' || process.env.NODE_ENV === 'production' ||
+        process.env.AREA_EXERCISES_ENABLED !== 'true') {
+      throw new ServiceUnavailableError('The synthetic intelligence workbench is unavailable.');
+    }
+    return prisma ?? getPrismaClient();
+  }
+  router.post('/intelligence-exercises/area', ...exerciseAccess, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const db = exerciseDB();
+    const input = areaRiskInput.safeParse(req.body);
+    if (!input.success) throw new ValidationError('Provide a valid synthetic area fixture.', input.error.issues.map(
+      issue => ({ field: issue.path.join('.'), message: issue.message })
+    ));
+    const assessment = evaluateAreaRisk(input.data);
+    const saved = await db.areaRiskExercise.create({
+      data: { assessedById: req.user!.id, result: assessment }, select: { id: true, createdAt: true, result: true }
+    });
+    res.status(201).json({ success: true, data: saved, requestId: res.locals.requestId });
+  });
+  router.get('/intelligence-exercises/area', ...exerciseAccess, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const items = await exerciseDB().areaRiskExercise.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 25,
+      select: { id: true, createdAt: true, result: true }
+    });
+    res.json({ success: true, data: { items }, requestId: res.locals.requestId });
+  });
+  router.post('/intelligence-exercises/matching', ...exerciseAccess, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    exerciseDB();
+    const input = teamMatchingInput.safeParse(req.body);
+    if (!input.success) throw new ValidationError('Provide a valid synthetic matching fixture.', input.error.issues.map(
+      issue => ({ field: issue.path.join('.'), message: issue.message })
+    ));
+    const result = rankExerciseTeams(input.data);
+    if (!result) throw new ValidationError('Fixture entity and route IDs must be unique.');
+    res.json({ success: true, data: result, requestId: res.locals.requestId });
+  });
 
   const advisoryAccess = [optionalAuthenticate, requireAuth, authorize('ADMIN', 'OPERATOR')];
   const validationInput = validationFeatures.extend({ synthetic: z.literal(true) });

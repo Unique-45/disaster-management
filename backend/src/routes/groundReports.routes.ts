@@ -1,7 +1,12 @@
-import { createHash } from 'node:crypto';
-import { Router } from 'express';
+import { exerciseJurisdiction } from '../services/jurisdiction.service.js';
+import { groundReward, readGroundRewardPolicy } from '../services/groundReward.service.js';
+import { queueNotice, communicationEnabled } from '../services/communication.service.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { Router, type RequestHandler } from 'express';
 import { IncidentType, type Prisma, type PrismaClient } from '@prisma/client';
-import sharp from 'sharp';
+import {
+  maximumPhotoBase64Length, photoMetadata, protectGroundPhoto, readGroundPhoto, validateGroundPhotos
+} from '../services/groundReportEvidence.js';
 import { z } from 'zod';
 import { getPrismaClient } from '../db/client.js';
 import { assessmentState, groundAssessmentsEnabled } from '../services/groundAssessment.service.js';
@@ -12,20 +17,28 @@ const uuid = z.string().uuid();
 const date = z.string().datetime({ offset: true }).transform(value => new Date(value));
 const submission = z.object({
   clientSubmissionId: uuid,
+  responseToId: uuid.optional(),
+  responseToRevision: z.number().int().positive().optional(),
   type: z.nativeEnum(IncidentType),
-  description: z.string().trim().min(10).max(2000),
-  observedAt: date,
+  description: z.string().refine(text => Array.from(text.trim()).length >= 10 && Array.from(text).length <= 2000,
+    'Enter a description of 10–2000 characters.'),
+  observedAt: date.nullable().optional(),
   location: z.object({
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
     accuracyMeters: z.number().min(0).max(10000).nullable(),
     capturedAt: date
-  }).strict().nullable(),
-  imageBase64: z.string().max(800_000).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable()
-}).strict();
+  }).strict().nullable().optional(),
+  imageBase64: z.string().max(maximumPhotoBase64Length).nullable().optional(),
+  imagesBase64: z.array(z.string().min(1).max(maximumPhotoBase64Length)).max(5).optional()
+}).strict().refine(input => input.imageBase64 === undefined || input.imagesBase64 === undefined, {
+  path: ['imagesBase64'], message: 'Send one photograph list.'
+});
 const review = z.object({
   revision: z.number().int().positive(),
   status: z.enum(['VERIFIED', 'REJECTED', 'NEEDS_MORE_INFORMATION', 'UNABLE_TO_VERIFY', 'CONFIRMED_FALSE']),
+  useful: z.boolean().optional(),
+  rewardEvidence:z.enum(['CORROBORATED_UNIQUE','DUPLICATE','INSUFFICIENT']).optional(),
   citizenReason: z.string().trim().min(3).max(500).optional(),
   notes: z.string().trim().min(3).max(2000),
   incidentId: uuid.nullable(),
@@ -34,6 +47,7 @@ const review = z.object({
 const omit = { imageJpeg: true, submissionDigest: true } as const;
 const citizenFields = {
   id: true, clientSubmissionId: true, type: true, description: true,
+  submittedPhotoCount: true, responseToId: true, revision: true,
   observedAt: true, status: true, createdAt: true, updatedAt: true,
   reviews: { orderBy: { revision: 'desc' }, take: 1, select: { citizenReason: true, createdAt: true, status: true } },
   assessmentAt: true, assessmentFailedAt: true, assessmentLeaseUntil: true
@@ -53,30 +67,21 @@ function parse<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output<T> {
   return result.data;
 }
 
-async function cleanImage(imageBase64: string) {
-  try {
-    const input = Buffer.from(imageBase64, 'base64');
-    if (input.length > 600_000 || input.toString('base64') !== imageBase64 ||
-        !(input.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ||
-          input.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')))) {
-      throw new Error('Unsupported image');
-    }
-    const decoder = sharp(input, { failOn: 'warning', limitInputPixels: 12_000_000 });
-    const meta = await decoder.metadata();
-    if (meta.format !== 'png' && meta.format !== 'jpeg') throw new Error('Unsupported image');
-    return await decoder.autoOrient().resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true })
-      .flatten({ background: '#ffffff' }).jpeg({ quality: 82 }).toBuffer();
-  } catch {
-    throw new ValidationError('Use a valid JPEG or PNG image no larger than 600 KB.');
-  }
-}
-
 export function createGroundReportsRouter(prisma?: PrismaClient) {
   const router = Router();
   const db = () => prisma ?? getPrismaClient();
   const access = [optionalAuthenticate, requireAuth];
   const owner = [...access, authorize('CITIZEN')];
-  const admin = [...access, authorize('ADMIN')];
+  // This fixture is one isolated review jurisdiction. Recheck the explicit grant on every read/write.
+  const requireGroundGrant: RequestHandler = async (req, _res, next) => {
+    if (!exerciseJurisdiction()) throw new ForbiddenError('Operational ground review requires a scoped jurisdiction.');
+    const grant = await db().user.findFirst({
+      where: { id: req.user!.id, demoGroundReviewer: true, isActive: true }, select: { id: true }
+    });
+    if (!grant) throw new ForbiddenError('Ground report review permission is required.');
+    next();
+  };
+  const admin = [...access, authorize('ADMIN'), requireGroundGrant];
 
   router.use(['/ground-reports', '/operations/ground-reports', '/rescue-ground-reports'], (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -88,39 +93,82 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
 
   router.post('/ground-reports', ...owner, async (req, res) => {
     const input = parse(submission, req.body);
-    const { clientSubmissionId, type, description, observedAt, location, imageBase64 } = input;
-    if (observedAt.getTime() > Date.now() + 120_000 ||
+    const { clientSubmissionId, type, description, observedAt, location, imageBase64, imagesBase64, responseToId } = input;
+    if ((observedAt && observedAt.getTime() > Date.now() + 120_000) ||
         (location && location.capturedAt.getTime() > Date.now() + 120_000)) {
       throw new ValidationError('The observation and location timestamps cannot be in the future.');
     }
     const reporterId = req.user!.id;
-    const submissionDigest = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const declaredPhotos = imagesBase64 ?? (imageBase64 ? [imageBase64] : []);
+    const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const submissionDigest = digest(['ground-v1', type, description, observedAt ?? null, location ?? null,
+      responseToId ?? null, input.responseToRevision ?? null, declaredPhotos]);
+    // Existing rows used the parsed wire shape, including the legacy single-photo alias.
+    const matches = (stored: string) => stored === submissionDigest ||
+      stored === digest({...input, description: description.trim()});
     const key = { reporterId_clientSubmissionId: { reporterId, clientSubmissionId } };
     const prior = await db().groundReport.findUnique({ where: key, omit: { imageJpeg: true } });
-    if (prior && prior.submissionDigest !== submissionDigest) {
+    if (prior && !matches(prior.submissionDigest)) {
       throw new ConflictError('This submission ID already belongs to different evidence.');
     }
-    const imageJpeg = !prior && imageBase64 ? new Uint8Array(await cleanImage(imageBase64)) : null;
+    if (input.responseToRevision !== undefined && !responseToId) {
+      throw new ValidationError('An evidence request ID is required with its revision.');
+    }
+    if (!prior && responseToId && !input.responseToRevision) {
+      throw new ValidationError('Reload the evidence request before responding.');
+    }
+    if (!prior && !responseToId && !declaredPhotos.length) {
+      throw new ValidationError('Add at least one photograph.', [{field: 'imagesBase64', message: 'Select 1–5 photographs.'}]);
+    }
+    const reportId = randomUUID();
+    const photos = !prior
+      ? (await validateGroundPhotos(declaredPhotos)).map(photo => protectGroundPhoto(reportId, photo))
+      : [];
+
     const stored = prior ? { report: prior, duplicate: true } : await db().$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM users WHERE id = ${reporterId} FOR UPDATE`;
       const existing = await tx.groundReport.findUnique({ where: key, omit: { imageJpeg: true } });
       if (existing) {
-        if (existing.submissionDigest !== submissionDigest) {
+        if (!matches(existing.submissionDigest)) {
           throw new ConflictError('This submission ID already belongs to different evidence.');
         }
         return { report: existing, duplicate: true };
+      }
+      let responseToRevision: number | undefined;
+      if (responseToId) {
+        await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${responseToId} FOR UPDATE`;
+        const parent = await tx.groundReport.findFirst({
+          where: { id: responseToId, reporterId, responseToId: null },
+          select: { status: true, type: true, revision: true }
+        });
+        if (!parent) throw new NotFoundError('Evidence request not found.');
+        if (parent.status !== 'NEEDS_MORE_INFORMATION' || parent.type !== type ||
+            (input.responseToRevision !== undefined && input.responseToRevision !== parent.revision)) {
+          throw new ConflictError('This observation does not have a matching open evidence request.');
+        }
+        if (!photos.length && !await tx.groundReportPhoto.count({
+          where: { OR: [{reportId: responseToId}, {report: {responseToId}}] }
+        })) {
+          throw new ValidationError('This earlier report needs a complete photograph set.');
+        }
+        responseToRevision = parent.revision;
+        await tx.groundReport.update({
+          where: { id: responseToId }, data: { revision: { increment: 1 }, status: 'RECEIVED' }
+        });
       }
       const recent = await tx.groundReport.count({ where: { reporterId, createdAt: { gte: new Date(Date.now() - 600_000) } } });
       if (recent >= 10) throw new AppError(429, 'GROUND_REPORT_LIMIT', 'Ground report limit reached. Try again later.');
       const report = await tx.groundReport.create({
         data: {
-          reporterId, clientSubmissionId, submissionDigest, type, description, observedAt,
+          id: reportId, reporterId, clientSubmissionId, submissionDigest, type, description, observedAt,
           latitude: location?.latitude, longitude: location?.longitude,
           locationAccuracyM: location?.accuracyMeters, locationCapturedAt: location?.capturedAt,
-          imageJpeg
+          submittedPhotoCount: photos.length, responseToId, responseToRevision, relatedId: responseToId,
+          photos: { create: photos }
         },
         omit: { imageJpeg: true }
       });
+      await queueNotice(tx, report.id, 'GROUND_REPORT_SUBMITTED', { admin:true });
       return { report, duplicate: false };
     });
 
@@ -128,51 +176,128 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       where: { id: stored.report.id }, select: citizenFields
     });
     res.status(stored.duplicate ? 200 : 201).json({
-      success: true, data: { ...publicGroundReport(saved), committed: true, duplicate: stored.duplicate }, requestId: res.locals.requestId
+      success: true, data: { ...publicGroundReport(saved), committed: true, duplicate: stored.duplicate,
+        evidenceRevision: saved.responseToId ? stored.report.responseToRevision! + 1 : 1,
+        evidenceReportId: saved.id, evidenceComplete: saved.submittedPhotoCount !== null, photoCount: saved.submittedPhotoCount }, requestId: res.locals.requestId
     });
   });
 
   router.get('/ground-reports', ...owner, async (req, res) => {
     const items = await db().groundReport.findMany({
-      where: { reporterId: req.user!.id }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 50,
-      select: citizenFields
+      where: { reporterId: req.user!.id, responseToId: null }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 50,
+      select: {...citizenFields, responses:{orderBy:{responseToRevision:'desc'},take:1,
+        select:{assessmentAt:true,assessmentLeaseUntil:true,assessmentFailedAt:true}}}
     });
-    res.json({ success: true, data: { items: items.map(publicGroundReport) }, requestId: res.locals.requestId });
+    res.json({ success: true, data: { items: items.map(({responses,...record}) =>
+      publicGroundReport({...record,...responses[0]})) }, requestId: res.locals.requestId });
   });
 
   router.get('/operations/ground-reports', ...admin, async (req, res) => {
     const status = req.query.status === undefined ? undefined : parse(z.enum(['RECEIVED', 'VERIFIED', 'REJECTED', 'NEEDS_MORE_INFORMATION', 'UNABLE_TO_VERIFY', 'CONFIRMED_FALSE']), req.query.status);
     const items = await db().groundReport.findMany({
-      where: { status }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 100, omit
+      where: { status, responseToId: null }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 100, omit
     });
-    res.json({ success: true, data: { items: items.map(publicGroundReport) }, requestId: res.locals.requestId });
+    const {enabled} = await readGroundRewardPolicy(db());
+    res.json({ success: true, data: { rewardState:enabled ? 'ACTIVE' : 'DISABLED', items: items.map(publicGroundReport) }, requestId: res.locals.requestId });
+  });
+
+  router.get('/operations/ground-reports/:id/assessments', ...admin, async (req, res) => {
+    const id = parse(uuid, req.params.id);
+    const root = await db().groundReport.findUnique({where:{id}, omit});
+    if (!root) throw new NotFoundError('Ground report was not found.');
+    const current = await db().groundReport.findFirst({where:{responseToId:id}, orderBy:{responseToRevision:'desc'}, omit}) ?? root;
+    const before = req.query.before === undefined ? null : parse(uuid, req.query.before);
+    const scope = {OR:[{reportId:id},{report:{responseToId:id}}]};
+    if (before && !await db().groundAssessmentRun.findFirst({where:{id:before,...scope},select:{id:true}})) {
+      throw new NotFoundError('Assessment cursor not found.');
+    }
+    const rows = await db().groundAssessmentRun.findMany({where:scope, orderBy:[{createdAt:'desc'},{id:'desc'}],
+      take:21, ...(before && {cursor:{id:before},skip:1})});
+    await db().caseCustodyEvent.create({data:{groundReportId:id,actorId:req.user!.id,
+      action:'GROUND_ASSESSMENT_READ',resourceId:before ?? current.id}});
+    if (!before && rows[0]) {
+      await db().caseCustodyEvent.create({data:{groundReportId:id,actorId:req.user!.id,
+        action:'GROUND_ASSESSMENT_RUN_READ',resourceId:rows[0].id}});
+    }
+    res.json({success:true,data:{submissionId:current.id, generation:current.assessmentGeneration,
+      evidenceRevision:(current.responseToRevision ?? 0)+1, state:assessmentState(current),
+      items:rows.slice(0,20), next:rows.length>20 ? rows[19].id : null},requestId:res.locals.requestId});
   });
 
   router.post('/operations/ground-reports/:id/assess', ...admin, async (req, res) => {
     const id = parse(uuid, req.params.id);
-    const report = await db().groundReport.findUnique({ where: { id }, omit });
-    if (!report) throw new NotFoundError('Ground report was not found.');
-    if (!report.assessmentAt) {
-      const now = new Date();
-      await db().groundReport.updateMany({
-        where: { id, assessmentAt: null, OR: [{ assessmentLeaseUntil: null }, { assessmentLeaseUntil: { lte: now } }] },
-        data: { assessmentAttempts: 0, assessmentFailedAt: null, assessmentLeaseUntil: null, assessmentRetryAt: null }
+    const expected = parse(z.object({generation:z.number().int().positive().optional(),submissionId:uuid.optional()}).strict(),req.body ?? {});
+    const saved = await db().$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${id} FOR UPDATE`;
+      const parent = await tx.groundReport.findUnique({where:{id},omit});
+      if (!parent) throw new NotFoundError('Ground report was not found.');
+      const target = await tx.groundReport.findFirst({where:{responseToId:id},orderBy:{responseToRevision:'desc'},omit}) ?? parent;
+      if ((expected.submissionId && expected.submissionId !== target.id) ||
+          (expected.generation && expected.generation !== target.assessmentGeneration)) {
+        throw new ConflictError('Refresh the current evidence revision before requesting another assessment.');
+      }
+      const changed = await tx.groundReport.updateMany({
+        where:{id:target.id,assessmentGeneration:target.assessmentGeneration,assessmentLeaseUntil:null,
+          OR:[{assessmentAt:{not:null}},{assessmentFailedAt:{not:null}}]},
+        data:{assessmentGeneration:{increment:1},assessmentAt:null,assessmentAttempts:0,assessmentFailedAt:null,assessmentRetryAt:null}
       });
-    }
-    const saved = await db().groundReport.findUniqueOrThrow({ where: { id }, omit });
-    res.status(saved.assessmentAt ? 200 : 202).json({
-      success: true, data: publicGroundReport(saved), requestId: res.locals.requestId
+      if (changed.count) await tx.caseCustodyEvent.create({data:{groundReportId:target.id,actorId:req.user!.id,
+        action:'GROUND_REASSESS_REQUEST',resourceId:String(target.assessmentGeneration+1)}});
+      return tx.groundReport.findUniqueOrThrow({where:{id:target.id},omit});
     });
+    res.status(202).json({success:true,data:publicGroundReport(saved),requestId:res.locals.requestId});
   });
 
+  router.get('/operations/ground-reports/:id/photos', ...admin, async (req, res) => {
+    const id = parse(uuid, req.params.id);
+    const record = await db().groundReport.findUnique({
+      where: { id }, select: {
+        id: true, submittedPhotoCount: true, revision: true,
+        photos: { select: photoMetadata, orderBy: { position: 'asc' } },
+        responses: {
+          orderBy: { responseToRevision: 'asc' }, select: {
+            id: true, description: true, submittedPhotoCount: true, responseToRevision: true, observedAt: true, createdAt: true,
+            latitude: true, longitude: true, locationCapturedAt: true, locationAccuracyM: true,
+            photos: { select: photoMetadata, orderBy: { position: 'asc' } }
+          }
+        }
+      }
+    });
+    if (!record) throw new NotFoundError('Ground report was not found.');
+    // A new photo set replaces the active set. Earlier sets remain available for review.
+    const latest = [...record.responses].reverse().find(response => response.photos.length > 0);
+    const active = latest ?? record;
+    res.json({ success: true, data: {
+      items: record.photos, responses: record.responses, activeReportId: active.id,
+      revision: record.revision, evidenceComplete: active.submittedPhotoCount === active.photos.length && active.photos.length > 0
+    }, requestId: res.locals.requestId });
+  });
+
+  router.get('/operations/ground-reports/:id/photos/:position', ...admin, async (req, res) => {
+    const reportId = parse(uuid, req.params.id);
+    const position = parse(z.coerce.number().int().min(1).max(5), req.params.position);
+    const photo = await db().groundReportPhoto.findUnique({ where: { reportId_position: { reportId, position } }, omit: { sealedOriginal: true } });
+    if (!photo) throw new NotFoundError('Photograph not found.');
+    const jpegBase64 = readGroundPhoto(photo);
+    await db().caseCustodyEvent.create({ data: {groundReportId: reportId, actorId: req.user!.id,
+      resourceId: position + '/' + photo.derivativeSha256, action: 'GROUND_PHOTO_READ'} });
+    console.info(JSON.stringify({ event: 'ground_report_image_read', reportId, position,
+      actorId: req.user!.id, requestId: res.locals.requestId }));
+    res.json({success:true, data:{jpegBase64, integrityVerified:true}, requestId:res.locals.requestId});
+  });
+
+  // Compatibility for the prior single-image client and historical records.
   router.get('/operations/ground-reports/:id/image', ...admin, async (req, res) => {
     const id = parse(uuid, req.params.id);
-    const row = await db().groundReport.findUnique({ where: { id }, select: { imageJpeg: true } });
-    if (!row?.imageJpeg) throw new NotFoundError('No image is available for this ground report.');
-    console.info(JSON.stringify({ event: 'ground_report_image_read', actorId: req.user!.id, requestId: res.locals.requestId }));
-    res.json({
-      success: true, data: { jpegBase64: Buffer.from(row.imageJpeg).toString('base64') }, requestId: res.locals.requestId
-    });
+    const photo = await db().groundReportPhoto.findUnique({ where: { reportId_position: { reportId: id, position: 1 } }, omit: { sealedOriginal: true } });
+    const legacy = photo ? null : await db().groundReport.findUnique({ where: { id }, select: { imageJpeg: true } });
+    const jpegBase64 = photo ? readGroundPhoto(photo) : legacy?.imageJpeg && Buffer.from(legacy.imageJpeg).toString('base64');
+    if (!jpegBase64) throw new NotFoundError('No image is available for this ground report.');
+    await db().caseCustodyEvent.create({ data: {groundReportId: id, actorId: req.user!.id,
+      resourceId: photo ? '1/' + photo.derivativeSha256 : 'legacy', action: 'GROUND_PHOTO_READ'} });
+    console.info(JSON.stringify({ event: 'ground_report_image_read', reportId:id,
+      actorId: req.user!.id, requestId: res.locals.requestId }));
+    res.json({ success: true, data: { jpegBase64 }, requestId: res.locals.requestId });
   });
 
   router.get('/operations/ground-reports/:id/history', ...admin, async (req, res) => {
@@ -184,19 +309,65 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
   router.patch('/operations/ground-reports/:id/review', ...admin, async (req, res) => {
     const id = parse(uuid, req.params.id);
     const input = parse(review, req.body);
+    if (input.status === 'VERIFIED' && input.useful === undefined) {
+      throw new ValidationError('Record whether the observation is useful before verification.');
+    }
     if (input.status === 'CONFIRMED_FALSE' && !input.citizenReason) {
       throw new ValidationError('Explain the false finding to the contributor and document the supporting evidence in the review notes.');
+    }
+    if (input.status === 'NEEDS_MORE_INFORMATION' && !input.citizenReason) {
+      throw new ValidationError('Describe the evidence you need in the explanation visible to the contributor.');
     }
     if (input.relatedId === id) throw new ValidationError('Choose a different report as related evidence.');
     if (input.status !== 'VERIFIED' && input.incidentId) {
       throw new ValidationError('Only verified evidence can be linked to an incident.');
     }
     const saved = await db().$transaction(async tx => {
-      const source = await tx.groundReport.findUnique({ where: { id }, select: { reporterId: true } });
+      await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${id} FOR UPDATE`;
+      const source = await tx.groundReport.findUnique({
+        where: { id }, select: { reporterId: true, responseToId: true, revision: true }
+      });
       if (!source) throw new NotFoundError('Ground report was not found.');
       if (source.reporterId === req.user!.id) {
         console.warn(JSON.stringify({ event: 'ground_report_self_review_denied', actorId: req.user!.id, reportId: id }));
         throw new ForbiddenError('An independent reviewer is required.');
+      }
+      if (source.responseToId) throw new ConflictError('Review this evidence from the parent report.');
+      if (source.revision !== input.revision) throw new ConflictError('The report was updated. Refresh and try again.');
+      if (input.status === 'VERIFIED') {
+        const grants = await tx.$queryRaw<{id:string}[]>`SELECT id FROM users WHERE id = ${req.user!.id}
+          AND isActive = 1 AND role = 'ADMIN' AND demoGroundReviewer = 1 FOR SHARE`;
+        if (!grants.length) throw new ForbiddenError('Ground report review permission is required.');
+        const replacement = await tx.groundReport.findFirst({
+          where: { responseToId: id, submittedPhotoCount: { gt: 0 } },
+          orderBy: { responseToRevision: 'desc' }, select: { id: true }
+        });
+        const active = await tx.groundReport.findUniqueOrThrow({
+          where: { id: replacement?.id ?? id }, select: { submittedPhotoCount: true, photos: { select: { reportId: true, position: true, derivativeSha256: true, sealedJpeg: true } } }
+        });
+        if (!active.photos.length || active.photos.length !== active.submittedPhotoCount) {
+          throw new ConflictError('Request a complete photograph set before verification.');
+        }
+        if (input.rewardEvidence === 'CORROBORATED_UNIQUE') {
+          const advisory = await tx.groundAssessmentRun.findFirst({
+            where:{OR:[{reportId:id},{report:{responseToId:id}}]},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true}
+          });
+          if (advisory && !await tx.caseCustodyEvent.findFirst({where:{groundReportId:id,actorId:req.user!.id,
+            action:'GROUND_ASSESSMENT_RUN_READ',resourceId:advisory.id},select:{id:true}})) {
+            throw new ConflictError('Inspect the updated advisory history before confirming reward evidence.');
+          }
+        }
+        const reads = await tx.caseCustodyEvent.findMany({
+          where: {groundReportId: replacement?.id ?? id, actorId: req.user!.id, action: 'GROUND_PHOTO_READ'},
+          distinct: ['resourceId'], select: {resourceId: true}
+        });
+        const opened = new Set(reads.map(read => read.resourceId));
+        for (const photo of active.photos) {
+          if (!opened.has(photo.position + '/' + photo.derivativeSha256)) {
+            throw new ConflictError('Open every photograph in the active evidence set before verifying.');
+          }
+          readGroundPhoto(photo);
+        }
       }
       if (input.incidentId) {
         const incident = await tx.incidentReport.findFirst({
@@ -216,12 +387,40 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       await tx.groundReportReview.create({
         data: {
           reportId: id, revision: input.revision + 1, actorId: req.user!.id, status: input.status,
-          notes: input.notes, citizenReason: input.citizenReason, incidentId: input.incidentId, relatedId: input.relatedId
+          rewardEvidence: input.status === 'VERIFIED' ? input.rewardEvidence : null,
+          notes: input.notes, citizenReason: input.citizenReason, useful: input.status === 'VERIFIED' ? input.useful : null, incidentId: input.incidentId, relatedId: input.relatedId
         }
       });
+      await queueNotice(tx, id + ':' + input.revision, 'GROUND_' + input.status, { owner:source.reporterId });
+      if (communicationEnabled() && input.status === 'VERIFIED' && input.incidentId) {
+        const teams = await tx.rescueAssignment.findMany({where:{incidentId:input.incidentId,status:{in:['ASSIGNED','ACKNOWLEDGED','ON_SCENE','EN_ROUTE']}},select:{id:true}});
+        for (const team of teams) await queueNotice(tx,id + ':' + input.revision,'AREA_EVIDENCE_VERIFIED',{assignment:team.id},2);
+      }
       return tx.groundReport.findUniqueOrThrow({ where: { id }, omit });
     });
     res.json({ success: true, data: publicGroundReport(saved), requestId: res.locals.requestId });
+  });
+
+  router.get('/operations/ground-reports/:id/reward', ...admin, async (req,res) => {
+    const id=parse(uuid,req.params.id);
+    const data=await db().$transaction(tx=>groundReward(tx,id,req.user!.id));
+    res.json({success:true,data,requestId:res.locals.requestId});
+  });
+
+  router.post('/operations/ground-reports/:id/reward', ...admin, async (req,res) => {
+    const id=parse(uuid,req.params.id);
+    const decision=parse(z.object({action:z.enum(['CREDIT','REVERSE']),revision:z.number().int().positive(),
+      reason:z.string().trim().min(3).max(500),citizenReason:z.string().trim().min(3).max(500)}).strict(),req.body);
+    const data=await db().$transaction(tx=>groundReward(tx,id,req.user!.id,{decision}),{isolationLevel:'ReadCommitted'});
+    res.json({success:true,data,requestId:res.locals.requestId});
+  });
+
+  router.get('/ground-reports/:id/reward', ...owner, async (req,res) => {
+    const id=parse(uuid,req.params.id);
+    const reward=await db().$transaction(tx=>groundReward(tx,id,req.user!.id,{owner:true}));
+    res.json({success:true,data:{state:reward.state,reason:reward.reason,entries:reward.entries.map(
+      ({id,kind,points,citizenReason,createdAt,originalId})=>({id,kind,points,citizenReason,createdAt,originalId}))},
+      requestId:res.locals.requestId});
   });
 
   router.get('/rescue-ground-reports/:incidentId', ...access, authorize('RESPONDER'), async (req, res) => {

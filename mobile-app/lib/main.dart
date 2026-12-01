@@ -9,6 +9,9 @@ import 'core/config/app_config.dart';
 import 'core/theme/app_theme.dart';
 import 'features/settings/citizen_session.dart';
 import 'data/local/local_report_store.dart';
+import 'data/local/protected_report_store.dart';
+import 'data/remote/citizen_http.dart';
+import 'features/settings/citizen_credential_store.dart';
 import 'data/remote/api_client.dart';
 import 'data/remote/remote_alert_repository.dart';
 import 'data/remote/remote_assistance_repository.dart';
@@ -59,16 +62,34 @@ class CitizenEntry extends StatefulWidget {
 
 class _CitizenEntryState extends State<CitizenEntry> {
   late final session = CitizenSession(
-    ApiClient(baseUrl: widget.config.apiBaseUrl),
+    ApiClient(
+      baseUrl: widget.config.apiBaseUrl,
+      client: citizenAuthHttpClient(),
+    ),
+    web: kIsWeb,
+    offlineOwnerStore: CitizenCredentialStore.platform(
+      '${Uri.parse(widget.config.apiBaseUrl).origin}/offline-owner',
+    ),
+    store: CitizenCredentialStore.platform(
+      Uri.parse(widget.config.apiBaseUrl).origin,
+    ),
   );
   String? activeUser;
   Future<LocalReportStore?>? storage;
 
+  @override
+  void initState() {
+    super.initState();
+    session.restore();
+  }
+
   Future<LocalReportStore?> openStore(String userId) async {
     if (kIsWeb) return null;
     final directory = await getApplicationSupportDirectory();
-    return FileReportStore.defaultStore(
-      customPath: '${directory.path}/reports-$userId.json',
+    return ProtectedReportStore.open(
+      directory.path,
+      Uri.parse(widget.config.apiBaseUrl).origin,
+      userId,
     );
   }
 
@@ -84,6 +105,11 @@ class _CitizenEntryState extends State<CitizenEntry> {
     return ListenableBuilder(
       listenable: session,
       builder: (context, _) {
+        if (session.restoring) {
+          return const MaterialApp(
+            home: Scaffold(body: Center(child: CircularProgressIndicator())),
+          );
+        }
         final userId = session.userId;
         if (userId == null) {
           activeUser = null;
@@ -111,9 +137,11 @@ class _CitizenEntryState extends State<CitizenEntry> {
               key: ValueKey(userId),
               value: session,
               child: CitizenWorkspace(
+                key: ValueKey(session.sessionId),
                 config: widget.config,
-                apiClient: session.api,
+                session: session,
                 store: snapshot.data,
+                storageUnavailable: snapshot.hasError,
               ),
             );
           },
@@ -127,26 +155,36 @@ class CitizenWorkspace extends StatefulWidget {
   const CitizenWorkspace({
     super.key,
     required this.config,
-    required this.apiClient,
+    required this.session,
     this.store,
+    this.storageUnavailable = false,
   });
   final AppConfig config;
-  final ApiClient apiClient;
+  final CitizenSession session;
   final LocalReportStore? store;
+  final bool storageUnavailable;
 
   @override
   State<CitizenWorkspace> createState() => _CitizenWorkspaceState();
 }
 
 class _CitizenWorkspaceState extends State<CitizenWorkspace> {
+  late final reference = widget.session.sessionId;
   late final api = ApiClient(
     baseUrl: widget.config.apiBaseUrl,
-    initialToken: widget.apiClient.authToken,
+    sessionToken: () => widget.session.sessionId == reference
+        ? widget.session.api.authToken
+        : null,
+    renewSession: (token) => widget.session.sessionId == reference
+        ? widget.session.renew(token)
+        : Future.value(false),
   );
   late final widgetTree = buildCitizenApp(
     widget.config,
     apiClient: api,
     localStore: widget.store,
+    offlineOnly: widget.session.offlineOnly,
+    storageUnavailable: widget.storageUnavailable,
   );
   @override
   void dispose() {
@@ -163,6 +201,8 @@ Widget buildCitizenApp(
   AppConfig config, {
   ApiClient? apiClient,
   LocalReportStore? localStore,
+  bool offlineOnly = false,
+  bool storageUnavailable = false,
 }) {
   final EmergencyRepository emergencyRepo;
   final AlertRepository alertRepo;
@@ -180,6 +220,8 @@ Widget buildCitizenApp(
       apiClient: client,
       localStore: localStore,
       requireAuthenticatedReceipt: true,
+      isOnline: !offlineOnly,
+      offlineWorkspace: offlineOnly,
       autoSync: true,
     );
     alertRepo = RemoteAlertRepository(apiClient: client);
@@ -196,6 +238,9 @@ Widget buildCitizenApp(
   return MultiProvider(
     providers: [
       if (apiClient != null) Provider<ApiClient>.value(value: apiClient),
+      Provider<ProtectedReportStore?>.value(
+        value: localStore is ProtectedReportStore ? localStore : null,
+      ),
       // Repositories & Services
       Provider<EmergencyRepository>(
         lazy: false,
@@ -263,7 +308,12 @@ Widget buildCitizenApp(
       ),
     ],
     child: apiClient != null && const bool.fromEnvironment('RESQ_LOCAL_DEMO')
-        ? const NearbyPresence(child: DisasterApp())
-        : DisasterApp(simulated: config.useMockRepositories),
+        ? NearbyPresence(
+            child: DisasterApp(storageUnavailable: storageUnavailable),
+          )
+        : DisasterApp(
+            simulated: config.useMockRepositories,
+            storageUnavailable: storageUnavailable,
+          ),
   );
 }

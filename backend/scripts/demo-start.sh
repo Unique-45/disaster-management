@@ -8,8 +8,11 @@ fi
 source "$1"
 demo_root="$(dirname "$1")"
 expected_database="mysql://root@localhost/resq_faculty_demo?socket=$demo_root/mysql.sock"
+database_identity="$(mysql --no-defaults --socket="$demo_root/mysql.sock" -uroot resq_faculty_demo \
+  -Nse 'SELECT @@skip_networking, @@datadir')"
 if [ "${DATABASE_URL:-}" != "$expected_database" ] ||
-   [ "$(mysql --no-defaults --socket="$demo_root/mysql.sock" -uroot -Nse 'SELECT @@skip_networking')" != 1 ]; then
+   { [ "$database_identity" != "$(printf '1\t%s/data/' "$demo_root")" ] &&
+     [ "$database_identity" != "$(printf '1\t/private%s/data/' "$demo_root")" ]; }; then
   printf 'The private socket-only demo database is unavailable. Run demo-env.sh to create it.\n' >&2
   exit 1
 fi
@@ -48,7 +51,7 @@ mkdir -m 700 -p "$RESQ_DEMO_MAIL_DIR"
 export RESQ_BACKEND_ORIGIN=http://127.0.0.1:$PORT
 unset NEXT_PUBLIC_API_BASE_URL
 export RESQ_AI_SHARED_KEY="${RESQ_AI_SHARED_KEY:-$(node -e 'process.stdout.write(require("node:crypto").randomBytes(48).toString("hex"))')}"
-export GROUND_REPORTS_ENABLED=true NEARBY_INBOX_ENABLED=true EMERGENCY_TRIAGE_ENABLED=true
+export COMMUNICATION_ENABLED=true RELIEF_EXERCISES_ENABLED=true MISSING_PERSON_EXERCISES_ENABLED=true AREA_EXERCISES_ENABLED=true GROUND_REPORTS_ENABLED=true NEARBY_INBOX_ENABLED=true EMERGENCY_TRIAGE_ENABLED=true
 export RESQ_AI_ORIGIN=http://127.0.0.1:$model_port
 if [ "$model_enabled" = false ]; then unset RESQ_AI_ORIGIN; fi
 repo="$(cd "$(dirname "$0")/../.." && pwd)"

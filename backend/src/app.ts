@@ -1,3 +1,5 @@
+import { communicationRouter } from './routes/communication.routes.js';
+import { allowedCitizenOrigin } from './middleware/citizenWebOrigin.js';
 import express from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { loadRegistrationConfig } from './config/env.js';
@@ -13,11 +15,14 @@ import { createIncidentsRouter, incidentsRouter } from './routes/incidents.route
 import { createRoadClosureRouter, roadClosureRouter } from './routes/roadClosure.routes.js';
 import { createAssistanceRouter, assistanceRouter } from './routes/assistance.routes.js';
 import { createRescueAssignmentRouter, rescueAssignmentRouter } from './routes/rescueAssignment.routes.js';
+import { createReliefExercisesRouter } from './routes/reliefExercises.routes.js';
+import { createMissingPersonExercisesRouter } from './routes/missingPersonExercises.routes.js';
 import { createOperationsRouter } from './routes/operations.routes.js';
 import { createCommunityRouter } from './routes/community.routes.js';
 import { createSyncRouter, syncRouter } from './routes/sync.routes.js';
 import { createNearbyEmergencyRouter } from './routes/nearbyEmergency.routes.js';
 import { createEmergencyIntelligenceRouter } from './routes/emergencyIntelligence.routes.js';
+import { maximumGroundRequestBytes } from './services/groundReportEvidence.js';
 import { createGroundReportsRouter } from './routes/groundReports.routes.js';
 import { createDisasterAlertsRouter } from './routes/disasterAlerts.routes.js';
 import { createCurrentWeatherRouter } from './routes/currentWeather.routes.js';
@@ -51,21 +56,24 @@ export function createApp(options?: AppOptions) {
   const app = express();
 
   app.use(requestId);
-  if (process.env.RESQ_LOCAL_DEMO === 'true' && process.env.NODE_ENV !== 'production') {
-    const citizenPort = Number(process.env.RESQ_CITIZEN_PORT ?? 3003);
-    app.use((req, res, next) => {
-      const origin = req.get('Origin');
-      if (origin !== `http://127.0.0.1:${citizenPort}` && origin !== `http://localhost:${citizenPort}`) return next();
-      res.vary('Origin');
-      res.set('Access-Control-Allow-Origin', origin);
-      res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-      res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
-      res.set('Access-Control-Expose-Headers', 'X-Request-Id');
-      if (req.method === 'OPTIONS') { res.status(204).end(); return; }
-      next();
-    });
-  }
-  app.use(express.json({ limit: '1mb' }));
+  app.use((req, res, next) => {
+    const origin = req.get('Origin');
+    res.vary('Origin');
+    if (!origin || !allowedCitizenOrigin(origin)) return next();
+    res.set('Access-Control-Allow-Origin', origin);
+    res.set('Access-Control-Allow-Credentials', 'true');
+    res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-ResQ-Session, X-ResQ-Session-Id');
+    res.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+    res.set('Access-Control-Expose-Headers', 'X-Request-Id');
+    if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+    next();
+  });
+  const parseJson = express.json({ limit: '1mb' });
+  const parseGroundJson = express.json({ limit: maximumGroundRequestBytes, inflate: false });
+  app.use((req, res, next) => {
+    const groundUpload = req.method === 'POST' && /^\/api\/v1\/ground-reports\/?$/i.test(req.path);
+    (groundUpload ? parseGroundJson : parseJson)(req, res, next);
+  });
 
   // API Routes
   const prismaClient = options?.prismaClient;
@@ -108,6 +116,9 @@ export function createApp(options?: AppOptions) {
     app.use('/api', authRouter);
   }
   app.use('/api/v1/auth', createVersionedAuthRouter(prismaClient, registration));
+  app.use('/api/v1/relief-exercises', createReliefExercisesRouter(prismaClient));
+  app.use('/api/v1/missing-person-exercises', createMissingPersonExercisesRouter(prismaClient));
+  app.use('/api/v1/notifications', communicationRouter(prismaClient));
   app.use('/api/v1/operations', createOperationsRouter(prismaClient));
 
   const incidents = options?.incidentService || prismaClient

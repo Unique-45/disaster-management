@@ -42,7 +42,6 @@ void main() {
       addTearDown(() => directory.delete(recursive: true));
       final file = File('${directory.path}/own-reports.json');
       var posts = 0;
-      var replayed = false;
       final api = client(
         MockClient((request) async {
           if (request.method == 'GET') {
@@ -61,9 +60,8 @@ void main() {
           expect(payload['latitude'], isNull);
           expect(payload['longitude'], isNull);
           if (posts == 1) {
-            throw const SocketException('Synthetic loss of connectivity');
+            throw const SocketException('Synthetic loss of response after commit');
           }
-          replayed = posts > 2;
           return http.Response(
             jsonEncode({
               'success': true,
@@ -75,10 +73,10 @@ void main() {
                 'incident_id': incidentId,
                 'receivedAt': '2026-12-01T14:09:00.000Z',
                 'status': 'RECEIVED',
-                'duplicate': replayed,
+                'duplicate': true,
               },
             }),
-            replayed ? 200 : 201,
+            200,
             headers: {'x-request-id': 'request-1'},
           );
         }),
@@ -121,7 +119,7 @@ void main() {
       );
       final receipt = await afterRestart.createReport(report);
       expect(receipt.incidentId, incidentId);
-      expect(replayed, isTrue);
+      expect(posts, 2);
     },
   );
 

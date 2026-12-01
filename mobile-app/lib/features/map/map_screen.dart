@@ -60,10 +60,14 @@ class MapScreen extends StatelessWidget {
 
                       // 2. Active Route Card or GPS Notice
                       if (!controller.routesEnabled)
-                        const Card(child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text('Routing is unavailable in this demonstration.'),
-                        ))
+                        const Card(
+                          child: Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Text(
+                              'Routing is unavailable in this demonstration.',
+                            ),
+                          ),
+                        )
                       else if (controller.currentRoute != null)
                         _buildRouteCard(controller.currentRoute!)
                       else if (controller.isLocationUnavailable)
@@ -137,7 +141,8 @@ class MapScreen extends StatelessWidget {
         break;
       case LocationPermissionStatus.timeout:
         icon = Icons.timer_outlined;
-        message = 'GPS satellite request timed out. Retrying may establish fix.';
+        message =
+            'GPS satellite request timed out. Retrying may establish fix.';
         actionText = 'Retry Fix';
         onAction = controller.refreshLocation;
         break;
@@ -215,8 +220,8 @@ class MapScreen extends StatelessWidget {
                   color: hasCurrent
                       ? const Color(0xFF1565C0)
                       : (hasLastKnown
-                          ? Colors.deepOrange
-                          : AppColors.textSecondary),
+                            ? Colors.deepOrange
+                            : AppColors.textSecondary),
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -233,13 +238,15 @@ class MapScreen extends StatelessWidget {
                   hasCurrent
                       ? 'Centered on live device GPS coordinates'
                       : (hasLastKnown
-                          ? 'Centered on last-known cached coordinates'
-                          : 'Awaiting device GPS fix'),
+                            ? 'Centered on last-known cached coordinates'
+                            : 'Awaiting device GPS fix'),
                   style: TextStyle(
                     fontSize: 11,
                     color: hasCurrent
                         ? const Color(0xFF1565C0)
-                        : (hasLastKnown ? Colors.deepOrange : AppColors.textMuted),
+                        : (hasLastKnown
+                              ? Colors.deepOrange
+                              : AppColors.textMuted),
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -282,18 +289,14 @@ class MapScreen extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFF1565C0).withValues(alpha: 0.3)),
-          boxShadow: const [
-            BoxShadow(color: Colors.black12, blurRadius: 4),
-          ],
+          border: Border.all(
+            color: const Color(0xFF1565C0).withValues(alpha: 0.3),
+          ),
+          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
         ),
         child: Row(
           children: [
-            const Icon(
-              Icons.my_location,
-              size: 15,
-              color: Color(0xFF1565C0),
-            ),
+            const Icon(Icons.my_location, size: 15, color: Color(0xFF1565C0)),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -317,17 +320,11 @@ class MapScreen extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.deepOrange.withValues(alpha: 0.4)),
-          boxShadow: const [
-            BoxShadow(color: Colors.black12, blurRadius: 4),
-          ],
+          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
         ),
         child: Row(
           children: [
-            const Icon(
-              Icons.history,
-              size: 15,
-              color: Colors.deepOrange,
-            ),
+            const Icon(Icons.history, size: 15, color: Colors.deepOrange),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -349,10 +346,10 @@ class MapScreen extends StatelessWidget {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.severityCritical.withValues(alpha: 0.3)),
-          boxShadow: const [
-            BoxShadow(color: Colors.black12, blurRadius: 4),
-          ],
+          border: Border.all(
+            color: AppColors.severityCritical.withValues(alpha: 0.3),
+          ),
+          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
         ),
         child: const Row(
           children: [
@@ -391,7 +388,11 @@ class MapScreen extends StatelessWidget {
           children: [
             const Row(
               children: [
-                Icon(Icons.route_outlined, color: AppColors.textMuted, size: 20),
+                Icon(
+                  Icons.route_outlined,
+                  color: AppColors.textMuted,
+                  size: 20,
+                ),
                 SizedBox(width: 8),
                 Text(
                   'Route Calculation Standby',
@@ -401,7 +402,7 @@ class MapScreen extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Dynamic evacuation routes require current GPS coordinates. When location permission is granted and GPS hardware fix is acquired, a safe route avoiding active hazards will be generated automatically.',
+              'Dynamic evacuation routes require current GPS coordinates. When location permission is granted and GPS hardware fix is acquired, the app can request a route from the configured exercise service.',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
@@ -426,31 +427,39 @@ class MapScreen extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Dynamic Route (A* Fallback)',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                Flexible(
+                  child: Text(
+                    route.status.label,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ),
                 FreshnessBadge(freshness: route.dataFreshness),
               ],
             ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                const Icon(
-                  Icons.directions_walk,
-                  size: 18,
-                  color: AppColors.primary,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '${route.formattedDistance} • Est. ${route.formattedDuration}',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
+            if (route.status == RouteStatus.routeFound)
+              Row(
+                children: [
+                  const Icon(
+                    Icons.directions_walk,
+                    size: 18,
+                    color: AppColors.primary,
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(width: 6),
+                  Text(
+                    route.estimatedDurationSeconds > 0
+                        ? '${route.formattedDistance} · Estimated ${route.formattedDuration}'
+                        : '${route.formattedDistance} · ETA unavailable',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
+              ),
             const SizedBox(height: 12),
             if (route.warnings.isNotEmpty) ...[
               const Text(
@@ -481,10 +490,15 @@ class MapScreen extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 8),
-            Text(
-              'Generated: ${DateTimeUtils.formatRelativeAge(route.generatedAt)}',
-              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-            ),
+            if (route.status == RouteStatus.routeFound ||
+                route.status == RouteStatus.noRouteFound)
+              Text(
+                'Generated: ${DateTimeUtils.formatRelativeAge(route.generatedAt)}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.textMuted,
+                ),
+              ),
           ],
         ),
       ),
@@ -515,10 +529,7 @@ class MapScreen extends StatelessWidget {
               const Color(0xFF1565C0),
               'Current GPS Location (Live Fix)',
             ),
-            _buildLegendItem(
-              Colors.deepOrange,
-              'Last-known Location (Cached)',
-            ),
+            _buildLegendItem(Colors.deepOrange, 'Last-known Location (Cached)'),
             _buildLegendItem(
               AppColors.textMuted,
               'Location Unavailable (No GPS Fix)',

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 
 export type EmergencyIntelligenceData = {
-  triage: { priority: string; engineVersion: string; factors: string[] | null; assessedAt: string | null } | null;
+  triage: { priority: string; engineVersion: string; factors: string[] | null; assessedAt: string | null; queueAgeSeconds?: number | null; assessmentDelayed?: boolean } | null;
   areaAlerts: { id: string; title: string; area: string; severity: string; source: string; sourceKind: string; expiresAt: string }[] | null;
   areaEvidence: {
     radiusKm: number; since: string; generatedAt: string; limited: boolean;
@@ -70,6 +70,7 @@ export default function EmergencyIntelligence({ load, loadWeather }: {
       !triage ? <p>No triage is recorded for this incident.</p> : <>
         <p>{triage.priority} · {triage.assessedAt ? triage.engineVersion : 'Initial priority · Assessment queued'}</p>
         {triage.assessedAt && <p>Assessed {new Date(triage.assessedAt).toLocaleString()}</p>}
+        {triage.assessmentDelayed && <p role="status">Assessment delayed · {triage.queueAgeSeconds} seconds queued. Initial urgency remains visible for manual review.</p>}
         {triage.factors && <ul>{triage.factors.map(factor => <li key={factor}>{factor}</li>)}</ul>}
       </>}
     {loadWeather && <>

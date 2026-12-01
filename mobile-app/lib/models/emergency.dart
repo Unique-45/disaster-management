@@ -208,6 +208,8 @@ class EmergencyReport {
   final VerificationStatus verificationStatus;
   final IncidentStatus incidentStatus;
   final String? serverReceivedAt;
+  final int attempts;
+  final DateTime? retryAt;
   final String? lastErrorCode;
 
   const EmergencyReport({
@@ -226,6 +228,8 @@ class EmergencyReport {
     this.verificationStatus = VerificationStatus.unverified,
     this.incidentStatus = IncidentStatus.reported,
     this.serverReceivedAt,
+    this.attempts = 0,
+    this.retryAt,
     this.lastErrorCode,
   });
 
@@ -244,6 +248,8 @@ class EmergencyReport {
     VerificationStatus? verificationStatus,
     IncidentStatus? incidentStatus,
     String? serverReceivedAt,
+    int? attempts,
+    DateTime? retryAt,
     String? lastErrorCode,
   }) {
     return EmergencyReport(
@@ -262,6 +268,8 @@ class EmergencyReport {
       verificationStatus: verificationStatus ?? this.verificationStatus,
       incidentStatus: incidentStatus ?? this.incidentStatus,
       serverReceivedAt: serverReceivedAt ?? this.serverReceivedAt,
+      attempts: attempts ?? this.attempts,
+      retryAt: retryAt ?? this.retryAt,
       lastErrorCode: syncState == SyncState.serverAcknowledged
           ? null
           : lastErrorCode ?? this.lastErrorCode,
@@ -286,6 +294,8 @@ class EmergencyReport {
       'verification_status': verificationStatus.toApiString(),
       'incident_status': incidentStatus.toApiString(),
       'server_received_at': serverReceivedAt,
+      'attempts': attempts,
+      'retry_at': retryAt?.toUtc().toIso8601String(),
       'last_error_code': lastErrorCode,
     };
   }
@@ -331,6 +341,8 @@ class EmergencyReport {
         json['incident_status'] as String?,
       ),
       serverReceivedAt: json['server_received_at'] as String?,
+      attempts: json['attempts'] as int? ?? 0,
+      retryAt: DateTime.tryParse(json['retry_at'] as String? ?? ''),
       lastErrorCode: json['last_error_code'] as String?,
     );
   }

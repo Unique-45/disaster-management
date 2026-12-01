@@ -1,9 +1,11 @@
+import { activeGrant, exerciseJurisdiction } from './jurisdiction.service.js';
 import { createHmac } from 'node:crypto';
-import { Prisma, UserRole, type PrismaClient } from '@prisma/client';
+import { Prisma, UserRole, type PrismaClient, type RefreshTransport } from '@prisma/client';
 import { loadConfig } from '../config/env.js';
 import { AppError, ForbiddenError, UnauthorizedError } from '../utils/errors.js';
 import { verifyPassword } from '../utils/password.js';
 import { generateToken, verifyToken } from '../utils/token.js';
+import { citizenAccessSeconds, citizenSessionSeconds, issueRefreshToken } from './citizenRefresh.service.js';
 import type { AuthUser } from '../types/auth.types.js';
 
 const sessionLifetimeSeconds = 8 * 60 * 60;
@@ -16,13 +18,18 @@ const surfaceRoles = {
   rescue: [UserRole.RESPONDER]
 } satisfies Record<string, UserRole[]>;
 
-function operatorScopeAvailable() {
-  return process.env.RESQ_LOCAL_DEMO === 'true' && process.env.NODE_ENV !== 'production';
+async function operatorScopeAvailable(db: PrismaClient | Prisma.TransactionClient, userId: string, now = new Date()) {
+  if (exerciseJurisdiction()) return true;
+  // Operational Operator login remains gated until privileged MFA is provisioned.
+  if (process.env.NODE_ENV === 'production' || process.env.STAFF_JURISDICTION_STAGING !== 'true') return false;
+  return Boolean(await db.staffJurisdictionGrant.findFirst({
+    where: { userId, role: 'OPERATOR', ...activeGrant(now) }, select: { userId: true }
+  }));
 }
 
 export type SessionSurface = keyof typeof surfaceRoles;
 
-export async function login(prisma: PrismaClient, email: string, password: string, surface: SessionSurface) {
+export async function login(prisma: PrismaClient, email: string, password: string, surface: SessionSurface, transport: RefreshTransport = 'NATIVE') {
   const mailbox = Buffer.from(email, 'ascii');
   const digest = createHmac('sha256', loadConfig().jwtSecret).update('login-mailbox\0').update(mailbox).digest();
   const outcome = await prisma.$transaction(async tx => {
@@ -49,7 +56,7 @@ export async function login(prisma: PrismaClient, email: string, password: strin
       if (account?.isActive && account.accountLifecycleState === null &&
           account.credential?.emailVerifiedAt && account.credential.passwordHash === credential.passwordHash &&
           (account.role !== UserRole.RESPONDER || account.rescueTeam?.isActive)) {
-        if (account.role === UserRole.OPERATOR && !operatorScopeAvailable()) {
+        if (account.role === UserRole.OPERATOR && !await operatorScopeAvailable(tx, account.id, now)) {
           return { error: new ForbiddenError('Operator jurisdiction is unavailable.') };
         }
         const allowed: readonly UserRole[] = surfaceRoles[surface];
@@ -64,10 +71,12 @@ export async function login(prisma: PrismaClient, email: string, password: strin
             data: { revokedAt: now }
           });
         }
-        const expiresAt = new Date(now.getTime() + sessionLifetimeSeconds * 1000);
+        const citizen = account.role === UserRole.CITIZEN;
+        const expiresAt = new Date(now.getTime() + (citizen ? citizenSessionSeconds : sessionLifetimeSeconds) * 1000);
         const session = await tx.authSession.create({ data: { userId: account.id, role: account.role, expiresAt } });
         const user = { id: account.id, role: account.role, displayName: account.displayName };
-        return { user, sessionId: session.id, expiresAt };
+        const refreshToken = citizen ? await issueRefreshToken(tx, session.id, transport) : undefined;
+        return { user, sessionId: session.id, expiresAt, refreshToken };
       }
     }
 
@@ -84,7 +93,9 @@ export async function login(prisma: PrismaClient, email: string, password: strin
   if (outcome.error) throw outcome.error;
   return {
     user: outcome.user,
-    token: generateToken(outcome.user, sessionLifetimeSeconds, outcome.sessionId),
+    sessionId: outcome.sessionId,
+    token: generateToken(outcome.user, outcome.refreshToken ? citizenAccessSeconds : sessionLifetimeSeconds, outcome.sessionId),
+    refreshToken: outcome.refreshToken,
     expiresAt: outcome.expiresAt.toISOString()
   };
 }
@@ -103,7 +114,7 @@ export async function resolveSession(prisma: PrismaClient, token: string): Promi
   });
   const account = session?.user;
   if (!session || !account?.isActive || account.accountLifecycleState !== null ||
-      account.role !== session.role || (account.role === UserRole.OPERATOR && !operatorScopeAvailable()) || !account.credential?.emailVerifiedAt ||
+      account.role !== session.role || (account.role === UserRole.OPERATOR && !await operatorScopeAvailable(prisma, account.id)) || !account.credential?.emailVerifiedAt ||
       (account.role === UserRole.RESPONDER && !account.rescueTeam?.isActive)) {
     throw new UnauthorizedError('Invalid or expired authorization token');
   }

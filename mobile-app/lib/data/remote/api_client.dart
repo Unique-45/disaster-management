@@ -42,8 +42,8 @@ class ApiPostResponse {
     return code is String && _structuredErrorCode.hasMatch(code)
         ? code
         : statusCode == 400
-            ? 'VALIDATION_ERROR'
-            : 'HTTP_$statusCode';
+        ? 'VALIDATION_ERROR'
+        : 'HTTP_$statusCode';
   }
 }
 
@@ -52,14 +52,18 @@ class ApiClient {
   final http.Client _client;
   String? _authToken;
   bool isSimulatedOffline;
+  final String? Function()? sessionToken;
+  final Future<bool> Function(String)? renewSession;
 
   ApiClient({
     required this.baseUrl,
     http.Client? client,
     String? initialToken,
     this.isSimulatedOffline = false,
-  })  : _client = client ?? http.Client(),
-        _authToken = initialToken;
+    this.sessionToken,
+    this.renewSession,
+  }) : _client = client ?? http.Client(),
+       _authToken = initialToken;
 
   void setAuthToken(String? token) {
     _authToken = token;
@@ -69,17 +73,54 @@ class ApiClient {
     _authToken = null;
   }
 
-  String? get authToken => _authToken;
+  String? get authToken => sessionToken == null ? _authToken : sessionToken!();
 
-  Map<String, String> _buildHeaders() {
+  Map<String, String> _buildHeaders(String? token) {
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',
     };
-    if (_authToken != null && _authToken!.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $_authToken';
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
     }
     return headers;
+  }
+
+  Future<http.Response> _authorized(
+    Future<http.Response> Function(Map<String, String>) send,
+  ) async {
+    final original = authToken;
+    final response = await send(_buildHeaders(original));
+    final renew = renewSession;
+    if (response.statusCode != 401 ||
+        original == null ||
+        renew == null ||
+        !await renew(original)) {
+      return response;
+    }
+    final replacement = authToken;
+    if (replacement == null) return response;
+    return send(_buildHeaders(replacement));
+  }
+
+  Future<Map<String, dynamic>> citizenAuthPost(
+    String path, {
+    Map<String, dynamic>? body,
+    required bool web,
+    String? sessionId,
+  }) async {
+    final response = await _client
+        .post(
+          _buildUri(path),
+          headers: {
+            ..._buildHeaders(path.endsWith('/session/end') ? _authToken : null),
+            if (web) 'X-ResQ-Session': 'web',
+            'X-ResQ-Session-Id': ?sessionId,
+          },
+          body: jsonEncode(body ?? <String, dynamic>{}),
+        )
+        .timeout(AppConstants.apiTimeout);
+    return _handleResponse(response);
   }
 
   Uri _buildUri(String path, [Map<String, String>? queryParams]) {
@@ -103,10 +144,7 @@ class ApiClient {
 
     if (queryParams != null && queryParams.isNotEmpty) {
       return parsedUri.replace(
-        queryParameters: {
-          ...parsedUri.queryParameters,
-          ...queryParams,
-        },
+        queryParameters: {...parsedUri.queryParameters, ...queryParams},
       );
     }
 
@@ -119,13 +157,15 @@ class ApiClient {
     Duration timeout = AppConstants.apiTimeout,
   }) async {
     if (isSimulatedOffline) {
-      throw const NetworkException('Simulated offline mode is active. Network request blocked.');
+      throw const NetworkException(
+        'Simulated offline mode is active. Network request blocked.',
+      );
     }
     final uri = _buildUri(path, queryParams);
     try {
-      final response = await _client
-          .get(uri, headers: _buildHeaders())
-          .timeout(timeout);
+      final response = await _authorized(
+        (headers) => _client.get(uri, headers: headers).timeout(timeout),
+      );
       return _handleResponse(response);
     } on async.TimeoutException catch (e) {
       throw TimeoutException(
@@ -168,8 +208,9 @@ class ApiClient {
     return ApiPostResponse(
       statusCode: response.statusCode,
       body: decodedBody,
-      headerRequestId:
-          headerRequestId?.trim().isNotEmpty == true ? headerRequestId : null,
+      headerRequestId: headerRequestId?.trim().isNotEmpty == true
+          ? headerRequestId
+          : null,
     );
   }
 
@@ -185,13 +226,15 @@ class ApiClient {
     }
     final uri = _buildUri(path);
     try {
-      return await _client
-          .post(
-            uri,
-            headers: _buildHeaders(),
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(timeout);
+      return await _authorized(
+        (headers) => _client
+            .post(
+              uri,
+              headers: headers,
+              body: body != null ? jsonEncode(body) : null,
+            )
+            .timeout(timeout),
+      );
     } on async.TimeoutException catch (e) {
       throw TimeoutException(
         'Request to $path timed out after ${timeout.inSeconds} seconds',
@@ -213,17 +256,21 @@ class ApiClient {
     Duration timeout = AppConstants.apiTimeout,
   }) async {
     if (isSimulatedOffline) {
-      throw const NetworkException('Simulated offline mode is active. Network request blocked.');
+      throw const NetworkException(
+        'Simulated offline mode is active. Network request blocked.',
+      );
     }
     final uri = _buildUri(path);
     try {
-      final response = await _client
-          .patch(
-            uri,
-            headers: _buildHeaders(),
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(timeout);
+      final response = await _authorized(
+        (headers) => _client
+            .patch(
+              uri,
+              headers: headers,
+              body: body != null ? jsonEncode(body) : null,
+            )
+            .timeout(timeout),
+      );
       return _handleResponse(response);
     } on async.TimeoutException catch (e) {
       throw TimeoutException(

@@ -15,25 +15,14 @@ class MockRouteRepository implements RouteRepository {
 
     return RouteResult(
       requestId: 'mock_route_${DateTime.now().millisecondsSinceEpoch}',
-      status: RouteStatus.routeFound,
-      algorithm: 'DYNAMIC_A_STAR',
+      status: RouteStatus.serviceUnavailable,
+      algorithm: 'UNAVAILABLE',
       generatedAt: DateTime.now(),
-      dataFreshness: FreshnessState.current,
-      warnings: [
-        'Route avoids confirmed flood hazard near Main Road.',
-        'Unverified reports of fallen debris near Sector 4.',
-      ],
-      distanceMeters: 1450,
-      estimatedDurationSeconds: 1100,
-      geometry: [
-        RoutePoint(originLat, originLng),
-        RoutePoint(
-          (originLat + destLat) / 2 + 0.002,
-          (originLng + destLng) / 2,
-        ),
-        RoutePoint(destLat, destLng),
-      ],
-      blockedEdgesExcluded: true,
+      dataFreshness: FreshnessState.unknown,
+      warnings: const ['Road-network routing is unavailable in simulation.'],
+      distanceMeters: 0,
+      estimatedDurationSeconds: 0,
+      blockedEdgesExcluded: false,
     );
   }
 }

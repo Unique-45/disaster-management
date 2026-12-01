@@ -31,7 +31,7 @@ class OfflineBanner extends StatelessWidget {
         : Icons.sync_problem_rounded;
 
     final message = isOffline
-        ? 'Offline Mode — Reports saved locally on this phone'
+        ? 'Offline · Check each report for its saved or pending status'
         : 'Connection uncertain — Pending synchronization';
 
     return Container(

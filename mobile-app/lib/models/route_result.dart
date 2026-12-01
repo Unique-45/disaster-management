@@ -10,7 +10,7 @@ enum RouteStatus {
 
   String get label => switch (this) {
     RouteStatus.routeFound => 'Route Found',
-    RouteStatus.noRouteFound => 'No Safe Route Found',
+    RouteStatus.noRouteFound => 'No Route Found',
     RouteStatus.staleData => 'Route Based on Stale Road Data',
     RouteStatus.serviceUnavailable => 'Routing Service Unavailable',
     RouteStatus.invalidRequest => 'Invalid Route Request',

@@ -10,6 +10,7 @@ import '../../data/remote/api_client.dart';
 import '../../models/emergency.dart' show IncidentStatus;
 import '../assistance/community_screen.dart';
 import 'incident_details_controller.dart';
+import 'sos_followups.dart';
 
 class IncidentDetailsScreen extends StatefulWidget {
   final String incidentId;
@@ -119,6 +120,14 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
                   ),
                   const SizedBox(height: 16),
 
+                  if (incident.isQuickSos && incident.incidentId != null && controller.showsHistory)
+                    SosFollowups(
+                      key: ValueKey(incident.incidentId),
+                      incidentId: incident.incidentId!,
+                      api: context.read<ApiClient>(),
+                      closed: const {IncidentStatus.resolutionConfirmed, IncidentStatus.rejected,
+                        IncidentStatus.duplicate}.contains(incident.incidentStatus),
+                    ),
                   // 3. Location Details Card
                   _buildLocationCard(incident),
                   const SizedBox(height: 16),

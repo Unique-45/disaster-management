@@ -46,6 +46,7 @@ try {
       }) : null;
       await tx.user.create({
         data: {
+          demoGroundReviewer: ['admin', 'reviewer'].includes(account.key),
           displayName: account.name, role: account.role, rescueTeamId: rescueTeam?.id,
           credential: { create: { emailAddress: email, emailLookupKey, passwordHash: account.passwordHash, emailVerifiedAt: new Date() } }
         }

@@ -41,8 +41,7 @@ test('Routing: 1. Valid route request calculates route successfully', async () =
 
   const payload = {
     start: { latitude: 28.6139, longitude: 77.209 },
-    destination: { latitude: 28.62, longitude: 77.215 },
-    avoidRoadClosureIds: ['closure-123']
+    destination: { latitude: 28.62, longitude: 77.215 }
   };
 
   const res = await request(app)
@@ -328,7 +327,8 @@ test('Routing: 13. Road closures forwarded to Python routing service', async () 
       latitude: 28.615,
       longitude: 77.212,
       description: 'Bridge collapsed',
-      source: 'OPERATOR'
+      source: 'OPERATOR', status: 'ACTIVE', verificationStatus: 'VERIFIED',
+      expiresAt: new Date(Date.now() + 60_000), updatedAt: new Date()
     }
   ]);
 
@@ -351,4 +351,96 @@ test('Routing: 13. Road closures forwarded to Python routing service', async () 
   assert.equal(mockClient.lastRequestedPayload.closures.length, 1);
   assert.equal(mockClient.lastRequestedPayload.closures[0].id, 'closure-101');
   assert.equal(mockClient.lastRequestedPayload.closures[0].description, 'Bridge collapsed');
+});
+
+test('Routing refuses to calculate when requested closure evidence cannot be resolved', async () => {
+  const requestBody = {
+    start: { latitude: 28.6139, longitude: 77.209 },
+    destination: { latitude: 28.62, longitude: 77.215 },
+    avoidRoadClosureIds: ['closure-101']
+  };
+  const unavailable = createMockPrismaWithClosures();
+  unavailable.roadClosure.findMany = async () => { throw new Error('private database diagnostics'); };
+  for (const [prisma, status] of [[unavailable, 503], [createMockPrismaWithClosures(), 400]]) {
+    const client = new MockRoutingClient();
+    const app = createApp({ routingService: new RoutingService(client, prisma) });
+    const response = await request(app).post('/api/routes')
+      .set('Authorization', `Bearer ${citizenToken}`).send(requestBody);
+    assert.equal(response.status, status);
+    assert.equal(client.lastRequestedPayload, undefined);
+    assert.doesNotMatch(response.text, /private database diagnostics/);
+  }
+});
+
+test('Routing withholds a result for stale, expired or unverified requested closures', async () => {
+  const closure = {
+    id: 'closure-101', latitude: 28.615, longitude: 77.212, source: 'OPERATOR',
+    status: 'ACTIVE', verificationStatus: 'VERIFIED',
+    expiresAt: new Date(Date.now() + 60_000), updatedAt: new Date()
+  };
+  for (const change of [
+    { updatedAt: new Date(Date.now() - 3_600_000) },
+    { expiresAt: new Date(Date.now() - 1) },
+    { expiresAt: null },
+    { verificationStatus: 'UNVERIFIED' }
+  ]) {
+    const client = new MockRoutingClient();
+    const app = createApp({ routingService: new RoutingService(client, createMockPrismaWithClosures([{ ...closure, ...change }])) });
+    await request(app).post('/api/routes').set('Authorization', `Bearer ${citizenToken}`).send({
+      start: { latitude: 28.6139, longitude: 77.209 },
+      destination: { latitude: 28.62, longitude: 77.215 },
+      avoidRoadClosureIds: [closure.id]
+    }).expect(400);
+    assert.equal(client.lastRequestedPayload, undefined);
+  }
+});
+
+test('HTTP routing rejects fabricated success and missing calculation time', async () => {
+  const originalFetch = globalThis.fetch;
+  const start = { latitude: 19.07, longitude: 72.87 };
+  const destination = { latitude: 19.09, longitude: 72.9 };
+  const valid = { status: 'ROUTE_FOUND', algorithm: 'A_STAR',
+    distanceMeters: 3000, coordinates: [[72.87, 19.07], [72.9, 19.09]],
+    calculatedAt: '2026-12-01T14:00:00Z' };
+  const client = new HttpRoutingClient({ baseUrl: 'http://localhost:5001' });
+  try {
+    for (const invalid of [
+      { ...valid, coordinates: [] },
+      { ...valid, coordinates: [[200, 19.07], [72.9, 19.09]] },
+      { ...valid, calculatedAt: undefined },
+      { ...valid, status: 'NO_ROUTE_FOUND' }
+    ]) {
+      globalThis.fetch = async () => Response.json(invalid);
+      await assert.rejects(client.calculateRoute({ start, destination }), RoutingMalformedResponseError);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Provider routing requires the pinned graph, current closure snapshot and ETA', async () => {
+  const original = globalThis.fetch;
+  const graphSha256 = 'a'.repeat(64);
+  const client = new HttpRoutingClient({ baseUrl: 'https://routing.example.invalid', approvedGraphSha256: graphSha256 });
+  const now = Date.now();
+  const result = {
+    status: 'ROUTE_FOUND', algorithm: 'A_STAR', coordinates: [[72.87, 19.07], [72.9, 19.09]],
+    distanceMeters: 3510, estimatedDurationSeconds: 620, calculatedAt: new Date(now).toISOString(),
+    provenance: { graphSha256, closureSnapshotId: 'fixture-closure-revision', validUntil: new Date(now + 60_000).toISOString() }
+  };
+  const input = { start: { latitude: 19.07, longitude: 72.87 }, destination: { latitude: 19.09, longitude: 72.9 } };
+  try {
+    globalThis.fetch = async () => Response.json(result);
+    assert.deepEqual((await client.calculateRoute(input)).provenance, result.provenance);
+    for (const changed of [
+      { provenance: { ...result.provenance, graphSha256: 'b'.repeat(64) } },
+      { provenance: { ...result.provenance, validUntil: new Date(now - 1000).toISOString() } },
+      { estimatedDurationSeconds: null }, { calculatedAt: new Date(now - 3_700_000).toISOString() }
+    ]) {
+      globalThis.fetch = async () => Response.json({ ...result, ...changed });
+      await assert.rejects(client.calculateRoute(input), RoutingMalformedResponseError);
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
 });

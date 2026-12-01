@@ -1,3 +1,5 @@
+import { exerciseJurisdiction, incidentScope, lockStaffGrant, staffRole } from './jurisdiction.service.js';
+import { queueNotice, communicationEnabled } from '../services/communication.service.js';
 import { Prisma, IncidentStatus, VerificationStatus, UserRole, type PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../db/client.js';
 import type { CreateReportInput, ListReportsQuery } from '../validators/incident.validator.js';
@@ -68,19 +70,11 @@ const ALLOWED_INCIDENT_TRANSITIONS: Record<IncidentStatus, IncidentStatus[]> = {
   ],
   [IncidentStatus.VERIFIED]: [
     IncidentStatus.ASSIGNED,
-    IncidentStatus.IN_PROGRESS,
-    IncidentStatus.RESOLVED,
     IncidentStatus.UNDER_REVIEW
   ],
-  [IncidentStatus.ASSIGNED]: [
-    IncidentStatus.IN_PROGRESS,
-    IncidentStatus.RESOLVED,
-    IncidentStatus.UNDER_REVIEW
-  ],
+  [IncidentStatus.ASSIGNED]: [IncidentStatus.IN_PROGRESS],
   [IncidentStatus.IN_PROGRESS]: [
-    IncidentStatus.RESOLVED,
-    IncidentStatus.ASSIGNED,
-    IncidentStatus.UNDER_REVIEW
+    IncidentStatus.RESOLVED
   ],
   [IncidentStatus.RESOLVED]: [
     IncidentStatus.UNDER_REVIEW // Reopen only permitted for ADMIN
@@ -88,6 +82,20 @@ const ALLOWED_INCIDENT_TRANSITIONS: Record<IncidentStatus, IncidentStatus[]> = {
   [IncidentStatus.REJECTED]: [],
   [IncidentStatus.DUPLICATE]: []
 };
+
+const lastResolution = {
+  where: { newStatus: IncidentStatus.RESOLVED },
+  orderBy: { createdAt: 'desc' },
+  take: 1,
+  select: { createdAt: true }
+} as const;
+
+function locationRetentionExpired(status: IncidentStatus, resolvedAt?: Date) {
+  if (status !== IncidentStatus.RESOLVED) return false;
+  const days = Number(process.env.INCIDENT_LOCATION_RETENTION_DAYS ?? 90);
+  const retention = Number.isSafeInteger(days) && days > 0 ? days : 90;
+  return !resolvedAt || resolvedAt.getTime() <= Date.now() - retention * 86_400_000;
+}
 
 export class IncidentService {
   private prisma: PrismaClient;
@@ -165,6 +173,9 @@ export class IncidentService {
         });
 
         await enqueueNearbyEmergency(tx, incident);
+        if (incident.reportKind === 'QUICK_SOS' || ['HIGH','CRITICAL'].includes(incident.severity)) {
+          await queueNotice(tx, incident.id, 'SOS_RECEIVED', { admin:true }, 3, undefined, incident.id);
+        }
         await enqueueEmergencyTriage(tx, incident);
 
         return {
@@ -183,6 +194,47 @@ export class IncidentService {
     }
   }
 
+  async addFollowup(incidentId: string, submissionId: string, message: string, user: AuthUser) {
+    if (user.role !== 'CITIZEN') throw new ForbiddenError();
+    return this.prisma.$transaction(async tx => {
+      const [incident] = await tx.$queryRaw<{ status: IncidentStatus }[]>`
+        SELECT status FROM incident_reports WHERE id = ${incidentId} AND reporterId = ${user.id}
+          AND reportKind = 'QUICK_SOS' FOR UPDATE`;
+      if (!incident) throw new NotFoundError();
+      const existing = await tx.incidentFollowup.findUnique({
+        where: { incidentId_submissionId: { incidentId, submissionId } }
+      });
+      if (existing) {
+        if (existing.authorId !== user.id || existing.message !== message) {
+          throw new ConflictError('This update ID is already associated with different text.');
+        }
+        return { incidentId, submissionId, receivedAt: existing.receivedAt, committed: true, duplicate: true };
+      }
+      if (['REJECTED', 'RESOLVED', 'DUPLICATE'].includes(incident.status)) {
+        throw new ConflictError('This SOS is closed to new updates.');
+      }
+      const row = await tx.incidentFollowup.create({ data: { incidentId, submissionId, authorId: user.id, message } });
+      await queueNotice(tx, incidentId + '/' + submissionId, 'SOS_REPORTER_UPDATE', { admin: true }, 2, undefined, incidentId);
+      return { incidentId, submissionId, receivedAt: row.receivedAt, committed: true, duplicate: false };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+  }
+
+  async listFollowups(incidentId: string, user: AuthUser) {
+    const isCitizen = user.role === 'CITIZEN';
+    if (!isCitizen && !staffRole(user)) {
+      throw new ForbiddenError();
+    }
+    const incident = await this.prisma.incidentReport.findFirst({
+      where: { id: incidentId, reportKind: 'QUICK_SOS', ...await incidentScope(this.prisma, user) },
+      select: { followups: {
+        orderBy: [{ receivedAt: 'desc' }, { submissionId: 'desc' }], take: 30,
+        select: { submissionId: true, message: true, receivedAt: true }
+      } }
+    });
+    if (!incident) throw new NotFoundError();
+    return incident.followups;
+  }
+
   async updateIncidentStatus(
     id: string,
     input: UpdateIncidentStatusInput,
@@ -197,6 +249,7 @@ export class IncidentService {
     // 2. Find target incident
     const incident = await this.prisma.incidentReport.findFirst({
       where: {
+        ...await incidentScope(this.prisma, user, 'REVIEW'),
         OR: [{ id }, { clientSubmissionId: id }]
       }
     });
@@ -207,7 +260,7 @@ export class IncidentService {
 
     const currentStatus = incident.status;
     const requestedStatus = input.status;
-    if (requestedStatus === IncidentStatus.RESOLVED && user.role !== UserRole.OPERATOR) {
+    if ((requestedStatus === IncidentStatus.RESOLVED || input.recommendation) && user.role !== UserRole.OPERATOR) {
       throw new ForbiddenError('Final resolution requires the Operator role.');
     }
     if (requestedStatus === IncidentStatus.VERIFIED &&
@@ -215,7 +268,11 @@ export class IncidentService {
          incident.locationSource === 'LAST_KNOWN')) {
       throw new ValidationError('Establish the incident location before geographic verification.');
     }
-    if (requestedStatus === IncidentStatus.ASSIGNED || requestedStatus === IncidentStatus.IN_PROGRESS) {
+    const returnToTeam = Boolean(input.recommendation && requestedStatus === IncidentStatus.IN_PROGRESS);
+    if (input.recommendation && !returnToTeam && requestedStatus !== IncidentStatus.RESOLVED) {
+      throw new ValidationError('Choose resolution or return the recommendation for more field evidence.');
+    }
+    if (requestedStatus === IncidentStatus.ASSIGNED || (requestedStatus === IncidentStatus.IN_PROGRESS && !returnToTeam)) {
       throw new ValidationError('Use the assignment workflow to record team assignment and progress.');
     }
     if (input.verificationStatus && input.verificationStatus !==
@@ -225,7 +282,7 @@ export class IncidentService {
     }
 
     // If identical status requested with no verification change, idempotent return
-    if (currentStatus === requestedStatus && !input.verificationStatus) {
+    if (currentStatus === requestedStatus && !input.verificationStatus && !input.recommendation) {
       return {
         id: incident.id,
         status: incident.status,
@@ -236,17 +293,15 @@ export class IncidentService {
 
     // 3. Validate state machine transition per docs/STATUS_LIFECYCLE.md
     const allowedTargets = ALLOWED_INCIDENT_TRANSITIONS[currentStatus] || [];
-    if (!allowedTargets.includes(requestedStatus)) {
+    if (!allowedTargets.includes(requestedStatus) && !(returnToTeam && currentStatus === IncidentStatus.IN_PROGRESS)) {
       throw new ValidationError(
         `Invalid status transition: Cannot transition incident from '${currentStatus}' to '${requestedStatus}'. Allowed transitions: [${allowedTargets.join(', ')}]`
       );
     }
 
-    if (requestedStatus === IncidentStatus.RESOLVED &&
-        !await this.prisma.rescueAssignment.findFirst({
-          where: { incidentId: incident.id, status: 'COMPLETED' }, select: { id: true }
-        })) {
-      throw new ConflictError('A completed field update is required before final resolution.');
+    if (requestedStatus === IncidentStatus.RESOLVED || returnToTeam) {
+      if (!input.recommendation) throw new ConflictError('Select the current field recommendation to review.');
+      if (!input.reason?.trim()) throw new ValidationError('Record the reason for the review decision.');
     }
     // Reopen restriction: Only ADMIN can reopen a RESOLVED incident
     if (currentStatus === IncidentStatus.RESOLVED && user.role !== UserRole.ADMIN) {
@@ -255,6 +310,40 @@ export class IncidentService {
 
     // 4. Atomic status update and audit history recording
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Assignment updates use this same incident lock. Check the reviewed evidence after acquiring it.
+      if (!exerciseJurisdiction()) {
+        const [target] = await tx.$queryRaw<{ jurisdictionKey: string | null }[]>`
+          SELECT jurisdictionKey FROM incident_reports WHERE id = ${incident.id} FOR UPDATE
+        `;
+        await lockStaffGrant(tx, user, target?.jurisdictionKey ?? null, 'REVIEW');
+      }
+      let decisionReason = input.reason;
+      if (input.recommendation) {
+        await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${incident.id} FOR UPDATE`;
+        const [latest, previous] = await tx.rescueAssignment.findMany({
+          where: { incidentId: incident.id }, orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }], take: 2
+        });
+        if (!latest || latest.id !== input.recommendation.assignmentId || latest.status !== 'COMPLETED' ||
+            latest.completedAt?.getTime() !== Date.parse(input.recommendation.completedAt) ||
+            previous?.assignedAt.getTime() === latest.assignedAt.getTime()) {
+          throw new ConflictError('The current assignment has no matching recommendation. Refresh before reviewing.');
+        }
+        // Older clients could complete without a new note and inherit dispatch notes. Require an
+        // attributable field update with evidence before approval; legacy cases can return to the team.
+        if (!returnToTeam && !(latest.notes?.trim() && await tx.incidentStatusHistory.findFirst({
+          where: { incidentId: incident.id, createdAt: { gte: latest.assignedAt },
+            changedByUser: { role: 'RESPONDER' }, reason: 'Team update: COMPLETED — ' + latest.notes }
+        }))) {
+          throw new ConflictError('Return this recommendation to the team for field evidence.');
+        }
+        if (returnToTeam) {
+          await tx.rescueAssignment.update({ where: { id: latest.id }, data: {
+            status: 'ON_SCENE', completedAt: null, notes: input.reason!.trim(),
+            updatedAt: new Date(Math.max(Date.now(), latest.completedAt!.getTime() + 1))
+          } });
+        }
+        decisionReason = `Recommendation ${returnToTeam ? 'returned' : 'accepted'} for assignment ${latest.id}: ${input.reason!.trim()}`;
+      }
       const updatedIncident = await tx.incidentReport.update({
         where: { id: incident.id, status: currentStatus },
         data: {
@@ -262,9 +351,14 @@ export class IncidentService {
           verificationStatus: input.verificationStatus ?? (
             requestedStatus === IncidentStatus.VERIFIED ? VerificationStatus.VERIFIED :
             requestedStatus === IncidentStatus.REJECTED ? VerificationStatus.REJECTED :
-            incident.verificationStatus
+            requestedStatus === IncidentStatus.UNDER_REVIEW ? VerificationStatus.UNVERIFIED : incident.verificationStatus
           )
         }
+      }).catch(error => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+          throw new ConflictError('This incident changed. Refresh its current status before retrying.');
+        }
+        throw error;
       });
 
       await tx.incidentStatusHistory.create({
@@ -273,11 +367,16 @@ export class IncidentService {
           previousStatus: currentStatus,
           newStatus: requestedStatus,
           changedByUserId: user.id,
-          reason: input.reason ?? `Status updated from ${currentStatus} to ${requestedStatus}`,
+          reason: decisionReason ?? `Status updated from ${currentStatus} to ${requestedStatus}`,
           requestId: requestId ?? null
         }
       });
 
+      if (returnToTeam && input.recommendation) {
+        await queueNotice(tx, input.recommendation.assignmentId + input.recommendation.completedAt, 'RECOMMENDATION_RETURNED',
+          { assignment: input.recommendation.assignmentId }, 2);
+      }
+      if (incident.reporterId) await queueNotice(tx, incident.id + updatedIncident.updatedAt.toISOString(), 'INCIDENT_' + requestedStatus, { owner:incident.reporterId });
       return updatedIncident;
     });
 
@@ -292,7 +391,7 @@ export class IncidentService {
   async getIncidentHistory(id: string, caller?: AuthUser): Promise<StatusHistoryItem[]> {
     const incident = await this.prisma.incidentReport.findFirst({
       where: {
-        ...this.visibleTo(caller),
+        ...await incidentScope(this.prisma, caller),
         OR: [{ id }, { clientSubmissionId: id }]
       }
     });
@@ -331,10 +430,11 @@ export class IncidentService {
   async getReportById(id: string, caller?: AuthUser): Promise<SanitizedIncident> {
     const report = await this.prisma.incidentReport.findFirst({
       where: {
-        ...this.visibleTo(caller),
+        ...await incidentScope(this.prisma, caller),
         OR: [{ id }, { clientSubmissionId: id }]
       },
       include: {
+        statusHistory: lastResolution,
         reporter: {
           select: {
             id: true,
@@ -349,7 +449,23 @@ export class IncidentService {
       throw new NotFoundError(`Incident report '${id}' not found`);
     }
 
-    return this.sanitizeReport(report, caller);
+    const expired = locationRetentionExpired(report.status, report.statusHistory?.[0]?.createdAt);
+    if (caller && staffRole(caller) && !exerciseJurisdiction()) {
+      return this.prisma.$transaction(async tx => {
+        const [target] = await tx.$queryRaw<{ jurisdictionKey: string | null }[]>`
+          SELECT jurisdictionKey FROM incident_reports WHERE id = ${report.id} FOR SHARE
+        `;
+        await lockStaffGrant(tx, caller, target?.jurisdictionKey ?? null, 'READ');
+        const location = await incidentScope(tx, caller, 'LOCATION');
+        const permitted = await tx.incidentReport.count({ where: { ...location, id: report.id } });
+        if (permitted && !expired && report.latitude !== null && report.longitude !== null) {
+          await lockStaffGrant(tx, caller, target.jurisdictionKey, 'LOCATION');
+          await tx.incidentLocationAccess.create({ data: { actorId: caller.id, incidentId: report.id } });
+        }
+        return this.sanitizeReport(report, caller, expired || !permitted);
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+    }
+    return this.sanitizeReport(report, caller, expired);
   }
 
   async listReports(
@@ -357,7 +473,7 @@ export class IncidentService {
     caller?: AuthUser
   ): Promise<{ items: SanitizedIncident[]; nextCursor: string | null }> {
     const limit = query.limit;
-    const whereClause = this.visibleTo(caller);
+    const whereClause = await incidentScope(this.prisma, caller);
 
     if (query.status) {
       whereClause.status = query.status;
@@ -377,6 +493,7 @@ export class IncidentService {
       skip: query.cursor ? 1 : 0,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
+        statusHistory: lastResolution,
         reporter: {
           select: {
             id: true,
@@ -393,24 +510,16 @@ export class IncidentService {
       nextCursor = records.at(-1)?.id ?? null;
     }
 
-    const items = records.map((record) => this.sanitizeReport(record, caller));
+    const items = records.map((record) => this.sanitizeReport(record, caller,
+      (Boolean(staffRole(caller)) && !exerciseJurisdiction()) ||
+      locationRetentionExpired(record.status, record.statusHistory?.[0]?.createdAt)));
     return { items, nextCursor };
-  }
-
-  private visibleTo(caller?: AuthUser): Prisma.IncidentReportWhereInput {
-    if (caller?.role === UserRole.ADMIN || caller?.role === UserRole.OPERATOR) return {};
-    if (caller?.role === UserRole.CITIZEN) return { reporterId: caller.id };
-    if (caller?.role === UserRole.RESPONDER && caller.rescueTeamId) {
-      return { rescueAssignments: { some: {
-        rescueTeamId: caller.rescueTeamId, status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] }
-      } } };
-    }
-    return { id: { in: [] } };
   }
 
   private sanitizeReport(
     report: any,
-    caller?: AuthUser
+    caller?: AuthUser,
+    redactLocation = false
   ): SanitizedIncident {
     const isPrivileged = caller?.role === UserRole.ADMIN || caller?.role === UserRole.OPERATOR;
 
@@ -420,18 +529,18 @@ export class IncidentService {
       incidentType: report.incidentType,
       reportKind: report.reportKind ?? 'STANDARD',
       description: report.description,
-      latitude: report.latitude,
-      longitude: report.longitude,
+      latitude: redactLocation ? null : report.latitude,
+      longitude: redactLocation ? null : report.longitude,
       severity: report.severity,
       status: report.status,
       verificationStatus: report.verificationStatus,
       createdAt: report.createdAt instanceof Date ? report.createdAt.toISOString() : report.createdAt,
       receivedAt: report.receivedAt instanceof Date ? report.receivedAt.toISOString() : report.receivedAt,
       updatedAt: report.updatedAt instanceof Date ? report.updatedAt.toISOString() : report.updatedAt,
-      locationAccuracyMeters: report.locationAccuracyMeters,
-      locationCapturedAt: report.locationCapturedAt ? new Date(report.locationCapturedAt).toISOString() : null,
-      locationSource: report.locationSource,
-      photoReference: report.photoReference,
+      locationAccuracyMeters: redactLocation ? null : report.locationAccuracyMeters,
+      locationCapturedAt: !redactLocation && report.locationCapturedAt ? new Date(report.locationCapturedAt).toISOString() : null,
+      locationSource: redactLocation ? null : report.locationSource,
+      photoReference: redactLocation ? null : report.photoReference,
       reporter: isPrivileged || (caller && caller.id === report.reporterId) ? report.reporter : null
     };
   }

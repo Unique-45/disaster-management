@@ -413,3 +413,10 @@ test('Readiness coalesces probes through timeout and detects recovery after the 
   assert.equal(await check(), true);
   assert.deepEqual(calls, ['connection', 'connection', 'migrations', 'columns', 'unique', 'foreignKey']);
 });
+
+test('production configuration rejects synthetic exercise mode', () => {
+  assert.throws(
+    () => loadConfig({ NODE_ENV: 'production', RESQ_LOCAL_DEMO: 'true' }),
+    /RESQ_LOCAL_DEMO is unavailable in production/
+  );
+});

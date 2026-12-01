@@ -28,6 +28,8 @@ export interface RouteResult {
   distanceMeters: number;
   calculatedAt: string;
   warnings: string[];
+  provenance?: { graphSha256: string; closureSnapshotId: string; validUntil: string };
+  estimatedDurationSeconds?: number;
 }
 
 export class RoutingServiceError extends Error {

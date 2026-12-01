@@ -13,7 +13,7 @@ const common = {
   generatedAt: z.string().datetime({ offset: true }),
   score: z.number().min(0).max(1).nullable()
 };
-export const validationFeatures = z.object({ description: z.string().trim().min(1).max(2000) }).strict();
+export const validationFeatures = z.object({ description: z.string().min(1).refine(text => Array.from(text).length <= 2000) }).strict();
 export const priorityFeatures = z.object({
   category: z.enum(['FLOOD', 'FIRE', 'EARTHQUAKE', 'ACCIDENT', 'MEDICAL']),
   severity: z.number().int().min(1).max(4),
@@ -44,7 +44,7 @@ async function call<T>(path: string, schema: z.ZodType<T>, input?: unknown): Pro
       method: input === undefined ? 'GET' : 'POST',
       headers: { Authorization: `Bearer ${sharedKey}`, 'Content-Type': 'application/json' },
       body: input === undefined ? undefined : JSON.stringify(input),
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(path === '/v1/ground-assessment' ? 10_000 : 3500),
       redirect: 'error'
     });
     if (!response.ok) throw new Error('Model service call failed');
@@ -77,6 +77,36 @@ export async function predictSyntheticPriority(input: z.infer<typeof priorityFea
   if (result.features.category !== input.category || result.features.severity !== input.severity ||
       result.features.people !== input.people || result.features.competing !== input.competing) {
     throw new ServiceUnavailableError('Model result could not be matched to the request.');
+  }
+  return result;
+}
+
+export type GroundModelPhoto = { position: number; sha256: string | null; jpeg: string | null };
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const photoResult = z.object({
+  position: z.number().int().min(1).max(5), sha256: digest.nullable(),
+  status: z.enum(['classified', 'not_classified', 'no_image', 'unreadable']),
+  condition: z.string().max(80).optional(), score: z.number().min(0).max(1).optional(),
+  topPrompt: z.string().max(200).optional(), reason: z.string().max(160).optional(),
+  quality: z.enum(['poor','acceptable']).optional(), problems: z.array(z.string().max(100)).max(8).optional()
+}).strict().refine(photo => photo.status !== 'classified' || (photo.condition && photo.score !== undefined && photo.quality));
+const groundResponse = validationResponse.extend({
+  textGeneratedAt:z.string().datetime({offset:true}),
+  combinedObservations:z.array(z.object({condition:z.string().max(80),mentionedInText:z.boolean(),
+    photoPositions:z.array(z.number().int().min(1).max(5)).max(5)}).strict()).max(12),
+  schemaVersion: z.literal('ground-model-1/v1'), images: z.array(photoResult).max(5),
+  imageModel: model.extend({sha256: digest.nullable(), prompts:z.string().min(1)}),
+  textObservations: z.array(z.string().max(80)).max(12),
+  consistency: z.enum(['CONSISTENT','INCONSISTENT','INSUFFICIENT_EVIDENCE','IMAGE_UNAVAILABLE','MANUAL_REVIEW_REQUIRED']),
+  explanation: z.string().max(400), needsHumanReview:z.literal(true),
+  limitations:z.array(z.string().max(250)).max(10)
+}).strict();
+
+export async function assessSyntheticGround(input: {description: string; photos: GroundModelPhoto[]}) {
+  const result = await call('/v1/ground-assessment', groundResponse, input);
+  if (result.features.description !== input.description || result.images.length !== input.photos.length ||
+      result.images.some((photo, i) => photo.position !== input.photos[i].position || photo.sha256 !== input.photos[i].sha256)) {
+    throw new ServiceUnavailableError('Model results did not match the submitted evidence.');
   }
   return result;
 }

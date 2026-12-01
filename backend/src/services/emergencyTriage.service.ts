@@ -1,3 +1,4 @@
+import { queueNotice } from './communication.service.js';
 import type { IncidentReport, Prisma, PrismaClient, SeverityLevel } from '@prisma/client';
 
 export const TRIAGE_VERSION = 'incident-rules-v1';
@@ -34,12 +35,15 @@ export async function enqueueEmergencyTriage(tx: Prisma.TransactionClient, incid
 export async function processEmergencyTriage(db: PrismaClient, now = new Date()) {
   const jobs = await db.emergencyTriage.findMany({
     where: { assessedAt: null }, orderBy: [{ queuedAt: 'asc' }, { incidentId: 'asc' }], take: 50,
-    select: { incidentId: true, incident: { select: { severity: true, incidentType: true, latitude: true, locationSource: true } } }
+    select: { incidentId: true, priority:true, incident: { select: { severity: true, incidentType: true, latitude: true, locationSource: true } } }
   });
-  for (const { incidentId, incident } of jobs) {
-    await db.emergencyTriage.updateMany({
-      where: { incidentId, assessedAt: null },
-      data: { ...assessEmergency(incident), assessedAt: now }
+  for (const { incidentId, incident, priority } of jobs) {
+    const assessment = assessEmergency(incident);
+    await db.$transaction(async tx => {
+      const updated = await tx.emergencyTriage.updateMany({where:{incidentId,assessedAt:null},data:{...assessment,assessedAt:now}});
+      if (updated.count && assessment.priority !== priority) {
+        await queueNotice(tx,incidentId + TRIAGE_VERSION,'SOS_PRIORITY_' + assessment.priority,{admin:true},3);
+      }
     });
   }
 }

@@ -1,8 +1,14 @@
+import { z } from 'zod';
 import type { RequestHandler } from 'express';
 import { IncidentService } from '../services/incident.service.js';
 import { createReportResponseSchema, createReportSchema, listReportsQuerySchema } from '../validators/incident.validator.js';
 import { updateIncidentStatusSchema } from '../validators/lifecycle.validator.js';
 import { ValidationError, UnauthorizedError } from '../utils/errors.js';
+
+const followupSchema = z.object({
+  submissionId: z.string().uuid(),
+  message: z.string().trim().min(1).max(1000)
+}).strict();
 
 export class IncidentController {
   private service: IncidentService;
@@ -43,6 +49,29 @@ export class IncidentController {
     } catch (error) {
       next(error);
     }
+  };
+
+  addFollowup: RequestHandler = async (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      if (!req.user) throw new UnauthorizedError();
+      const input = followupSchema.safeParse(req.body);
+      if (!input.success) throw new ValidationError('Provide an update ID and 1–1000 characters of text.');
+      const data = await this.service.addFollowup(String(req.params.id), input.data.submissionId, input.data.message, req.user);
+      res.status(data.duplicate ? 200 : 201).json({ success: true, data, requestId: res.locals.requestId });
+    } catch (error) { next(error); }
+  };
+
+  listFollowups: RequestHandler = async (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      if (!req.user) throw new UnauthorizedError();
+      const items = await this.service.listFollowups(String(req.params.id), req.user);
+      if (req.user.role !== 'CITIZEN') {
+        console.info(JSON.stringify({ event: 'report_followups_read', actorId: req.user.id, requestId: res.locals.requestId }));
+      }
+      res.json({ success: true, data: { items }, requestId: res.locals.requestId });
+    } catch (error) { next(error); }
   };
 
   updateStatus: RequestHandler = async (req, res, next) => {

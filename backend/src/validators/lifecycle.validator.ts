@@ -6,6 +6,10 @@ export const updateIncidentStatusSchema = z.object({
     errorMap: () => ({ message: `status must be one of: ${Object.values(IncidentStatus).join(', ')}` })
   }),
   reason: z.string().max(1000, { message: 'reason must not exceed 1000 characters' }).optional(),
+  recommendation: z.object({
+    assignmentId: z.string().uuid(),
+    completedAt: z.string().datetime({ offset: true })
+  }).strict().optional(),
   verificationStatus: z.nativeEnum(VerificationStatus, {
     errorMap: () => ({ message: `verificationStatus must be one of: ${Object.values(VerificationStatus).join(', ')}` })
   }).optional()
