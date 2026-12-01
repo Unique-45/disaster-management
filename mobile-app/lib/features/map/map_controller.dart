@@ -13,6 +13,7 @@ class MapController extends ChangeNotifier {
   final EmergencyRepository _emergencyRepo;
   final RouteRepository _routeRepo;
   final LocationService _locationService;
+  final bool routesEnabled;
 
   LocationSnapshot? _userLocation;
   List<EmergencyReport> _incidents = [];
@@ -27,6 +28,7 @@ class MapController extends ChangeNotifier {
     required EmergencyRepository emergencyRepository,
     required RouteRepository routeRepository,
     required LocationService locationService,
+    this.routesEnabled = true,
   }) : _emergencyRepo = emergencyRepository,
        _routeRepo = routeRepository,
        // ignore: prefer_initializing_formals
@@ -66,7 +68,7 @@ class MapController extends ChangeNotifier {
       _incidents = await _emergencyRepo.getNearbyIncidents();
 
       // Calculate dynamic route only when valid coordinates exist
-      if (_userLocation != null && _incidents.isNotEmpty) {
+      if (routesEnabled && _userLocation != null && _incidents.isNotEmpty) {
         EmergencyReport? target;
         for (final incident in _incidents) {
           if (incident.location != null) {
@@ -196,7 +198,7 @@ class MapController extends ChangeNotifier {
       await _syncDeviceLocation(requestPermissionIfNeeded: true);
 
       // Recalculate route with updated live coordinates
-      if (_userLocation != null && _incidents.isNotEmpty) {
+      if (routesEnabled && _userLocation != null && _incidents.isNotEmpty) {
         EmergencyReport? target;
         for (final incident in _incidents) {
           if (incident.location != null) {

@@ -16,7 +16,8 @@ import {
   getRoadClosures,
   getRescueTeams,
   getRescueAssignments,
-  loginAsRole,
+  signIn,
+  signOut,
   getCurrentSession,
 } from '../lib/api';
 import {
@@ -26,6 +27,12 @@ import {
   SeverityBadge,
 } from '../components/Badges';
 import IncidentDetailModal from '../components/IncidentDetailModal';
+import AuthoritySignIn from '../components/AuthoritySignIn';
+import GroundReportDesk from '../components/GroundReportDesk';
+import DisasterAlertDesk from '../components/DisasterAlertDesk';
+import CommunityDesk from '../components/CommunityDesk';
+import { AccountDirectory, CreateTeam } from '../components/OperationsDesk';
+import FacultyModels from '../components/FacultyModels';
 
 // Professional SVG Icons
 const Icons = {
@@ -133,16 +140,17 @@ const DynamicMap = dynamic(() => import('../components/MapComponent'), {
   ),
 });
 
-type TabType = 'overview' | 'incidents' | 'map' | 'teams' | 'weather_roads';
+type TabType = 'overview' | 'incidents' | 'map' | 'teams' | 'weather_roads' | 'community' | 'predictions' | 'accounts' | 'disaster_alerts' | 'ground_reports';
 
 export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
-  const [currentUserRole, setCurrentUserRole] = useState<UserRole>('OPERATOR');
-  const [currentUserName, setCurrentUserName] = useState('Demo Emergency Operator');
+  const [session, setSession] = useState(getCurrentSession);
+  const currentUserRole: UserRole = session?.user.role ?? 'CITIZEN';
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
   // Core Data State
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
+  const [weatherFeedNotice, setWeatherFeedNotice] = useState<string>();
   const [weatherAlerts, setWeatherAlerts] = useState<WeatherAlert[]>([]);
   const [roadClosures, setRoadClosures] = useState<RoadClosure[]>([]);
   const [rescueTeams, setRescueTeams] = useState<RescueTeam[]>([]);
@@ -190,6 +198,7 @@ export default function DashboardPage() {
 
       setIncidents(incRes.incidents);
       setWeatherAlerts(weatherRes.alerts);
+      setWeatherFeedNotice(weatherRes.error);
       setRoadClosures(roadRes.closures);
       setRescueTeams(teamsRes.teams);
       setRescueAssignments(assignRes.assignments);
@@ -201,6 +210,8 @@ export default function DashboardPage() {
         teams: teamsRes.isLive,
         assignments: assignRes.isLive,
       });
+      setErrorMessage(incRes.error ?? assignRes.error ?? teamsRes.error ?? null);
+      setSelectedIncident(current => current ? incRes.incidents.find(item => item.id === current.id) ?? null : null);
       setLastRefreshedAt(new Date().toLocaleTimeString());
     } catch (e: any) {
       setErrorMessage(e?.message || 'Error communicating with backend API.');
@@ -209,32 +220,9 @@ export default function DashboardPage() {
     }
   }, []);
 
-  // Initial load and authentication session init
   useEffect(() => {
-    const existing = getCurrentSession();
-    if (existing) {
-      setCurrentUserRole(existing.user.role);
-      setCurrentUserName(existing.user.displayName);
-    } else {
-      // Default to OPERATOR session
-      loginAsRole('OPERATOR').then((res) => {
-        if (res.session) {
-          setCurrentUserRole(res.session.user.role);
-          setCurrentUserName(res.session.user.displayName);
-        }
-      });
-    }
-
-    loadDashboardData();
-  }, [loadDashboardData]);
-
-  const handleRoleChange = async (role: UserRole) => {
-    const res = await loginAsRole(role as any);
-    if (res.session) {
-      setCurrentUserRole(res.session.user.role);
-      setCurrentUserName(res.session.user.displayName);
-    }
-  };
+    if (session) void loadDashboardData();
+  }, [session, loadDashboardData]);
 
   // Filtered incidents calculation
   const filteredIncidents = incidents.filter((inc) => {
@@ -266,9 +254,9 @@ export default function DashboardPage() {
   const criticalHighCount = incidents.filter(
     (i) => i.severity === 'CRITICAL' || i.severity === 'HIGH'
   ).length;
-  const deployedTeamsCount = rescueTeams.filter(
-    (t) => t.status === 'DISPATCHED'
-  ).length;
+  const activeTeamsCount = new Set(rescueAssignments
+    .filter(assignment => ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'].includes(assignment.status))
+    .map(assignment => assignment.teamId)).size;
   const activeAlertsCount = weatherAlerts.filter(
     (a) => a.status === 'ACTIVE'
   ).length;
@@ -283,6 +271,12 @@ export default function DashboardPage() {
   ].filter(Boolean).length;
   const isAllLive = liveCount === 5;
   const isNoneLive = liveCount === 0;
+
+  if (!session) return <AuthoritySignIn surface="Admin" onSignIn={async (email, password) => {
+    const result = await signIn(email, password);
+    setSession(result.session);
+    return result.error;
+  }} />;
 
   return (
     <div
@@ -355,7 +349,7 @@ export default function DashboardPage() {
                 marginTop: '2px',
               }}
             >
-              Government Platform
+              Faculty demonstration
             </div>
           </div>
         </div>
@@ -519,6 +513,13 @@ export default function DashboardPage() {
             <Icons.Weather />
             <span>Weather & Road Status</span>
           </button>
+          {[...(currentUserRole === 'ADMIN' ? [['ground_reports', 'Ground reports'] as const, ['disaster_alerts', 'Disaster alerts'] as const, ['community', 'Assistance & rewards'] as const, ['accounts', 'Account directory'] as const] : []),
+            ['predictions', 'Risk predictions'] as const].map(([tab, label]) =>
+            <button key={tab} onClick={() => setActiveTab(tab)}
+              style={{ textAlign: 'left', border: 0, padding: '10px 14px', borderRadius: 8, cursor: 'pointer',
+                background: activeTab === tab ? '#EFF6FF' : 'transparent', color: '#1E3A5F', fontWeight: 600 }}>
+              {label}
+            </button>)}
         </nav>
 
         {/* Bottom Doctrine & Compliance Card */}
@@ -623,27 +624,14 @@ export default function DashboardPage() {
                 ? 'Weather & Road Hazards'
                 : activeTab}
             </span>
-            <span
-              style={{
-                fontSize: '10px',
-                fontWeight: 700,
-                color: '#64748B',
-                backgroundColor: '#F1F5F9',
-                border: '1px solid #E2E8F0',
-                padding: '2px 8px',
-                borderRadius: '4px',
-                marginLeft: '8px',
-              }}
-            >
-              MEMBER 5 EOC
-            </span>
+
           </div>
 
           {/* Right Controls: Telemetry, Role, Refresh */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             {/* Backend Connection Status Badge */}
             <div
-              title={`Status breakdown: Incidents: ${liveStatus.incidents ? 'Live' : 'Demo'}, Weather: ${liveStatus.weather ? 'Live' : 'Demo'}, Roads: ${liveStatus.roads ? 'Live' : 'Demo'}, Teams: ${liveStatus.teams ? 'Live' : 'Demo'}, Assignments: ${liveStatus.assignments ? 'Live' : 'Demo'}`}
+              title={`Status breakdown: Incidents: ${liveStatus.incidents ? 'Available' : 'Unavailable'}, Weather: ${liveStatus.weather ? 'Available' : 'Unavailable'}, Roads: ${liveStatus.roads ? 'Available' : 'Unavailable'}, Teams: ${liveStatus.teams ? 'Available' : 'Unavailable'}, Assignments: ${liveStatus.assignments ? 'Available' : 'Unavailable'}`}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -680,54 +668,22 @@ export default function DashboardPage() {
                 }}
               />
               {isAllLive
-                ? 'All Data Live (Backend Connected)'
+                ? 'All data sources available'
                 : isNoneLive
-                ? 'Demo Data (Backend Unreachable)'
-                : `Partially Using Demo Data (${liveCount}/5 Live)`}
+                ? 'Backend unavailable'
+                : `Sources available (${liveCount}/5)`}
             </div>
 
-            {/* Role Selector */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                backgroundColor: '#F8FAFC',
-                border: '1px solid #E2E8F0',
-                borderRadius: '8px',
-                padding: '4px 10px',
-              }}
-            >
-              <span style={{ color: '#64748B', display: 'flex' }}>
-                <Icons.User />
-              </span>
-              <span
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: '#475569',
-                }}
-              >
-                Role:
-              </span>
-              <select
-                value={currentUserRole}
-                onChange={(e) => handleRoleChange(e.target.value as UserRole)}
-                style={{
-                  background: 'transparent',
-                  color: '#0F172A',
-                  border: 'none',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  outline: 'none',
-                }}
-              >
-                <option value="OPERATOR">OPERATOR (Field Dispatch)</option>
-                <option value="ADMIN">ADMIN (Full Authority)</option>
-                <option value="CITIZEN">CITIZEN (Read Only)</option>
-              </select>
-            </div>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{session.user.displayName ?? currentUserRole} · {currentUserRole}</span>
+            <button type="button" onClick={async () => {
+              const error = await signOut();
+              if (error) { setErrorMessage(error); return; }
+              setSelectedIncident(null);
+              setIncidents([]);
+              setRescueAssignments([]);
+              setRescueTeams([]);
+              setSession(null);
+            }}>Sign out</button>
 
             {/* Refresh Action Button */}
             <button
@@ -783,6 +739,12 @@ export default function DashboardPage() {
             </div>
           )}
 
+          {activeTab === 'ground_reports' && currentUserRole === 'ADMIN' && <GroundReportDesk />}
+          {activeTab === 'disaster_alerts' && currentUserRole === 'ADMIN' && <DisasterAlertDesk />}
+          {activeTab === 'community' && currentUserRole === 'ADMIN' && <CommunityDesk />}
+          {activeTab === 'predictions' && <FacultyModels />}
+          {activeTab === 'accounts' && currentUserRole === 'ADMIN' && <AccountDirectory />}
+          {activeTab === 'teams' && currentUserRole === 'ADMIN' && <CreateTeam onCreated={loadDashboardData} />}
           {/* TAB 1: OVERVIEW PAGE */}
           {activeTab === 'overview' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -984,10 +946,10 @@ export default function DashboardPage() {
                     <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#6366F1' }} />
                   </div>
                   <div style={{ fontSize: '28px', fontWeight: 800, color: '#4F46E5', marginTop: '8px', letterSpacing: '-0.5px' }}>
-                    {deployedTeamsCount}
+                    {activeTeamsCount}
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
-                    Active field teams dispatched
+                    Teams with active assignments
                   </div>
                 </div>
 
@@ -1008,10 +970,10 @@ export default function DashboardPage() {
                     <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#0D9488' }} />
                   </div>
                   <div style={{ fontSize: '28px', fontWeight: 800, color: '#0D9488', marginTop: '8px', letterSpacing: '-0.5px' }}>
-                    {activeAlertsCount}
+                    {weatherFeedNotice ? '—' : activeAlertsCount}
                   </div>
                   <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
-                    Official alerts active
+                    {weatherFeedNotice ?? 'Active external entries'}
                   </div>
                 </div>
               </div>
@@ -1160,10 +1122,10 @@ export default function DashboardPage() {
                           color: '#0F172A',
                         }}
                       >
-                        Active Weather Warnings (IMD / External)
+                        External weather warnings
                       </h3>
                       <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
-                        Official meteorological hazard alerts
+                        Source-attributed weather alerts
                       </div>
                     </div>
                     <button
@@ -1183,7 +1145,7 @@ export default function DashboardPage() {
 
                   {weatherAlerts.length === 0 ? (
                     <div style={{ fontSize: '13px', color: '#64748B', padding: '24px 0', textAlign: 'center' }}>
-                      No active weather alerts reported.
+                      {weatherFeedNotice ?? 'The weather feed returned no alerts.'}
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -1819,7 +1781,7 @@ export default function DashboardPage() {
                   </h3>
                   {rescueAssignments.length === 0 ? (
                     <div style={{ color: '#64748B', fontSize: '13px', padding: '24px 0', textAlign: 'center' }}>
-                      No active team assignments. Open an incident in the Incident Management tab to dispatch a team.
+                      No active team assignments. Open a verified incident to assign a team.
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -1942,6 +1904,7 @@ export default function DashboardPage() {
                   >
                     External Weather Alerts ({weatherAlerts.length})
                   </h3>
+                  {weatherFeedNotice && <p role="status">{weatherFeedNotice}</p>}
                   {weatherAlerts.map((w) => (
                     <div
                       key={w.id}

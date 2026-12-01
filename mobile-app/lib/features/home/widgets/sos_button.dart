@@ -2,27 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_tokens.dart';
 
-/// Three concentric circles forming the SOS tap target.
-///
-/// Single tap: Opens detailed emergency reporting form.
-/// Double tap: Triggers instant Quick SOS distress submission.
-///
-/// Never claims help is dispatched — caption is set honestly by the parent.
 class SosButton extends StatelessWidget {
-  final VoidCallback onTap;
-  final VoidCallback? onDoubleTap;
+  final VoidCallback? onTap;
+  final String caption;
 
-  const SosButton({super.key, required this.onTap, this.onDoubleTap});
+  const SosButton({super.key, required this.onTap, required this.caption});
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: 'SOS — tap once for detailed report, double tap for quick SOS',
-      child: GestureDetector(
+      label: 'SOS. $caption',
+      child: InkWell(
         onTap: onTap,
-        onDoubleTap: onDoubleTap,
-        behavior: HitTestBehavior.opaque,
+        customBorder: const CircleBorder(),
         child: SizedBox(
           width: 210,
           height: 210,
@@ -59,7 +52,7 @@ class SosButton extends StatelessWidget {
                   children: [
                     Text('SOS', style: AppTokens.sosBig()),
                     const SizedBox(height: 2),
-                    Text('Tap to report', style: AppTokens.sosSub()),
+                    Text(caption, style: AppTokens.sosSub()),
                   ],
                 ),
               ),

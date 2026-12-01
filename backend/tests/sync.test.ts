@@ -2,17 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import request from 'supertest';
 import { IncidentStatus, VerificationStatus, IncidentType, SeverityLevel, UserRole } from '@prisma/client';
-import { createApp } from '../src/app.js';
+import { createTestApp as createApp } from './helpers/sessions.js';
 import { IncidentService } from '../src/services/incident.service.js';
 import { SyncService } from '../src/services/sync.service.js';
-import { generateToken } from '../src/utils/token.js';
+import { sessionToken as generateToken } from './helpers/sessions.js';
 
 function createMockSyncPrisma() {
   const store: any[] = [];
   const historyStore: any[] = [];
 
   const mockPrisma: any = {
+    $queryRaw: async () => [],
     incidentReport: {
+      count: async () => 0,
       findUnique: async ({ where }: any) => {
         return store.find(r => r.clientSubmissionId === where.clientSubmissionId || r.id === where.id) || null;
       },
@@ -48,6 +50,7 @@ function createMockSyncPrisma() {
           description: data.description,
           latitude: data.latitude,
           longitude: data.longitude,
+          locationAccuracyMeters: data.locationAccuracyMeters ?? null,
           severity: data.severity || SeverityLevel.UNKNOWN,
           status: data.status || IncidentStatus.RECEIVED,
           verificationStatus: data.verificationStatus || VerificationStatus.UNVERIFIED,

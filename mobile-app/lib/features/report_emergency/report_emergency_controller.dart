@@ -122,7 +122,7 @@ class ReportEmergencyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Retrieves current GPS location, or falls back to last known location.
+  /// Retrieves current GPS location after permission is granted.
   /// If neither is available, user can still submit without location (§4.B).
   Future<void> captureGpsLocation() async {
     _isCapturingLocation = true;
@@ -132,8 +132,7 @@ class ReportEmergencyController extends ChangeNotifier {
     try {
       final perm = await _locationService.requestPermission();
       if (perm == LocationPermissionStatus.granted) {
-        LocationSnapshot? loc = await _locationService.getCurrentLocation();
-        loc ??= await _locationService.getLastKnownLocation();
+        final loc = await _locationService.getCurrentLocation();
         _location = loc;
         _isManualLocation = false;
         if (loc == null) {
@@ -141,15 +140,9 @@ class ReportEmergencyController extends ChangeNotifier {
               'GPS location is currently unavailable. You may enter coordinates manually or continue without coordinates.';
         }
       } else {
-        // Permission denied: attempt last known fallback if available
-        final lastKnown = await _locationService.getLastKnownLocation();
-        if (lastKnown != null) {
-          _location = lastKnown;
-          _isManualLocation = false;
-        } else {
-          _errorMessage =
-              'Location permission was denied. You may enter coordinates manually or submit without coordinates.';
-        }
+        _location = null;
+        _errorMessage =
+            'Location permission was denied. You may enter coordinates manually or submit without coordinates.';
       }
     } catch (e) {
       _errorMessage =

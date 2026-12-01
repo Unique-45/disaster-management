@@ -14,6 +14,12 @@ Source-code review and runtime test execution are distinct activities. A source 
 
 No test results, integration success, production readiness, or real-world effectiveness are asserted by this template.
 
+### Phase 1 evidence indexing
+
+The [canonical 31-row matrix](../project-overview/PHASE_1_IMPLEMENTATION_PLAN.md#5-requirement-to-task-traceability) defines planned tests and expected artifacts. P1E-02 records the actual runs for every mapped ID. P1E-03 consolidates their evidence and exit dispositions. For each requirement, link the exact SRS ID, implementing task, case ID, run/revision, environment and fixture approval, actual result and redacted artifact. Record failed, skipped and blocked cases explicitly. Stage A evidence alone cannot establish final audit-dependent acceptance.
+
+For receipt cases, record durable local write/readback, queue state, transmission, validated committed receipt, backend persistence and authorized status readback separately. Keep historical source observations and planned evidence out of execution totals. This remains an empty execution template.
+
 ## 3. Execution Summary
 
 Add one row for each execution run. Keep unrecorded fields as placeholders until supported by execution evidence.

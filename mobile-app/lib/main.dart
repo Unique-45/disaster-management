@@ -1,9 +1,13 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:provider/provider.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'app.dart';
 import 'core/config/app_config.dart';
+import 'core/theme/app_theme.dart';
+import 'features/settings/citizen_session.dart';
 import 'data/local/local_report_store.dart';
 import 'data/remote/api_client.dart';
 import 'data/remote/remote_alert_repository.dart';
@@ -15,6 +19,7 @@ import 'data/repositories/assistance_repository.dart';
 import 'data/repositories/emergency_repository.dart';
 import 'data/repositories/route_repository.dart';
 import 'features/alerts/alerts_controller.dart';
+import 'features/nearby/nearby_presence.dart';
 import 'features/assistance/assistance_controller.dart';
 import 'features/home/home_controller.dart';
 import 'features/incident_details/incident_details_controller.dart';
@@ -32,12 +37,133 @@ import 'services/speech_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kIsWeb) SemanticsBinding.instance.ensureSemantics();
 
-  // Load configuration: defaults to mock on Web or when USE_MOCK is set
-  const bool hasMockFlag = bool.hasEnvironment('USE_MOCK');
-  final bool useMock = hasMockFlag ? const bool.fromEnvironment('USE_MOCK') : kIsWeb;
-  final config = AppConfig.development(useMock: useMock);
+  final config = AppConfig.development(
+    useMock: const bool.fromEnvironment('USE_MOCK'),
+  );
+  if (config.useMockRepositories) {
+    runApp(buildCitizenApp(config));
+  } else {
+    runApp(CitizenEntry(config: config));
+  }
+}
 
+class CitizenEntry extends StatefulWidget {
+  const CitizenEntry({super.key, required this.config});
+  final AppConfig config;
+
+  @override
+  State<CitizenEntry> createState() => _CitizenEntryState();
+}
+
+class _CitizenEntryState extends State<CitizenEntry> {
+  late final session = CitizenSession(
+    ApiClient(baseUrl: widget.config.apiBaseUrl),
+  );
+  String? activeUser;
+  Future<LocalReportStore?>? storage;
+
+  Future<LocalReportStore?> openStore(String userId) async {
+    if (kIsWeb) return null;
+    final directory = await getApplicationSupportDirectory();
+    return FileReportStore.defaultStore(
+      customPath: '${directory.path}/reports-$userId.json',
+    );
+  }
+
+  @override
+  void dispose() {
+    session.api.dispose();
+    session.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final userId = session.userId;
+        if (userId == null) {
+          activeUser = null;
+          storage = null;
+          return MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: CitizenSignIn(session: session),
+          );
+        }
+        if (activeUser != userId) {
+          activeUser = userId;
+          storage = openStore(userId);
+        }
+        return FutureBuilder<LocalReportStore?>(
+          future: storage,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const MaterialApp(
+                home: Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                ),
+              );
+            }
+            return Provider<CitizenSession>.value(
+              key: ValueKey(userId),
+              value: session,
+              child: CitizenWorkspace(
+                config: widget.config,
+                apiClient: session.api,
+                store: snapshot.data,
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class CitizenWorkspace extends StatefulWidget {
+  const CitizenWorkspace({
+    super.key,
+    required this.config,
+    required this.apiClient,
+    this.store,
+  });
+  final AppConfig config;
+  final ApiClient apiClient;
+  final LocalReportStore? store;
+
+  @override
+  State<CitizenWorkspace> createState() => _CitizenWorkspaceState();
+}
+
+class _CitizenWorkspaceState extends State<CitizenWorkspace> {
+  late final api = ApiClient(
+    baseUrl: widget.config.apiBaseUrl,
+    initialToken: widget.apiClient.authToken,
+  );
+  late final widgetTree = buildCitizenApp(
+    widget.config,
+    apiClient: api,
+    localStore: widget.store,
+  );
+  @override
+  void dispose() {
+    api.clearAuthToken();
+    api.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widgetTree;
+}
+
+Widget buildCitizenApp(
+  AppConfig config, {
+  ApiClient? apiClient,
+  LocalReportStore? localStore,
+}) {
   final EmergencyRepository emergencyRepo;
   final AlertRepository alertRepo;
   final RouteRepository routeRepo;
@@ -49,15 +175,16 @@ void main() {
     routeRepo = MockRouteRepository();
     assistanceRepo = MockAssistanceRepository();
   } else {
-    final apiClient = ApiClient(baseUrl: config.apiBaseUrl);
-    final localStore = FileReportStore.defaultStore();
+    final client = apiClient!;
     emergencyRepo = RemoteEmergencyRepository(
-      apiClient: apiClient,
+      apiClient: client,
       localStore: localStore,
+      requireAuthenticatedReceipt: true,
+      autoSync: true,
     );
-    alertRepo = RemoteAlertRepository(apiClient: apiClient);
-    routeRepo = RemoteRouteRepository(apiClient: apiClient);
-    assistanceRepo = RemoteAssistanceRepository(apiClient: apiClient);
+    alertRepo = RemoteAlertRepository(apiClient: client);
+    routeRepo = RemoteRouteRepository(apiClient: client);
+    assistanceRepo = RemoteAssistanceRepository(apiClient: client);
   }
 
   final LocationService locationService = config.useMockRepositories
@@ -66,70 +193,77 @@ void main() {
   final photoService = MockPhotoService();
   final speechService = AppSpeechService();
 
-  runApp(
-    MultiProvider(
-      providers: [
-        // Repositories & Services
-        Provider<EmergencyRepository>.value(value: emergencyRepo),
-        Provider<AlertRepository>.value(value: alertRepo),
-        Provider<RouteRepository>.value(value: routeRepo),
-        Provider<AssistanceRepository>.value(value: assistanceRepo),
-        Provider<LocationService>.value(value: locationService),
-        Provider<PhotoService>.value(value: photoService),
-        Provider<SpeechService>.value(value: speechService),
+  return MultiProvider(
+    providers: [
+      if (apiClient != null) Provider<ApiClient>.value(value: apiClient),
+      // Repositories & Services
+      Provider<EmergencyRepository>(
+        lazy: false,
+        create: (_) => emergencyRepo,
+        dispose: (_, repository) {
+          if (repository is RemoteEmergencyRepository) repository.dispose();
+        },
+      ),
+      Provider<AlertRepository>.value(value: alertRepo),
+      Provider<RouteRepository>.value(value: routeRepo),
+      Provider<AssistanceRepository>.value(value: assistanceRepo),
+      Provider<LocationService>.value(value: locationService),
+      Provider<PhotoService>.value(value: photoService),
+      Provider<SpeechService>.value(value: speechService),
 
-        // Controllers
-        ChangeNotifierProvider(
-          create: (_) => HomeController(
-            emergencyRepository: emergencyRepo,
-            alertRepository: alertRepo,
-            locationService: locationService,
-          ),
+      // Controllers
+      ChangeNotifierProvider(
+        create: (_) => HomeController(
+          emergencyRepository: emergencyRepo,
+          alertRepository: alertRepo,
+          locationService: locationService,
         ),
-        ChangeNotifierProvider(
-          create: (_) => ReportEmergencyController(
-            emergencyRepository: emergencyRepo,
-            locationService: locationService,
-            photoService: photoService,
-            speechService: speechService,
-          ),
+      ),
+      ChangeNotifierProvider(
+        create: (_) => ReportEmergencyController(
+          emergencyRepository: emergencyRepo,
+          locationService: locationService,
+          photoService: photoService,
+          speechService: speechService,
         ),
-        ChangeNotifierProvider(
-          create: (_) =>
-              MyReportsController(emergencyRepository: emergencyRepo),
+      ),
+      ChangeNotifierProvider(
+        create: (_) => MyReportsController(emergencyRepository: emergencyRepo),
+      ),
+      ChangeNotifierProvider(
+        create: (_) => IncidentDetailsController(
+          emergencyRepository: emergencyRepo,
+          assistanceRepository: assistanceRepo,
         ),
-        ChangeNotifierProvider(
-          create: (_) => IncidentDetailsController(
-            emergencyRepository: emergencyRepo,
-            assistanceRepository: assistanceRepo,
-          ),
+      ),
+      ChangeNotifierProvider(
+        create: (_) =>
+            NearbyIncidentsController(emergencyRepository: emergencyRepo),
+      ),
+      ChangeNotifierProvider(
+        create: (_) => MapController(
+          emergencyRepository: emergencyRepo,
+          routeRepository: routeRepo,
+          routesEnabled: config.useMockRepositories,
+          locationService: locationService,
         ),
-        ChangeNotifierProvider(
-          create: (_) =>
-              NearbyIncidentsController(emergencyRepository: emergencyRepo),
+      ),
+      ChangeNotifierProvider(
+        create: (_) =>
+            AssistanceController(assistanceRepository: assistanceRepo),
+      ),
+      ChangeNotifierProvider(
+        create: (_) => AlertsController(alertRepository: alertRepo),
+      ),
+      ChangeNotifierProvider(
+        create: (_) => ProfileController(
+          emergencyRepository: emergencyRepo,
+          alertRepository: alertRepo,
         ),
-        ChangeNotifierProvider(
-          create: (_) => MapController(
-            emergencyRepository: emergencyRepo,
-            routeRepository: routeRepo,
-            locationService: locationService,
-          ),
-        ),
-        ChangeNotifierProvider(
-          create: (_) =>
-              AssistanceController(assistanceRepository: assistanceRepo),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => AlertsController(alertRepository: alertRepo),
-        ),
-        ChangeNotifierProvider(
-          create: (_) => ProfileController(
-            emergencyRepository: emergencyRepo,
-            alertRepository: alertRepo,
-          ),
-        ),
-      ],
-      child: const DisasterApp(),
-    ),
+      ),
+    ],
+    child: apiClient != null && const bool.fromEnvironment('RESQ_LOCAL_DEMO')
+        ? const NearbyPresence(child: DisasterApp())
+        : DisasterApp(simulated: config.useMockRepositories),
   );
 }

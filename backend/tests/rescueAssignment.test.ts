@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import request from 'supertest';
 import { RescueTeamType, RescueAssignmentStatus, IncidentStatus, UserRole } from '@prisma/client';
-import { createApp } from '../src/app.js';
+import { createTestApp as createApp } from './helpers/sessions.js';
 import { RescueAssignmentService } from '../src/services/rescueAssignment.service.js';
-import { generateToken } from '../src/utils/token.js';
+import { sessionToken as generateToken } from './helpers/sessions.js';
 
 function createMockRescuePrisma() {
   const teams = [
@@ -19,7 +19,8 @@ function createMockRescuePrisma() {
   const incidents = [
     {
       id: '10000000-0000-0000-0000-000000000001',
-      status: IncidentStatus.VERIFIED
+      status: IncidentStatus.VERIFIED,
+      verificationStatus: 'VERIFIED', latitude: 28.4, longitude: 77.0, locationSource: 'GPS'
     }
   ];
 
@@ -27,6 +28,7 @@ function createMockRescuePrisma() {
   const history: any[] = [];
 
   const mockPrisma: any = {
+    $queryRaw: async () => [],
     rescueTeam: {
       create: async ({ data }: any) => {
         const item = { id: data.id || `team-${Date.now()}`, ...data };
@@ -64,8 +66,8 @@ function createMockRescuePrisma() {
         assignments.push(item);
         return item;
       },
-      findUnique: async ({ where }: any) => {
-        const a = assignments.find(item => item.id === where.id);
+      findFirst: async ({ where }: any) => {
+        const a = assignments.find(item => item.id === where.id && (!where.rescueTeamId || item.rescueTeamId === where.rescueTeamId));
         if (!a) return null;
         return {
           ...a,
@@ -87,19 +89,19 @@ function createMockRescuePrisma() {
   return { mockPrisma, teams, incidents, assignments };
 }
 
-test('Rescue Teams: Operator creates team (POST /api/rescue-teams)', async () => {
+test('Rescue Teams: Admin creates team (POST /api/rescue-teams)', async () => {
   const { mockPrisma } = createMockRescuePrisma();
   const service = new RescueAssignmentService(mockPrisma);
   const app = createApp({ rescueAssignmentService: service });
 
-  const operatorToken = generateToken({
+  const adminToken = generateToken({
     id: '00000000-0000-0000-0000-000000000002',
-    role: UserRole.OPERATOR
+    role: UserRole.ADMIN
   });
 
   const response = await request(app)
     .post('/api/rescue-teams')
-    .set('Authorization', `Bearer ${operatorToken}`)
+    .set('Authorization', `Bearer ${adminToken}`)
     .send({
       name: 'Rapid Medical Unit 5',
       teamType: 'MEDICAL'
@@ -170,7 +172,7 @@ test('Rescue Assignments: Progress transition to COMPLETED (PATCH /api/rescue-as
 
   const responderToken = generateToken({
     id: '00000000-0000-0000-0000-000000000006',
-    role: UserRole.RESPONDER
+    role: UserRole.RESPONDER, rescueTeamId: '30000000-0000-0000-0000-000000000001'
   });
 
   // Step 1: ACKNOWLEDGED
@@ -207,7 +209,7 @@ test('Rescue Assignments: Progress transition to COMPLETED (PATCH /api/rescue-as
   assert.ok(compRes.body.data.completedAt);
 });
 
-test('Rescue Assignments: Invalid status transition (ASSIGNED -> COMPLETED) rejected with 400', async () => {
+test('Rescue Assignments: Invalid status transition (ASSIGNED -> COMPLETED) rejected with 409', async () => {
   const { mockPrisma } = createMockRescuePrisma();
   const service = new RescueAssignmentService(mockPrisma);
   const app = createApp({ rescueAssignmentService: service });
@@ -220,7 +222,7 @@ test('Rescue Assignments: Invalid status transition (ASSIGNED -> COMPLETED) reje
 
   const responderToken = generateToken({
     id: '00000000-0000-0000-0000-000000000006',
-    role: UserRole.RESPONDER
+    role: UserRole.RESPONDER, rescueTeamId: '30000000-0000-0000-0000-000000000001'
   });
 
   const response = await request(app)
@@ -228,6 +230,6 @@ test('Rescue Assignments: Invalid status transition (ASSIGNED -> COMPLETED) reje
     .set('Authorization', `Bearer ${responderToken}`)
     .send({ status: 'COMPLETED' });
 
-  assert.equal(response.status, 400);
-  assert.match(response.body.error.message, /Invalid assignment transition/);
+  assert.equal(response.status, 409);
+  assert.match(response.body.error.message, /available status transition/);
 });

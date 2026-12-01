@@ -6,6 +6,7 @@ import {
 import { getPrismaClient } from '../db/client.js';
 import type { WeatherProvider, RawWeatherAlert } from '../integrations/weather/weatherProvider.interface.js';
 import { MockWeatherProvider } from '../integrations/weather/mockWeatherProvider.js';
+import { ServiceUnavailableError } from '../utils/errors.js';
 import { loadConfig } from '../config/env.js';
 
 export interface WeatherAlertFilter {
@@ -18,6 +19,8 @@ export interface WeatherAlertResponseData {
   items: WeatherAlert[];
   total: number;
   lastRefreshedAt: string | null;
+  feedState: 'CURRENT' | 'CACHED' | 'DEMO';
+  sourceKind: 'DEMO' | 'UNVERIFIED_EXTERNAL';
 }
 
 export class WeatherService {
@@ -25,6 +28,7 @@ export class WeatherService {
   private provider: WeatherProvider;
   private staleThresholdHours: number;
   private lastRefreshedAt: Date | null = null;
+  private refreshFailed = false;
 
   constructor(
     provider?: WeatherProvider,
@@ -36,6 +40,8 @@ export class WeatherService {
     const config = loadConfig();
     this.staleThresholdHours = staleThresholdHours ?? config.weatherStaleThresholdHours ?? 24;
   }
+
+  get isSimulated(): boolean { return this.provider instanceof MockWeatherProvider; }
 
   getProviderName(): string {
     return this.provider.name;
@@ -76,12 +82,12 @@ export class WeatherService {
     now: Date = new Date()
   ): WeatherAlertStatus {
     // 1. Unknown validity if issuedAt is missing or invalid
-    if (!issuedAt || isNaN(issuedAt.getTime())) {
+    if (!issuedAt || !Number.isFinite(issuedAt.getTime()) || issuedAt.getTime() === 0) {
       return WeatherAlertStatus.UNKNOWN;
     }
 
     // 2. Expired if validity period has ended
-    if (expiresAt && !isNaN(expiresAt.getTime()) && now.getTime() > expiresAt.getTime()) {
+    if (expiresAt && !isNaN(expiresAt.getTime()) && now.getTime() >= expiresAt.getTime()) {
       return WeatherAlertStatus.EXPIRED;
     }
 
@@ -163,14 +169,15 @@ export class WeatherService {
       rawAlerts = await this.provider.fetchAlerts();
     } catch (error: any) {
       // Never crash or fabricate; preserve existing cached alerts
+      this.refreshFailed = true;
       return {
         syncedCount: 0,
         error: error?.message || 'Weather provider unavailable'
       };
     }
 
-    this.lastRefreshedAt = now;
     let syncedCount = 0;
+    let writeFailed = false;
 
     for (const raw of rawAlerts) {
       if (!raw.sourceAlertId) continue;
@@ -212,10 +219,13 @@ export class WeatherService {
         });
         syncedCount++;
       } catch (err) {
-        // Individual item database failure
+        writeFailed = true;
       }
     }
 
+    this.refreshFailed = writeFailed;
+    if (writeFailed) return { syncedCount, error: 'Could not save weather feed' };
+    this.lastRefreshedAt = now;
     return { syncedCount };
   }
 
@@ -260,7 +270,13 @@ export class WeatherService {
       ? updatedAlerts.filter(a => a.status === filters.status)
       : updatedAlerts;
 
+    if (this.refreshFailed && filtered.length === 0) {
+      throw new ServiceUnavailableError('Weather alert feed could not be refreshed.');
+    }
+
     return {
+      sourceKind: this.isSimulated ? 'DEMO' : 'UNVERIFIED_EXTERNAL',
+      feedState: this.refreshFailed ? 'CACHED' : this.isSimulated ? 'DEMO' : 'CURRENT',
       items: filtered,
       total: filtered.length,
       lastRefreshedAt: this.lastRefreshedAt ? this.lastRefreshedAt.toISOString() : null

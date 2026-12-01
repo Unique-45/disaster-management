@@ -1,17 +1,20 @@
 import type { Request, Response, NextFunction } from 'express';
 import { WeatherAlertStatus } from '@prisma/client';
 import { WeatherService } from '../services/weather.service.js';
-import { ValidationError } from '../utils/errors.js';
+import { ServiceUnavailableError, ValidationError } from '../utils/errors.js';
 
 export class WeatherController {
   private service: WeatherService;
 
-  constructor(service?: WeatherService) {
+  constructor(service?: WeatherService, private readonly enabled = service !== undefined) {
     this.service = service ?? new WeatherService();
   }
 
   getAlerts = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
+      if (!this.enabled) {
+        throw new ServiceUnavailableError('A live weather alert feed is unavailable.');
+      }
       const { status, severity, refresh } = req.query;
 
       let alertStatus: WeatherAlertStatus | undefined;

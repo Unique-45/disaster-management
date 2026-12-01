@@ -101,6 +101,15 @@ class MyReportsScreen extends StatelessWidget {
                               ),
                             ],
                           ),
+                          if (report.incidentId != null &&
+                              report.syncState == SyncState.serverAcknowledged)
+                            TextButton(
+                              onPressed: () => Navigator.pushNamed(
+                                context, '/incident_details',
+                                arguments: report.incidentId,
+                              ),
+                              child: Text('View incident · ${report.incidentStatus.label}'),
+                            ),
                           const SizedBox(height: 10),
                           Row(
                             children: [

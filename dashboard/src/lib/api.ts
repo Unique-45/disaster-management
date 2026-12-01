@@ -9,66 +9,20 @@ import {
   AuthSession,
 } from '../types';
 import { calculateIncidentFreshness } from './freshness';
-import {
-  MOCK_INCIDENTS,
-  MOCK_HISTORY,
-  MOCK_WEATHER_ALERTS,
-  MOCK_ROAD_CLOSURES,
-  MOCK_RESCUE_TEAMS,
-  MOCK_RESCUE_ASSIGNMENTS,
-} from './mockData';
-
-const BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, '') ||
-  'http://localhost:3000/api';
-
+const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, '') || '/backend/api';
 let authToken: string | null = null;
 let currentSession: AuthSession | null = null;
 
-export function setAuthToken(token: string | null) {
-  authToken = token;
-  if (typeof window !== 'undefined') {
-    if (token) {
-      localStorage.setItem('dashboard_auth_token', token);
-    } else {
-      localStorage.removeItem('dashboard_auth_token');
-    }
-  }
-}
-
-export function getAuthToken(): string | null {
-  if (!authToken && typeof window !== 'undefined') {
-    authToken = localStorage.getItem('dashboard_auth_token');
-  }
-  return authToken;
-}
-
-export function getCurrentSession(): AuthSession | null {
-  if (!currentSession && typeof window !== 'undefined') {
-    const saved = localStorage.getItem('dashboard_session');
-    if (saved) {
-      try {
-        currentSession = JSON.parse(saved);
-      } catch (_) {}
-    }
-  }
-  return currentSession;
-}
+export function setAuthToken(token: string | null) { authToken = token; }
+export function getAuthToken() { return authToken; }
+export function getCurrentSession() { return currentSession; }
 
 export function setCurrentSession(session: AuthSession | null) {
   currentSession = session;
-  if (typeof window !== 'undefined') {
-    if (session) {
-      localStorage.setItem('dashboard_session', JSON.stringify(session));
-      setAuthToken(session.token);
-    } else {
-      localStorage.removeItem('dashboard_session');
-      setAuthToken(null);
-    }
-  }
+  setAuthToken(session?.token ?? null);
 }
 
-async function request<T>(
+export async function request<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<{ data: T; isMock: boolean; error?: string }> {
@@ -111,6 +65,7 @@ async function request<T>(
     }
 
     const json = await response.json();
+    if (json.success !== true || json.data == null) throw new Error('Invalid service response.');
     return { data: json.data as T, isMock: false };
   } catch (err: any) {
     // Return error information so callers can choose to use graceful fallback
@@ -135,11 +90,11 @@ export async function getIncidents(filters?: {
   if (filters?.limit) query.set('limit', filters.limit.toString());
   if (filters?.status && filters.status !== 'ALL') query.set('status', filters.status);
   if (filters?.severity && filters.severity !== 'ALL') query.set('severity', filters.severity);
-  if (filters?.type && filters.type !== 'ALL') query.set('type', filters.type);
+  if (filters?.type && filters.type !== 'ALL') query.set('incidentType', filters.type);
 
   const queryStr = query.toString() ? `?${query.toString()}` : '';
   const result = await request<{ items: any[]; total?: number }>(
-    `/emergencies${queryStr}`
+    `/v1/emergencies${queryStr}`
   );
 
   if (!result.error && result.data?.items) {
@@ -147,6 +102,7 @@ export async function getIncidents(filters?: {
       id: raw.id || raw.clientSubmissionId,
       clientSubmissionId: raw.clientSubmissionId || raw.id,
       incidentType: raw.incidentType || raw.type || 'OTHER',
+      reportKind: raw.reportKind === 'QUICK_SOS' ? 'QUICK_SOS' : 'STANDARD',
       description: raw.description || '',
       latitude: raw.latitude !== null && raw.latitude !== undefined ? Number(raw.latitude) : null,
       longitude: raw.longitude !== null && raw.longitude !== undefined ? Number(raw.longitude) : null,
@@ -165,23 +121,8 @@ export async function getIncidents(filters?: {
     return { incidents, isLive: true };
   }
 
-  // Graceful demo fallback with calculated freshness
-  let filteredMock = [...MOCK_INCIDENTS];
-  if (filters?.status && filters.status !== 'ALL') {
-    filteredMock = filteredMock.filter((i) => i.status === filters.status);
-  }
-  if (filters?.severity && filters.severity !== 'ALL') {
-    filteredMock = filteredMock.filter((i) => i.severity === filters.severity);
-  }
-  if (filters?.type && filters.type !== 'ALL') {
-    filteredMock = filteredMock.filter((i) => i.incidentType === filters.type);
-  }
+  return { incidents: [], isLive: false, error: result.error };
 
-  return {
-    incidents: filteredMock,
-    isLive: false,
-    error: result.error,
-  };
 }
 
 /**
@@ -190,7 +131,7 @@ export async function getIncidents(filters?: {
 export async function getIncidentById(
   id: string
 ): Promise<{ incident: IncidentReport | null; isLive: boolean; error?: string }> {
-  const result = await request<any>(`/emergencies/${id}`);
+  const result = await request<any>(`/v1/emergencies/${id}`);
 
   if (!result.error && result.data) {
     const raw = result.data;
@@ -198,6 +139,7 @@ export async function getIncidentById(
       id: raw.id,
       clientSubmissionId: raw.clientSubmissionId,
       incidentType: raw.incidentType || raw.type || 'OTHER',
+      reportKind: raw.reportKind === 'QUICK_SOS' ? 'QUICK_SOS' : 'STANDARD',
       description: raw.description || '',
       latitude: raw.latitude !== null && raw.latitude !== undefined ? Number(raw.latitude) : null,
       longitude: raw.longitude !== null && raw.longitude !== undefined ? Number(raw.longitude) : null,
@@ -215,8 +157,7 @@ export async function getIncidentById(
     return { incident, isLive: true };
   }
 
-  const mock = MOCK_INCIDENTS.find((i) => i.id === id) || null;
-  return { incident: mock, isLive: false, error: result.error };
+  return { incident: null, isLive: false, error: result.error };
 }
 
 /**
@@ -227,7 +168,7 @@ export async function updateIncidentStatus(
   status: IncidentStatus,
   reason?: string
 ): Promise<{ success: boolean; data?: any; error?: string }> {
-  const result = await request<any>(`/emergencies/${id}/status`, {
+  const result = await request<any>(`/v1/emergencies/${id}/status`, {
     method: 'PATCH',
     body: JSON.stringify({ status, reason: reason || 'Status updated via government dashboard' }),
   });
@@ -266,7 +207,7 @@ export function extractCollectionItems<T>(data: unknown): T[] | null {
 export async function getIncidentHistory(
   id: string
 ): Promise<{ history: IncidentStatusHistory[]; isLive: boolean; error?: string }> {
-  const result = await request<any>(`/emergencies/${id}/history`);
+  const result = await request<any>(`/v1/emergencies/${id}/history`);
 
   if (!result.error) {
     const items = extractCollectionItems<any>(result.data);
@@ -292,7 +233,7 @@ export async function getIncidentHistory(
   }
 
   return {
-    history: MOCK_HISTORY.filter((h) => h.incidentId === id),
+    history: [],
     isLive: false,
     error: result.error,
   };
@@ -306,14 +247,14 @@ export async function getWeatherAlerts(): Promise<{
   isLive: boolean;
   error?: string;
 }> {
-  const result = await request<{ items: any[]; total?: number }>(
+  const result = await request<{ items: any[]; total?: number; sourceKind?: string; feedState?: string }>(
     `/weather/alerts`
   );
 
   if (!result.error && result.data?.items) {
     const alerts: WeatherAlert[] = result.data.items.map((raw: any) => ({
       id: raw.id,
-      source: raw.source,
+      source: result.data?.sourceKind === 'DEMO' ? 'Simulated weather feed' : raw.source,
       sourceAlertId: raw.sourceAlertId,
       alertType: raw.alertType,
       severity: raw.severity,
@@ -329,10 +270,13 @@ export async function getWeatherAlerts(): Promise<{
       status: raw.status,
       fetchedAt: raw.fetchedAt,
     }));
-    return { alerts, isLive: true };
+    return {
+      alerts, isLive: result.data.feedState !== 'CACHED' && result.data.sourceKind !== 'DEMO',
+      error: result.data.feedState === 'CACHED' ? 'Showing saved weather alerts.' : undefined
+    };
   }
 
-  return { alerts: MOCK_WEATHER_ALERTS, isLive: false, error: result.error };
+  return { alerts: [], isLive: false, error: result.error };
 }
 
 /**
@@ -368,7 +312,7 @@ export async function getRoadClosures(): Promise<{
     };
   }
 
-  return { closures: MOCK_ROAD_CLOSURES, isLive: false, error: result.error };
+  return { closures: [], isLive: false, error: result.error };
 }
 
 /**
@@ -379,7 +323,7 @@ export async function getRescueTeams(): Promise<{
   isLive: boolean;
   error?: string;
 }> {
-  const result = await request<any>(`/rescue-teams`);
+  const result = await request<any>(`/v1/rescue-teams`);
 
   if (!result.error) {
     const items = extractCollectionItems<any>(result.data);
@@ -401,7 +345,7 @@ export async function getRescueTeams(): Promise<{
     };
   }
 
-  return { teams: MOCK_RESCUE_TEAMS, isLive: false, error: result.error };
+  return { teams: [], isLive: false, error: result.error };
 }
 
 /**
@@ -412,7 +356,7 @@ export async function getRescueAssignments(): Promise<{
   isLive: boolean;
   error?: string;
 }> {
-  const result = await request<any>(`/rescue-assignments`);
+  const result = await request<any>(`/v1/rescue-assignments`);
 
   if (!result.error) {
     const items = extractCollectionItems<any>(result.data);
@@ -445,7 +389,7 @@ export async function getRescueAssignments(): Promise<{
     };
   }
 
-  return { assignments: MOCK_RESCUE_ASSIGNMENTS, isLive: false, error: result.error };
+  return { assignments: [], isLive: false, error: result.error };
 }
 
 /**
@@ -456,7 +400,7 @@ export async function createRescueAssignment(
   teamId: string,
   notes?: string
 ): Promise<{ success: boolean; data?: any; error?: string }> {
-  const result = await request<any>(`/rescue-assignments`, {
+  const result = await request<any>(`/v1/rescue-assignments`, {
     method: 'POST',
     body: JSON.stringify({
       incidentId,
@@ -471,46 +415,19 @@ export async function createRescueAssignment(
   return { success: true, data: result.data };
 }
 
-/**
- * Authentication Helper (Operator or Admin login)
- */
-export async function loginAsRole(
-  role: 'OPERATOR' | 'ADMIN' | 'CITIZEN' = 'OPERATOR'
-): Promise<{ session: AuthSession | null; error?: string }> {
-  const userMap: Record<string, string> = {
-    OPERATOR: '00000000-0000-0000-0000-000000000002',
-    ADMIN: '00000000-0000-0000-0000-000000000001',
-    CITIZEN: '00000000-0000-0000-0000-000000000004',
-  };
-
-  const userId = userMap[role];
-  const result = await request<{ token: string; user: any }>(`/auth/token`, {
-    method: 'POST',
-    body: JSON.stringify({ userId }),
+export async function signIn(email: string, password: string) {
+  const result = await request<AuthSession>('/v1/auth/login', {
+    method: 'POST', body: JSON.stringify({ email, password, surface: 'admin' })
   });
-
-  if (!result.error && result.data?.token) {
-    const session: AuthSession = {
-      token: result.data.token,
-      user: {
-        id: result.data.user.id,
-        displayName: result.data.user.displayName,
-        role: result.data.user.role,
-      },
-    };
-    setCurrentSession(session);
-    return { session };
+  if (!result.data?.token || !['ADMIN', 'OPERATOR'].includes(result.data.user?.role)) {
+    return { session: null, error: result.error ?? 'This account cannot access the Admin Dashboard.' };
   }
+  setCurrentSession(result.data);
+  return { session: result.data };
+}
 
-  // Local simulated fallback session for offline demo
-  const fallbackSession: AuthSession = {
-    token: 'simulated-demo-operator-token',
-    user: {
-      id: userId,
-      displayName: `Demo ${role}`,
-      role: role as any,
-    },
-  };
-  setCurrentSession(fallbackSession);
-  return { session: fallbackSession, error: result.error };
+export async function signOut() {
+  const result = await request('/v1/auth/logout', { method: 'POST' });
+  if (!result.error) setCurrentSession(null);
+  return result.error;
 }

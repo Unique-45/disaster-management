@@ -1,4 +1,4 @@
-import { Prisma, RescueAssignmentStatus, IncidentStatus, UserRole, type PrismaClient } from '@prisma/client';
+import { Prisma, RescueAssignmentStatus, IncidentStatus, VerificationStatus, UserRole, type PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../db/client.js';
 import type {
   CreateRescueTeamInput,
@@ -7,14 +7,13 @@ import type {
   ListRescueAssignmentsQuery,
   UpdateRescueAssignmentStatusInput
 } from '../validators/rescueAssignment.validator.js';
-import { NotFoundError, ForbiddenError, ValidationError } from '../utils/errors.js';
+import { ConflictError, NotFoundError, ForbiddenError, ValidationError } from '../utils/errors.js';
 import type { AuthUser } from '../types/auth.types.js';
 
 const ALLOWED_ASSIGNMENT_TRANSITIONS: Record<RescueAssignmentStatus, RescueAssignmentStatus[]> = {
   [RescueAssignmentStatus.UNASSIGNED]: [RescueAssignmentStatus.ASSIGNED],
   [RescueAssignmentStatus.ASSIGNED]: [
     RescueAssignmentStatus.ACKNOWLEDGED,
-    RescueAssignmentStatus.EN_ROUTE,
     RescueAssignmentStatus.CANCELLED,
     RescueAssignmentStatus.UNABLE_TO_RESPOND
   ],
@@ -44,8 +43,8 @@ export class RescueAssignmentService {
   }
 
   async createTeam(input: CreateRescueTeamInput, user: AuthUser) {
-    if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERATOR) {
-      throw new ForbiddenError('Only operators and administrators can create rescue teams');
+    if (user.role !== UserRole.ADMIN) {
+      throw new ForbiddenError('Only administrators can create rescue teams');
     }
 
     const team = await this.prisma.rescueTeam.create({
@@ -86,30 +85,17 @@ export class RescueAssignmentService {
       throw new ForbiddenError('Only coordinators (Operators/Admins) can assign rescue teams');
     }
 
-    // 2. Validate incident exists
-    const incident = await this.prisma.incidentReport.findUnique({
-      where: { id: incidentId }
-    });
-
-    if (!incident) {
-      throw new NotFoundError(`Incident '${incidentId}' not found`);
-    }
-
-    // 3. Validate rescue team exists and is active
-    const team = await this.prisma.rescueTeam.findUnique({
-      where: { id: input.rescueTeamId }
-    });
-
-    if (!team) {
-      throw new NotFoundError(`Rescue team '${input.rescueTeamId}' not found`);
-    }
-
-    if (!team.isActive) {
-      throw new ValidationError(`Rescue team '${team.name}' is currently inactive`);
-    }
-
-    // 4. Create assignment in transaction and advance incident status to ASSIGNED if currently VERIFIED
     const result = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${incidentId} FOR UPDATE`;
+      const incident = await tx.incidentReport.findUnique({ where: { id: incidentId } });
+      if (!incident) throw new NotFoundError('Incident not found.');
+      if (incident.status !== IncidentStatus.VERIFIED || incident.verificationStatus !== VerificationStatus.VERIFIED ||
+          incident.latitude === null || incident.longitude === null || !incident.locationSource ||
+          incident.locationSource === 'LAST_KNOWN') {
+        throw new ConflictError('Verify the incident and establish its location before assigning a team.');
+      }
+      const team = await tx.rescueTeam.findUnique({ where: { id: input.rescueTeamId } });
+      if (!team?.isActive) throw new ValidationError('Select an active rescue team.');
       const assignment = await tx.rescueAssignment.create({
         data: {
           id: input.id,
@@ -159,21 +145,16 @@ export class RescueAssignmentService {
     };
   }
 
-  async getAssignmentById(id: string) {
-    const assignment = await this.prisma.rescueAssignment.findUnique({
-      where: { id },
+  async getAssignmentById(id: string, caller?: AuthUser) {
+    const assignment = await this.prisma.rescueAssignment.findFirst({
+      where: { id, ...this.assignmentScope(caller) },
       include: {
         rescueTeam: true,
-        incident: {
-          select: {
-            id: true,
-            incidentType: true,
-            status: true,
-            severity: true,
-            latitude: true,
-            longitude: true
-          }
-        }
+        incident: { select: {
+          id: true, incidentType: true, status: true, severity: true,
+          description: true, latitude: true, longitude: true, locationSource: true,
+          createdAt: true, receivedAt: true, verificationStatus: true
+        } }
       }
     });
 
@@ -198,9 +179,9 @@ export class RescueAssignmentService {
     };
   }
 
-  async listAssignments(query: ListRescueAssignmentsQuery) {
+  async listAssignments(query: ListRescueAssignmentsQuery, caller?: AuthUser) {
     const limit = query.limit;
-    const whereClause: Prisma.RescueAssignmentWhereInput = {};
+    const whereClause: Prisma.RescueAssignmentWhereInput = { AND: [this.assignmentScope(caller)] };
 
     if (query.incidentId) {
       whereClause.incidentId = query.incidentId;
@@ -217,7 +198,7 @@ export class RescueAssignmentService {
       take: limit + 1,
       cursor: query.cursor ? { id: query.cursor } : undefined,
       skip: query.cursor ? 1 : 0,
-      orderBy: { assignedAt: 'desc' },
+      orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }],
       include: {
         rescueTeam: true
       }
@@ -225,8 +206,8 @@ export class RescueAssignmentService {
 
     let nextCursor: string | null = null;
     if (records.length > limit) {
-      const nextItem = records.pop();
-      nextCursor = nextItem ? nextItem.id : null;
+      records.pop();
+      nextCursor = records.at(-1)?.id ?? null;
     }
 
     const items = records.map((record) => ({
@@ -247,51 +228,59 @@ export class RescueAssignmentService {
     return { items, nextCursor };
   }
 
-  async updateAssignmentStatus(
-    id: string,
-    input: UpdateRescueAssignmentStatusInput,
-    user: AuthUser
-  ) {
-    // Citizens cannot update rescue assignment status
-    if (user.role === UserRole.CITIZEN) {
-      throw new ForbiddenError('Citizens cannot update rescue assignment status');
+  private assignmentScope(user?: AuthUser): Prisma.RescueAssignmentWhereInput {
+    if (user?.role === UserRole.ADMIN || user?.role === UserRole.OPERATOR) return {};
+    if (user?.role === UserRole.RESPONDER && user.rescueTeamId) {
+      return { rescueTeamId: user.rescueTeamId, status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] } };
     }
+    return { id: { in: [] } };
+  }
 
-    const assignment = await this.prisma.rescueAssignment.findUnique({
-      where: { id }
+  async updateAssignmentStatus(id: string, input: UpdateRescueAssignmentStatusInput, user: AuthUser, requestId?: string) {
+    const target = await this.prisma.rescueAssignment.findFirst({
+      where: { id, ...this.assignmentScope(user) }, select: { incidentId: true }
     });
-
-    if (!assignment) {
-      throw new NotFoundError(`Rescue assignment '${id}' not found`);
+    if (!target) throw new NotFoundError('Rescue assignment not found.');
+    if (user.role === UserRole.RESPONDER && input.status === 'CANCELLED') {
+      throw new ForbiddenError('Contact the coordinating authority to cancel an assignment.');
     }
-
-    const currentStatus = assignment.status;
-    const requestedStatus = input.status;
-
-    // Validate transition per docs/STATUS_LIFECYCLE.md
-    const allowed = ALLOWED_ASSIGNMENT_TRANSITIONS[currentStatus] || [];
-    if (!allowed.includes(requestedStatus)) {
-      throw new ValidationError(
-        `Invalid assignment transition: Cannot transition from '${currentStatus}' to '${requestedStatus}'. Allowed: [${allowed.join(', ')}]`
-      );
+    if (user.role !== UserRole.RESPONDER && input.status !== 'CANCELLED') {
+      throw new ForbiddenError('Only the assigned team can record acknowledgement and field progress.');
     }
-
-    const isCompleted = requestedStatus === RescueAssignmentStatus.COMPLETED;
-
-    const updated = await this.prisma.rescueAssignment.update({
-      where: { id },
-      data: {
-        status: requestedStatus,
-        completedAt: isCompleted ? new Date() : assignment.completedAt,
-        notes: input.notes ?? assignment.notes
+    return this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${target.incidentId} FOR UPDATE`;
+      const assignment = await tx.rescueAssignment.findFirst({
+        where: { id, ...this.assignmentScope(user) }, include: { incident: true }
+      });
+      if (!assignment) throw new NotFoundError('Rescue assignment not found.');
+      if (!ALLOWED_ASSIGNMENT_TRANSITIONS[assignment.status].includes(input.status)) {
+        throw new ConflictError('Refresh the assignment and choose an available status transition.');
       }
-    });
-
-    return {
-      id: updated.id,
-      status: updated.status,
-      completedAt: updated.completedAt ? updated.completedAt.toISOString() : null,
-      updatedAt: updated.updatedAt.toISOString()
-    };
+      if (assignment.incident.status !== 'ASSIGNED' && assignment.incident.status !== 'IN_PROGRESS') {
+        throw new ConflictError('This incident is no longer active for field updates.');
+      }
+      const updated = await tx.rescueAssignment.update({
+        where: { id },
+        data: {
+          status: input.status, completedAt: input.status === 'COMPLETED' ? new Date() : null,
+          notes: input.notes ?? assignment.notes
+        }
+      });
+      const previousStatus = assignment.incident.status;
+      const nextStatus = input.status === 'EN_ROUTE' || input.status === 'ON_SCENE' ? IncidentStatus.IN_PROGRESS
+        : input.status === 'CANCELLED' || input.status === 'UNABLE_TO_RESPOND' ? IncidentStatus.VERIFIED : previousStatus;
+      if (nextStatus !== previousStatus) {
+        await tx.incidentReport.update({ where: { id: target.incidentId }, data: { status: nextStatus } });
+      }
+      await tx.incidentStatusHistory.create({
+        data: {
+          incidentId: target.incidentId, previousStatus, newStatus: nextStatus,
+          changedByUserId: user.id, requestId,
+          reason: `Team update: ${input.status}${input.notes ? ` — ${input.notes}` : ''}`
+        }
+      });
+      return { id: updated.id, status: updated.status, updatedAt: updated.updatedAt.toISOString(),
+        completedAt: updated.completedAt?.toISOString() ?? null };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
   }
 }

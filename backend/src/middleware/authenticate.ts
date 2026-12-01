@@ -1,13 +1,15 @@
 import type { RequestHandler } from 'express';
 import type { UserRole } from '@prisma/client';
-import { verifyToken } from '../utils/token.js';
+import { getPrismaClient } from '../db/client.js';
+import { resolveSession } from '../services/session.service.js';
 
-export const optionalAuthenticate: RequestHandler = (req, res, next) => {
+export const optionalAuthenticate: RequestHandler = async (req, res, next) => {
   const authHeader = req.header('authorization');
   if (!authHeader) {
     return next();
   }
 
+  res.setHeader('Cache-Control', 'no-store');
   const parts = authHeader.split(' ');
   if (parts.length !== 2 || parts[0]?.toLowerCase() !== 'bearer') {
     return res.status(401).json({
@@ -35,19 +37,10 @@ export const optionalAuthenticate: RequestHandler = (req, res, next) => {
   }
 
   try {
-    const user = verifyToken(token);
-    req.user = user;
+    req.user = await resolveSession(req.app.locals.prismaClient ?? getPrismaClient(), token);
     next();
   } catch (error) {
-    return res.status(401).json({
-      success: false,
-      error: {
-        code: 'UNAUTHORIZED',
-        message: 'Invalid or expired authorization token',
-        details: []
-      },
-      requestId: res.locals.requestId
-    });
+    next(error);
   }
 };
 

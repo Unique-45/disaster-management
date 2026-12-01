@@ -18,6 +18,8 @@ import 'package:mobile_app/services/photo_service.dart';
 import 'package:mobile_app/services/speech_service.dart';
 
 void main() {
+  const createdIncidentId = '550e8400-e29b-41d4-a716-446655440100';
+  const replayIncidentId = '550e8400-e29b-41d4-a716-446655440777';
   late Directory tempDir;
   late File storeFile;
   late FileReportStore localStore;
@@ -52,8 +54,8 @@ void main() {
         'success': true,
         'data': customResponseData ??
             {
-              'incident_id': 'srv-inc-100',
-              'reportId': 'srv-inc-100',
+              'incident_id': createdIncidentId,
+              'reportId': createdIncidentId,
               'status': 'RECEIVED',
               'receivedAt': DateTime.now().toUtc().toIso8601String(),
               'duplicate': false,
@@ -61,7 +63,8 @@ void main() {
         'requestId': 'req-test-uuid',
       };
 
-      return http.Response(jsonEncode(responseBody), statusCode);
+      return http.Response(jsonEncode(responseBody), statusCode,
+          headers: {'x-request-id': 'req-test-uuid'});
     });
   }
 
@@ -99,7 +102,7 @@ void main() {
 
       final result = controller.submissionResult!;
       expect(result.syncState, SyncState.serverAcknowledged);
-      expect(result.incidentId, 'srv-inc-100');
+      expect(result.incidentId, createdIncidentId);
       expect(result.verificationStatus, VerificationStatus.unverified);
       expect(repo.currentPendingSyncCount, 0);
     });
@@ -140,6 +143,7 @@ void main() {
       expect(result.syncState, SyncState.pending);
       expect(result.syncState.label, 'Waiting to sync');
       expect(result.incidentId, isNull);
+      expect(result.serverReceivedAt, isNull);
       expect(repo.currentPendingSyncCount, 1);
     });
 
@@ -288,7 +292,7 @@ void main() {
       expect(repo.currentPendingSyncCount, 1);
 
       // Now user toggles connection simulation from OFFLINE to ONLINE in settings
-      homeController.setConnectivity(ConnectivityStatus.online);
+      await homeController.setConnectivity(ConnectivityStatus.online);
 
       // Let async syncPendingReports complete
       await pumpEventQueue();
@@ -302,7 +306,7 @@ void main() {
 
       final myReports = await repo.getMyReports();
       expect(myReports.first.syncState, SyncState.serverAcknowledged);
-      expect(myReports.first.incidentId, 'srv-inc-100');
+      expect(myReports.first.incidentId, createdIncidentId);
       expect(repo.currentPendingSyncCount, 0);
     });
 
@@ -312,8 +316,8 @@ void main() {
       // Backend returns duplicate: true on repeated submission per API.md and OFFLINE_SYNC.md
       final mockClient = createMockHttpClient(
         customResponseData: {
-          'incident_id': 'srv-inc-777',
-          'reportId': 'srv-inc-777',
+          'incident_id': replayIncidentId,
+          'reportId': replayIncidentId,
           'status': 'RECEIVED',
           'receivedAt': '2026-11-01T02:00:00.000Z',
           'duplicate': true,
@@ -344,7 +348,7 @@ void main() {
       final firstResult = await repo.createReport(report);
       expect(httpCallCount, 1);
       expect(firstResult.syncState, SyncState.serverAcknowledged);
-      expect(firstResult.incidentId, 'srv-inc-777');
+      expect(firstResult.incidentId, replayIncidentId);
 
       // Second sync (e.g. repeated sync or retry)
       await repo.retrySyncReport('client-idempotent-uuid-777');
@@ -360,7 +364,7 @@ void main() {
       final myReports = await repo.getMyReports();
       expect(myReports.length, 1);
       expect(myReports.first.clientReportId, 'client-idempotent-uuid-777');
-      expect(myReports.first.incidentId, 'srv-inc-777');
+      expect(myReports.first.incidentId, replayIncidentId);
       expect(myReports.first.syncState, SyncState.serverAcknowledged);
       expect(repo.currentPendingSyncCount, 0);
     });
@@ -424,6 +428,8 @@ void main() {
         expect(loaded.type, EmergencyType.buildingCollapse);
         expect(loaded.severity, Severity.critical);
         expect(loaded.syncState, SyncState.pending);
+        expect(loaded.incidentId, isNull);
+        expect(loaded.serverReceivedAt, isNull);
         expect(loaded.syncState.label, 'Waiting to sync');
         expect(loaded.location, isNotNull);
         expect(loaded.location!.latitude, 28.6139);

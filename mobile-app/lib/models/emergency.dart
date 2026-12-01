@@ -122,6 +122,10 @@ enum VerificationStatus {
 enum IncidentStatus {
   reported,
   underVerification,
+  verified,
+  assigned,
+  rejected,
+  duplicate,
   helpRequested,
   helpOffered,
   helpInProgress,
@@ -133,7 +137,11 @@ enum IncidentStatus {
 
   String get label => switch (this) {
     IncidentStatus.reported => 'Reported',
-    IncidentStatus.underVerification => 'Under Verification',
+    IncidentStatus.underVerification => 'Under Review',
+    IncidentStatus.verified => 'Verified',
+    IncidentStatus.assigned => 'Team Assigned',
+    IncidentStatus.rejected => 'Rejected',
+    IncidentStatus.duplicate => 'Duplicate',
     IncidentStatus.helpRequested => 'Help Requested',
     IncidentStatus.helpOffered => 'Help Offered',
     IncidentStatus.helpInProgress => 'Rescue in Progress',
@@ -147,13 +155,19 @@ enum IncidentStatus {
   static IncidentStatus fromString(String? value) {
     if (value == null) return IncidentStatus.reported;
     return switch (value.toUpperCase()) {
-      'REPORTED' => IncidentStatus.reported,
-      'UNDER_VERIFICATION' => IncidentStatus.underVerification,
+      'REPORTED' || 'RECEIVED' => IncidentStatus.reported,
+      'UNDER_VERIFICATION' ||
+      'UNDER_REVIEW' => IncidentStatus.underVerification,
+      'VERIFIED' => IncidentStatus.verified,
+      'ASSIGNED' => IncidentStatus.assigned,
+      'REJECTED' => IncidentStatus.rejected,
+      'DUPLICATE' => IncidentStatus.duplicate,
       'HELP_REQUESTED' => IncidentStatus.helpRequested,
       'HELP_OFFERED' => IncidentStatus.helpOffered,
-      'HELP_IN_PROGRESS' => IncidentStatus.helpInProgress,
+      'HELP_IN_PROGRESS' || 'IN_PROGRESS' => IncidentStatus.helpInProgress,
       'RESOLUTION_REPORTED' => IncidentStatus.resolutionReported,
-      'RESOLUTION_CONFIRMED' => IncidentStatus.resolutionConfirmed,
+      'RESOLUTION_CONFIRMED' ||
+      'RESOLVED' => IncidentStatus.resolutionConfirmed,
       'CANCELLED' => IncidentStatus.cancelled,
       'EXPIRED' => IncidentStatus.expired,
       _ => IncidentStatus.unknown,
@@ -163,6 +177,10 @@ enum IncidentStatus {
   String toApiString() => switch (this) {
     IncidentStatus.reported => 'REPORTED',
     IncidentStatus.underVerification => 'UNDER_VERIFICATION',
+    IncidentStatus.verified => 'VERIFIED',
+    IncidentStatus.assigned => 'ASSIGNED',
+    IncidentStatus.rejected => 'REJECTED',
+    IncidentStatus.duplicate => 'DUPLICATE',
     IncidentStatus.helpRequested => 'HELP_REQUESTED',
     IncidentStatus.helpOffered => 'HELP_OFFERED',
     IncidentStatus.helpInProgress => 'HELP_IN_PROGRESS',
@@ -176,6 +194,7 @@ enum IncidentStatus {
 
 class EmergencyReport {
   final String clientReportId;
+  final bool isQuickSos;
   final String? incidentId; // Server assigned ID after acknowledgement
   final EmergencyType type;
   final Severity severity;
@@ -193,6 +212,7 @@ class EmergencyReport {
 
   const EmergencyReport({
     required this.clientReportId,
+    this.isQuickSos = false,
     this.incidentId,
     required this.type,
     required this.severity,
@@ -228,6 +248,7 @@ class EmergencyReport {
   }) {
     return EmergencyReport(
       clientReportId: clientReportId ?? this.clientReportId,
+      isQuickSos: isQuickSos,
       incidentId: incidentId ?? this.incidentId,
       type: type ?? this.type,
       severity: severity ?? this.severity,
@@ -241,7 +262,9 @@ class EmergencyReport {
       verificationStatus: verificationStatus ?? this.verificationStatus,
       incidentStatus: incidentStatus ?? this.incidentStatus,
       serverReceivedAt: serverReceivedAt ?? this.serverReceivedAt,
-      lastErrorCode: lastErrorCode ?? this.lastErrorCode,
+      lastErrorCode: syncState == SyncState.serverAcknowledged
+          ? null
+          : lastErrorCode ?? this.lastErrorCode,
     );
   }
 
@@ -249,6 +272,7 @@ class EmergencyReport {
   Map<String, dynamic> toJson() {
     return {
       'client_report_id': clientReportId,
+      if (isQuickSos) 'is_quick_sos': true,
       'incident_id': incidentId,
       'type': type.toApiString(),
       'severity': severity.toApiString(),
@@ -283,6 +307,7 @@ class EmergencyReport {
   factory EmergencyReport.fromJson(Map<String, dynamic> json) {
     return EmergencyReport(
       clientReportId: json['client_report_id'] as String,
+      isQuickSos: json['is_quick_sos'] == true,
       incidentId: json['incident_id'] as String?,
       type: EmergencyType.fromString(json['type'] as String?),
       severity: Severity.fromString(json['severity'] as String?),

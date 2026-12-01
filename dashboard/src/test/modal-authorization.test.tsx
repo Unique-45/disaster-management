@@ -19,14 +19,13 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
     incidentType: 'FLOOD',
     severity: 'CRITICAL',
     status: 'RECEIVED',
-    verified: false,
     verificationStatus: 'UNVERIFIED',
     latitude: 19.076,
     longitude: 72.8777,
-    source: 'MOBILE_APP',
+    clientSubmissionId: 'client-demo-1',
+    locationSource: 'GPS',
+    freshness: 'LIVE',
     createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    syncStatus: 'SYNCED',
   };
 
   beforeEach(() => {
@@ -36,19 +35,19 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
         {
           id: 'hist-1',
           incidentId: 'inc-test-1',
-          fromStatus: null,
-          toStatus: 'RECEIVED',
+          previousStatus: null,
+          newStatus: 'RECEIVED',
           changedByUserId: 'usr-1',
           changedByUser: {
             id: 'usr-1',
             displayName: 'System Ingest',
-            role: 'SYSTEM',
+            role: 'OPERATOR',
           },
           reason: 'Initial report submission',
           createdAt: new Date().toISOString(),
         },
       ],
-      total: 1,
+      isLive: true,
     });
     vi.mocked(api.getRescueTeams).mockResolvedValue({
       teams: [
@@ -56,11 +55,11 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
           id: 'team-1',
           name: 'NDRF Alpha Unit',
           status: 'AVAILABLE',
-          teamType: 'FLOOD_RESCUE',
+          teamType: 'GENERAL',
           capacity: 10,
         },
       ],
-      total: 1,
+      isLive: true,
     });
   });
 
@@ -84,10 +83,10 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
     });
   });
 
-  it('allows OPERATOR to update status and dispatch rescue teams', async () => {
+  it('allows an Operator to put a received report under review', async () => {
     vi.mocked(api.updateIncidentStatus).mockResolvedValue({
       success: true,
-      incident: { ...mockIncident, status: 'VERIFIED', verified: true },
+      data: { ...mockIncident, status: 'UNDER_REVIEW' },
     });
     vi.mocked(api.createRescueAssignment).mockResolvedValue({
       success: true,
@@ -111,7 +110,7 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
     // Select status dropdown (first combobox)
     const comboboxes = screen.getAllByRole('combobox');
     const statusSelect = comboboxes[0];
-    fireEvent.change(statusSelect, { target: { value: 'VERIFIED' } });
+    fireEvent.change(statusSelect, { target: { value: 'UNDER_REVIEW' } });
 
     const updateButton = screen.getByRole('button', { name: /Update Status/i });
     expect(updateButton).not.toBeDisabled();
@@ -119,7 +118,7 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
     fireEvent.click(updateButton);
 
     await waitFor(() => {
-      expect(api.updateIncidentStatus).toHaveBeenCalledWith('inc-test-1', 'VERIFIED', undefined);
+      expect(api.updateIncidentStatus).toHaveBeenCalledWith('inc-test-1', 'UNDER_REVIEW', undefined);
       expect(onStatusUpdated).toHaveBeenCalled();
     });
   });
@@ -145,8 +144,8 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
   it('displays warning when coordinates are missing or unmapped', () => {
     const unmappedIncident: IncidentReport = {
       ...mockIncident,
-      latitude: 0,
-      longitude: 0,
+      latitude: null,
+      longitude: null,
     };
 
     render(
@@ -159,7 +158,7 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
     );
 
     expect(
-      screen.getByText(/Unmapped Coordinates \(missing or lat 0, lng 0\)/i)
+      screen.getByText(/Location unavailable/i)
     ).toBeInTheDocument();
   });
 });

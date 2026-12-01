@@ -1,4 +1,20 @@
 import 'dotenv/config';
+import { isIP } from 'node:net';
+
+export function loadRegistrationConfig(env: NodeJS.ProcessEnv = process.env) {
+  const requested = env.A4_PUBLIC_REGISTRATION_ENABLED === 'true';
+  const encodedKey = env.A4_ABUSE_HMAC_KEY ?? '';
+  const hmacKey = /^[a-f0-9]{64}$/i.test(encodedKey) ? Buffer.from(encodedKey, 'hex') : undefined;
+  const proxyList = env.A4_TRUSTED_PROXIES?.trim();
+  const trustedProxies = proxyList ? proxyList.split(',').map(value => value.trim()) : [];
+  const validProxies = trustedProxies.every(entry => {
+    const [address, prefix, extra] = entry.split('/');
+    const family = isIP(address);
+    return family !== 0 && !address.includes('%') && extra === undefined && (prefix === undefined ||
+      (/^\d{1,3}$/.test(prefix) && Number(prefix) >= 1 && Number(prefix) <= (family === 4 ? 32 : 128)));
+  });
+  return { requested, hmacKey, trustedProxies: validProxies ? trustedProxies : [], validProxies };
+}
 
 export type Environment = 'development' | 'test' | 'production';
 

@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start -p 3001",
     "lint": "next lint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:rescue": "next dev rescue-dashboard -p 3002",
+    "build:rescue": "next build rescue-dashboard",
+    "start:rescue": "next start rescue-dashboard -p 3002"
   },
   "dependencies": {
     "next": "^14.2.15",

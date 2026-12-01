@@ -34,13 +34,13 @@ Plan contract checks across mobile-to-backend, backend-to-database, backend-to-r
 
 ### 4.3 End-to-end testing
 
-Plan end-to-end coverage for online report submission through authorized dashboard display, including timestamps and server acknowledgement; status update is a separate workflow to verify where it is in scope. Displaying a received report does not require it to be verified, assigned, dispatched, or resolved unless an approved requirement explicitly says otherwise. Acknowledgement must not be reported as verification, dispatch, or resolution. See case outlines derived from the root checklist in `TEST_CASES.md`.
+Plan end-to-end coverage for bounded standard-report fixtures through a validated committed receipt and authorized dashboard/status readback. Status updates remain a separate workflow in their assigned scope. Displaying a received report does not require it to be verified, assigned, dispatched, or resolved unless an approved requirement explicitly says otherwise. Acknowledgement must not be reported as verification, dispatch, or resolution. See case outlines derived from the root checklist in `TEST_CASES.md`.
 
 ### 4.4 Offline and synchronisation testing
 
 Cover offline report creation, local state, retry, duplicate submissions, timeout ambiguity, and later server acknowledgement. Native mobile storage uses JSON files and can fall back to a system temporary directory; file errors may be suppressed. Flutter Web uses in-memory storage, which is not durable across reloads. Do not assume restart persistence on every platform, automatic/background sync, or exactly-once delivery. The inspected mobile flow retries reports individually through the normal report endpoint; it does not call the backend batch-sync endpoint.
 
-Keep client states such as pending/local-only/retry-required/server-acknowledged distinct from backend incident statuses and any batch item `syncStatus`. `serverAcknowledged` is a client-side delivery state indicating that the client handled a successful server response; it does not mean the incident has been verified, assigned, dispatched, or resolved. Use the applicable client and API contract rather than inventing a unified status enum.
+Keep client states such as pending/local-only/retry-required/server-acknowledged distinct from backend incident statuses and any batch item `syncStatus`. `serverAcknowledged` is a client-side delivery state requiring the validated committed backend receipt defined by the approved contract; it does not mean the incident has been verified, assigned, dispatched, or resolved. Use the applicable client and API contract rather than inventing a unified status enum.
 
 ### 4.5 Bluetooth testing
 
@@ -96,6 +96,14 @@ Only [TEST_REPORT.md](TEST_REPORT.md) may record observed outcomes. No checklist
 Before execution, record the selected application/source revisions, build identifiers where available, platform/device and configuration, test account roles, dependencies required for the case, and whether each service is real, mocked, or unavailable. The approved test environment and toolchain are not specified by this plan and must not be inferred.
 
 Prerequisites include agreed API and status contracts; authorized test identities and role setup; isolated, non-production data; a repeatable routing graph/scenario where required; and explicit platform/network conditions. Meaningful protected-endpoint authorization testing depends on resolving or explicitly containing the `/auth/token` credential-verification weakness. Bluetooth real-device prerequisites apply only after production transport and protocol decisions. Record database state and migration provenance; do not apply migrations as part of this plan.
+
+### Phase 1 environment and verification sequence
+
+Before P1B-01/02, record early G-09 owner approval for a disposable isolated MySQL target, authorized connection/access reference, synthetic or specifically approved legacy fixtures and provenance, preservation safeguards and responsible reviewers. Record the target identity and permissions and future redacted authorized probe evidence. If the target is unavailable, wrong or unapproved, stop DB-dependent work and record the blocker. G-05 separately governs exact migration review, rehearsal and application. This plan establishes no connection or execution evidence.
+
+P1E-01 later builds the integrated harness with browser/device targets, approved mailbox, fixture manifest and fail-closed runner controls. P1E-02 uses the harness to execute every case mapped in the [31-row Phase 1 matrix](../project-overview/PHASE_1_IMPLEMENTATION_PLAN.md#5-requirement-to-task-traceability). P1E-03 consolidates actual results against those same 31 acceptance criteria. Record denied or missing prerequisites, failures and skips in [TEST_REPORT.md](TEST_REPORT.md) when authorized.
+
+The receipt oracle in [TC-MOB-001 and TC-P1-043](TEST_CASES.md#tc-mob-001--citizen-online-report-submission) separates verified local durable save, pending retry, request transmission, validated backend receipt, committed persistence and authorized status readback. A generic 2xx provides no commitment proof. Use TC-P1-041 for server-side and UI isolation of existing out-of-scope paths, and TC-P1-042 for staged audit and recovery acceptance.
 
 ## 7. Test data and scenario preparation
 

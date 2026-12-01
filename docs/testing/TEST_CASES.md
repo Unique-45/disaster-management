@@ -25,8 +25,8 @@ Use synthetic or otherwise authorized test data. Record the revision, environmen
 - **Priority:** High (proposed)
 - **Preconditions:** Approved non-production environment; valid test payload; backend/API and authorized dashboard available; test identity/authentication setup approved for the route used.
 - **Test Data:** Synthetic report with unique client submission ID, valid incident type, description, coordinates, and creation timestamp.
-- **Test Steps:** 1. Submit the report in the mobile client. 2. Record the response and client state. 3. Locate the report through an endpoint and identity/authorization path supported by the selected source revision. 4. Compare IDs and timestamps.
-- **Expected Result:** The client records server acknowledgement only after handling a successful response; the server-created report is discoverable with the contract-defined status and timestamps. Display does not require verification, assignment, dispatch, or resolution unless an approved requirement says otherwise.
+- **Test Steps:** 1. Submit the synthetic report in the isolated client. 2. Record transmission separately and validate the receipt fields against the approved contract. 3. Check the committed MySQL row and initial history in the approved target. 4. Read status with the authorized account and compare central ID, server receipt time and status.
+- **Expected Result:** Show backend received only after validating the approved receipt envelope, logical submission ID, persisted central report ID, committed state, server-generated receipt timestamp and replay outcome. Confirm committed persistence in the isolated backend and perform a separate authorized status readback. A generic HTTP 2xx, transmission, local timestamp or local ID alone provides no acknowledgement. Run the negative variants in TC-P1-043.
 - **Dependencies and Limitations:** Select an endpoint and identity/authorization setup actually supported by the selected source revision; do not assume a dashboard route or permission not established there. Source-level integration is not runtime proof. `/auth/token` does not show user-held credential verification; do not treat it as production login. See TC-API-011 and TC-SEC-022.
 - **Execution Status:** Not Executed
 
@@ -62,7 +62,7 @@ Use synthetic or otherwise authorized test data. Record the revision, environmen
 - **Preconditions:** Supported app build; repository offline state can be set using the approved test setup; local store configuration recorded.
 - **Test Data:** Synthetic report with stable client ID.
 - **Test Steps:** 1. Set the app/repository offline using the approved setup. 2. Create a report. 3. Inspect returned client state and pending count. 4. Confirm no server receipt is recorded for this offline branch.
-- **Expected Result:** The inspected flow marks the report pending (including its offline queue reason) and attempts local upsert without issuing the report HTTP request. This is local state, not server acknowledgement.
+- **Expected Result:** The offline branch transmits nothing and records no backend receipt. Show locally saved/pending retry only after a verified durable write and readback for the supported target. An unavailable or failed store must show that the report was not delivered and was not saved.
 - **Dependencies and Limitations:** `_isOnline` is app/repository state; an OS connectivity monitor is not established. Durability depends on TC-OFF-005/006.
 - **Execution Status:** Not Executed
 
@@ -76,7 +76,7 @@ Use synthetic or otherwise authorized test data. Record the revision, environmen
 - **Preconditions:** Approved native build and platform; selected file path/fallback recorded; synthetic data only.
 - **Test Data:** Synthetic report containing a stable client ID and representative supported fields; test both configured path and applicable fallback only if authorized and available.
 - **Test Steps:** 1. Save a pending report. 2. Reload through the store/repository. 3. Compare restored fields/state. 4. Exercise a controlled unavailable/unwritable path only in an isolated test setup and observe error handling.
-- **Expected Result:** If writes succeed, JSON data can be loaded according to the implementation. Record separately whether failure is surfaced; do not infer durable save from an in-memory result.
+- **Expected Result:** Verify durable save by reading the stored record after the applicable restart. A failed write must produce a visible failure and no saved/pending-retry claim. An in-memory object or queue return value provides no durability evidence.
 - **Dependencies and Limitations:** Native store uses JSON files; Android can fall back from app files to `Directory.systemTemp`. Read/write errors may be suppressed. Encryption at rest and secure deletion are not established.
 - **Execution Status:** Not Executed
 
@@ -100,7 +100,7 @@ Use synthetic or otherwise authorized test data. Record the revision, environmen
 - **Preconditions:** A pending synthetic report is available; repository is marked online; backend is reachable; approved test identity setup for endpoint access.
 - **Test Data:** Existing stable client report ID and otherwise contract-valid report.
 - **Test Steps:** 1. Invoke the individual retry operation. 2. Observe request path and payload ID. 3. Record HTTP response and local state. 4. Compare local delivery state with backend incident status/verification fields.
-- **Expected Result:** The inspected client retries through the normal `/api/emergencies` report path; a handled successful response may set client state to `serverAcknowledged`. This does not mean verified, assigned, dispatched, or resolved.
+- **Expected Result:** Retry with the same scoped submission ID through the approved report route. Show backend received only with the validated committed receipt in TC-MOB-001. Confirm one committed record and authorized status readback. A generic 2xx leaves delivery unconfirmed. Receipt, status, assignment, dispatch and resolution are distinct.
 - **Dependencies and Limitations:** No automatic/background retry is established. The mobile client does not call the backend batch-sync API.
 - **Execution Status:** Not Executed
 
@@ -112,7 +112,7 @@ Use synthetic or otherwise authorized test data. Record the revision, environmen
 - **Preconditions:** Isolated non-production setup capable of reproducing a response timeout without corrupting shared data; backend and client revisions recorded.
 - **Test Data:** Synthetic report with stable ID reused for any retry.
 - **Test Steps:** 1. Submit the report under a controlled timeout scenario. 2. Record client state and whether server persistence can be independently inspected. 3. If an approved retry procedure is available, retry with the same ID. 4. Compare resulting server records and response.
-- **Expected Result:** Client failure to receive a response is not treated as proof the backend did not store the report. Compatible repeated IDs should follow documented idempotency/conflict behavior; do not claim exactly-once delivery.
+- **Expected Result:** After a lost response, keep delivery unconfirmed. Use the same scoped submission ID for retry. Reconcile the original committed receipt and one stored record, or show the approved conflict. A durable local save, when proved, remains distinct from pending synchronization and backend receipt.
 - **Dependencies and Limitations:** Test setup and exact behavior depend on API revision. Backend duplicate comparison is limited; changed-content semantics beyond documented checks require contract/owner confirmation.
 - **Execution Status:** Not Executed
 
@@ -186,7 +186,7 @@ Use synthetic or otherwise authorized test data. Record the revision, environmen
 - **Preconditions:** Isolated non-production database with documented schema/revision; API and test identity available as required.
 - **Test Data:** Synthetic valid report; invalid coordinate/type/required-field variants; unique client submission IDs.
 - **Test Steps:** 1. Submit valid data. 2. Read it back using the documented API. 3. Submit invalid cases. 4. Confirm rejected input is not treated as a created report. 5. Record persistence and error behavior.
-- **Expected Result:** Valid data follows the documented create/read contract; invalid values are rejected by the applicable validator; creation and initial history are handled as documented. Do not infer unlisted database fields or behavior.
+- **Expected Result:** Valid data produces a committed report and initial history in the approved isolated database, with IDs and server receipt time matching TC-MOB-001. Invalid data produces no committed record or receipt. Verify authorized readback separately.
 - **Dependencies and Limitations:** This case does not run or verify migrations. Migration tests require a separately authorized environment and procedure; migration state is otherwise unknown.
 - **Execution Status:** Not Executed
 
@@ -535,3 +535,29 @@ The following cases close documentation coverage gaps found in the audit. Every 
 | Receipt/state safety | TC-OFF-007–009, TC-STATE-036 |
 | Reward/appeal | TC-REWARD-037–038 |
 | Observability/recovery | TC-OBS-039, TC-OPS-040 |
+
+
+## 16. Phase 1 authorization-review cases
+
+These planned cases use SRS 1.2 and the [Phase 1 evidence matrix](../project-overview/PHASE_1_IMPLEMENTATION_PLAN.md#5-requirement-to-task-traceability). Execute only under the applicable owner approvals. P1E-02 runs the required cases and P1E-03 consolidates evidence for each mapped ID. Existing Phase 2 and later case IDs remain in their assigned scope.
+
+### TC-P1-041 — Phase 2 operational path isolation
+
+- **Preconditions** — G-04 and G-09-approved Phase 1 targets, synthetic identities and records, route/alias inventory, and server-side scope controls. Use isolated test sinks for downstream effects.
+- **Cases** — Attempt operational assignment as a Citizen, an out-of-grant operational action as an Operator, and a later-phase action as Admin outside the authorized Phase 1 slice. Include anonymous and invalid-credential direct requests and valid but insufficiently privileged roles. Exercise existing aliases for operational assignment/dispatch, assistance writes outside the foundation slice, Quick SOS, responder writes and resolution as applicable to the inventoried routes. Exercise the corresponding client controls and direct API calls independently.
+- **Expected evidence** — Contract-defined denials, zero operational writes and zero downstream dispatch or delivery events. Allowed synthetic assignment read/control fixtures remain isolated and clearly labelled. Recommendations, actual assignments, dispatch and rescue remain distinct. Review redacted HTTP/UI results, before/after data counts and downstream test-sink results.
+- **Status** — Not Executed.
+
+### TC-P1-042 — Audit and recovery activation
+
+- **Stage A** — In isolated synthetic fixtures, verify that Admin precise-location access and connected recovery remain closed. Check authorization denials, minimal field projections and protected error behavior. Record interim evidence without final acceptance.
+- **Stage B** — After P1B-06 connects approved audit and throttling under G-06, exercise allowed reads, unauthorized attempts, dependency and audit failure, verified-email recovery, reset quota boundaries and attempted reuse. Use only approved targets and test mailbox.
+- **Expected evidence** — Protected records show actor, action, resource, timestamp, allowed field classification and outcome for permitted, denied and failed actions where required. No token, credential or unnecessary coordinates appear. Reset quotas and negative outcomes are attributable. An unavailable audit dependency keeps affected paths closed. Both stages are required for final P1A-05/P1B-03 acceptance.
+- **Status** — Not Executed.
+
+### TC-P1-043 — Committed receipt and outage negatives
+
+- **Preconditions** — G-04-approved receipt/error contract and G-09 isolated fixture environment, with instrumented persistence and local-store fixtures.
+- **Cases** — Compare a valid committed receipt with a generic or malformed 2xx, missing/mismatched IDs, absent or invalid server timestamp, missing committed state or replay evidence, backend failure with durable local write, backend failure with local write failure, and a lost response after possible commit.
+- **Expected evidence** — Only a validated receipt with matching committed identity and server metadata allows backend received, with independent committed-row proof and subsequent authorized status readback. Durable local write/readback supports a separate locally saved and pending retry state. Failed local persistence during backend failure shows not delivered without a saved or server-acknowledged claim. A possible commit after response loss remains unconfirmed until same-key reconciliation. Capture sanitized UI/API evidence and database or fixture state.
+- **Status** — Not Executed.

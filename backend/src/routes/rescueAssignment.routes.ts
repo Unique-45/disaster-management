@@ -8,13 +8,15 @@ export function createRescueAssignmentRouter(service?: RescueAssignmentService):
   const router = Router();
   const controller = new RescueAssignmentController(service);
 
+  const operational = [optionalAuthenticate, requireAuth, authorize(UserRole.ADMIN, UserRole.OPERATOR, UserRole.RESPONDER)];
+
   // Rescue Teams
-  router.get('/rescue-teams', controller.listTeams);
+  router.get('/rescue-teams', optionalAuthenticate, requireAuth, authorize(UserRole.ADMIN, UserRole.OPERATOR), controller.listTeams);
   router.post(
     '/rescue-teams',
     optionalAuthenticate,
     requireAuth,
-    authorize(UserRole.ADMIN, UserRole.OPERATOR),
+    authorize(UserRole.ADMIN),
     controller.createTeam
   );
 
@@ -26,8 +28,8 @@ export function createRescueAssignmentRouter(service?: RescueAssignmentService):
     authorize(UserRole.ADMIN, UserRole.OPERATOR),
     controller.createAssignment
   );
-  router.get('/rescue-assignments', optionalAuthenticate, controller.listAssignments);
-  router.get('/rescue-assignments/:id', optionalAuthenticate, controller.getAssignmentById);
+  router.get('/rescue-assignments', ...operational, controller.listAssignments);
+  router.get('/rescue-assignments/:id', ...operational, controller.getAssignmentById);
   router.patch(
     '/rescue-assignments/:id/status',
     optionalAuthenticate,
@@ -43,7 +45,7 @@ export function createRescueAssignmentRouter(service?: RescueAssignmentService):
     authorize(UserRole.ADMIN, UserRole.OPERATOR),
     controller.createAssignment
   );
-  router.get('/reports/:id/assignments', optionalAuthenticate, controller.listAssignments);
+  router.get('/reports/:id/assignments', ...operational, controller.listAssignments);
 
   router.post(
     '/incidents/:id/assignments',
@@ -52,7 +54,7 @@ export function createRescueAssignmentRouter(service?: RescueAssignmentService):
     authorize(UserRole.ADMIN, UserRole.OPERATOR),
     controller.createAssignment
   );
-  router.get('/incidents/:id/assignments', optionalAuthenticate, controller.listAssignments);
+  router.get('/incidents/:id/assignments', ...operational, controller.listAssignments);
 
   return router;
 }

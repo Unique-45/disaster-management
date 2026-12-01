@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import request from 'supertest';
 import { IncidentStatus, VerificationStatus, IncidentType, SeverityLevel } from '@prisma/client';
-import { createApp } from '../src/app.js';
+import { createTestApp as createApp, reportFixture } from './helpers/sessions.js';
 import { IncidentService } from '../src/services/incident.service.js';
 
 function createMockPrisma() {
@@ -10,7 +10,9 @@ function createMockPrisma() {
   const historyStore: any[] = [];
 
   const mockPrisma: any = {
+    $queryRaw: async () => [],
     incidentReport: {
+      count: async () => 0,
       findUnique: async ({ where }: any) => {
         return store.find(r => r.clientSubmissionId === where.clientSubmissionId || r.id === where.id) || null;
       },
@@ -42,6 +44,7 @@ function createMockPrisma() {
           description: data.description,
           latitude: data.latitude,
           longitude: data.longitude,
+          locationAccuracyMeters: data.locationAccuracyMeters ?? null,
           severity: data.severity || SeverityLevel.UNKNOWN,
           status: data.status || IncidentStatus.RECEIVED,
           verificationStatus: data.verificationStatus || VerificationStatus.UNVERIFIED,
@@ -88,7 +91,7 @@ test('Incident API: Successfully creates new report (POST /api/reports)', async 
   };
 
   const response = await request(app)
-    .post('/api/reports')
+    .post('/api/reports').set('Authorization', `Bearer ${reportFixture}`)
     .send(payload);
 
   assert.equal(response.status, 201);
@@ -116,12 +119,12 @@ test('Incident API: Idempotent duplicate retry with identical ID returns 200 wit
   };
 
   // First request: creates report
-  const first = await request(app).post('/api/reports').send(payload);
+  const first = await request(app).post('/api/reports').send(payload).set('Authorization', `Bearer ${reportFixture}`);
   assert.equal(first.status, 201);
   assert.equal(first.body.data.duplicate, false);
 
   // Second request: retry with exact same ID and content
-  const second = await request(app).post('/api/reports').send(payload);
+  const second = await request(app).post('/api/reports').send(payload).set('Authorization', `Bearer ${reportFixture}`);
   assert.equal(second.status, 200);
   assert.equal(second.body.success, true);
   assert.equal(second.body.data.reportId, payload.id);
@@ -153,8 +156,8 @@ test('Incident API: Conflicting report with same ID but different data returns 4
     createdAt: '2026-10-31T10:00:00Z'
   };
 
-  await request(app).post('/api/reports').send(originalPayload);
-  const conflictRes = await request(app).post('/api/reports').send(conflictingPayload);
+  await request(app).post('/api/reports').send(originalPayload).set('Authorization', `Bearer ${reportFixture}`);
+  const conflictRes = await request(app).post('/api/reports').send(conflictingPayload).set('Authorization', `Bearer ${reportFixture}`);
 
   assert.equal(conflictRes.status, 409);
   assert.equal(conflictRes.body.success, false);
@@ -177,9 +180,9 @@ test('Incident API: Retrieve incident by ID (GET /api/reports/:id)', async () =>
     createdAt: '2026-10-31T10:00:00Z'
   };
 
-  await request(app).post('/api/reports').send(payload);
+  await request(app).post('/api/reports').send(payload).set('Authorization', `Bearer ${reportFixture}`);
 
-  const getRes = await request(app).get(`/api/reports/${payload.id}`);
+  const getRes = await request(app).get(`/api/reports/${payload.id}`).set('Authorization', `Bearer ${reportFixture}`);
   assert.equal(getRes.status, 200);
   assert.equal(getRes.body.success, true);
   assert.equal(getRes.body.data.id, payload.id);
@@ -192,7 +195,7 @@ test('Incident API: Retrieve non-existent incident returns 404 NOT_FOUND', async
   const service = new IncidentService(mockPrisma);
   const app = createApp({ incidentService: service });
 
-  const getRes = await request(app).get('/api/reports/non-existent-id-000');
+  const getRes = await request(app).get('/api/reports/non-existent-id-000').set('Authorization', `Bearer ${reportFixture}`);
   assert.equal(getRes.status, 404);
   assert.equal(getRes.body.success, false);
   assert.equal(getRes.body.error.code, 'NOT_FOUND');
@@ -203,7 +206,7 @@ test('Incident API: List incidents (GET /api/reports) with pagination envelope',
   const service = new IncidentService(mockPrisma);
   const app = createApp({ incidentService: service });
 
-  await request(app).post('/api/reports').send({
+  await request(app).post('/api/reports').set('Authorization', `Bearer ${reportFixture}`).send({
     id: '55555555-5555-5555-5555-555555555551',
     incidentType: 'MEDICAL',
     description: 'Medical emergency',
@@ -212,7 +215,7 @@ test('Incident API: List incidents (GET /api/reports) with pagination envelope',
     createdAt: '2026-10-31T10:00:00Z'
   });
 
-  const listRes = await request(app).get('/api/reports?limit=10');
+  const listRes = await request(app).get('/api/reports?limit=10').set('Authorization', `Bearer ${reportFixture}`);
   assert.equal(listRes.status, 200);
   assert.equal(listRes.body.success, true);
   assert.ok(Array.isArray(listRes.body.data.items));
@@ -234,11 +237,11 @@ test('Incident API: /api/incidents alias route works identically to /api/reports
     createdAt: '2026-10-31T10:00:00Z'
   };
 
-  const createRes = await request(app).post('/api/incidents').send(payload);
+  const createRes = await request(app).post('/api/incidents').send(payload).set('Authorization', `Bearer ${reportFixture}`);
   assert.equal(createRes.status, 201);
   assert.equal(createRes.body.data.reportId, payload.id);
 
-  const getRes = await request(app).get(`/api/incidents/${payload.id}`);
+  const getRes = await request(app).get(`/api/incidents/${payload.id}`).set('Authorization', `Bearer ${reportFixture}`);
   assert.equal(getRes.status, 200);
   assert.equal(getRes.body.data.incidentType, 'LANDSLIDE');
 });

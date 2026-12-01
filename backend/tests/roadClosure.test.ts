@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import request from 'supertest';
 import { RoadConditionStatus, VerificationStatus, UserRole } from '@prisma/client';
-import { createApp } from '../src/app.js';
+import { createTestApp as createApp } from './helpers/sessions.js';
 import { RoadClosureService } from '../src/services/roadClosure.service.js';
-import { generateToken } from '../src/utils/token.js';
+import { sessionToken as generateToken } from './helpers/sessions.js';
 
 function createMockRoadClosurePrisma() {
   const closures: any[] = [];

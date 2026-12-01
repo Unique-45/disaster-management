@@ -21,8 +21,8 @@ class MockAlertRepository implements AlertRepository {
         message:
             'Extremely heavy precipitation expected over low-lying river areas during the next 6 hours. Evacuate basement areas.',
         severity: Severity.critical,
-        sourceType: AlertSourceType.officialMeteorological,
-        sourceName: 'India Meteorological Department (IMD)',
+        sourceType: AlertSourceType.demo,
+        sourceName: 'Synthetic weather exercise',
         area: 'North & East Riverbank Sector',
         issuedAt: now.subtract(const Duration(minutes: 45)),
         validUntil: now.add(const Duration(hours: 5)),
@@ -39,8 +39,8 @@ class MockAlertRepository implements AlertRepository {
         message:
             'Underpass water level exceeding 4 feet. Multiple vehicles stalled. Avoid this route.',
         severity: Severity.high,
-        sourceType: AlertSourceType.peerBluetooth,
-        sourceName: 'Nearby Device Relay (Hop: 1)',
+        sourceType: AlertSourceType.demo,
+        sourceName: 'Synthetic nearby device exercise',
         area: 'Central Metro Underpass',
         issuedAt: now.subtract(const Duration(hours: 1, minutes: 10)),
         validUntil: now.add(const Duration(hours: 2)),
@@ -57,8 +57,8 @@ class MockAlertRepository implements AlertRepository {
         message:
             'Gusty winds up to 45 km/h predicted. Validity period has elapsed.',
         severity: Severity.moderate,
-        sourceType: AlertSourceType.officialMeteorological,
-        sourceName: 'State Disaster Management Authority',
+        sourceType: AlertSourceType.demo,
+        sourceName: 'Synthetic advisory exercise',
         area: 'District South',
         issuedAt: now.subtract(const Duration(hours: 12)),
         validUntil: now.subtract(const Duration(hours: 2)),

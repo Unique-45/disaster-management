@@ -1,0 +1,184 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { AppError, GatewayTimeoutError, ServiceUnavailableError, ValidationError } from '../utils/errors.js';
+
+const coordinates = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180)
+}).strict();
+
+const currentFields = z.object({
+  time: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/),
+  temperature_2m: z.number().nullable(),
+  relative_humidity_2m: z.number().min(0).max(100).nullable(),
+  precipitation: z.number().min(0).nullable(),
+  weather_code: z.number().int().nullable(),
+  wind_speed_10m: z.number().min(0).nullable()
+});
+
+const providerResult = z.object({
+  current: currentFields,
+  daily: z.object({
+    time: z.array(z.string().regex(/^\d{4}-\d\d-\d\d$/)).max(3),
+    weather_code: z.array(z.number().int().nullable()).max(3),
+    temperature_2m_max: z.array(z.number().nullable()).max(3),
+    temperature_2m_min: z.array(z.number().nullable()).max(3),
+    precipitation_sum: z.array(z.number().min(0).nullable()).max(3)
+  }).refine(daily => Object.values(daily).every(days => days.length === daily.time.length))
+});
+
+const freshForMs = 10 * 60_000;
+const keepForMs = 3 * 3600_000;
+
+interface WeatherSample {
+  source: 'Open-Meteo';
+  retrievedAt: string;
+  current: {
+    validAt: string;
+    temperatureC: number | null;
+    humidityPercent: number | null;
+    precipitationMm: number | null;
+    weatherCode: number | null;
+    windKmh: number | null;
+  };
+  forecast: {
+    day: string;
+    weatherCode: number | null;
+    maxC: number | null;
+    minC: number | null;
+    precipitationMm: number | null;
+  }[];
+}
+
+async function fetchWeather(url: URL, timeoutMs: number): Promise<WeatherSample> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  try {
+    const response = await fetch(url, {
+      signal,
+      redirect: 'error',
+      headers: { Accept: 'application/json' }
+    });
+    if (response.status === 429) {
+      throw new AppError(503, 'WEATHER_RATE_LIMIT', 'Weather provider rate limit reached.');
+    }
+    if (!response.ok) throw new ServiceUnavailableError('The weather provider is unavailable.');
+    const result = providerResult.safeParse(await response.json());
+    if (!result.success) {
+      throw new AppError(502, 'INVALID_WEATHER_RESPONSE', 'The weather provider returned invalid data.');
+    }
+    const { current, daily } = result.data;
+    const validAt = new Date(`${current.time}Z`);
+    if (!Number.isFinite(validAt.getTime())) {
+      throw new AppError(502, 'INVALID_WEATHER_RESPONSE', 'The weather provider returned an invalid timestamp.');
+    }
+
+    return {
+      source: 'Open-Meteo',
+      retrievedAt: new Date().toISOString(),
+      current: {
+        validAt: validAt.toISOString(),
+        temperatureC: current.temperature_2m,
+        humidityPercent: current.relative_humidity_2m,
+        precipitationMm: current.precipitation,
+        weatherCode: current.weather_code,
+        windKmh: current.wind_speed_10m
+      },
+      forecast: daily.time.map((day, index) => ({
+        day,
+        weatherCode: daily.weather_code[index],
+        minC: daily.temperature_2m_min[index],
+        maxC: daily.temperature_2m_max[index],
+        precipitationMm: daily.precipitation_sum[index]
+      }))
+    };
+  } catch (error) {
+    if (signal.aborted) throw new GatewayTimeoutError('The weather provider timed out.');
+    if (error instanceof AppError) throw error;
+    if (error instanceof SyntaxError) {
+      throw new AppError(502, 'INVALID_WEATHER_RESPONSE', 'The weather provider returned invalid data.');
+    }
+    throw new ServiceUnavailableError('The weather provider is unavailable.');
+  }
+}
+
+export function createCurrentWeatherRouter(env: NodeJS.ProcessEnv = process.env) {
+  const router = Router();
+  const cache = new Map<string, { savedAt: number; sample: WeatherSample }>();
+  const inFlight = new Map<string, Promise<WeatherSample>>();
+  let providerRetryAt = 0;
+  let endpoint: URL | undefined;
+  if (env.FORECAST_PROVIDER === 'open-meteo') {
+    const configured = new URL(env.FORECAST_API_URL || 'https://api.open-meteo.com/v1/forecast');
+    if (configured.protocol !== 'https:' || configured.username || configured.password ||
+        configured.hash || configured.search) {
+      throw new Error('FORECAST_API_URL requires an HTTPS URL without credentials or query parameters');
+    }
+    endpoint = configured;
+  }
+  const timeoutMs = Number(env.FORECAST_TIMEOUT_MS ?? 5000);
+  if (endpoint && (!Number.isInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 10000)) {
+    throw new Error('FORECAST_TIMEOUT_MS must be between 500 and 10000');
+  }
+
+  router.post('/weather/current', async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!endpoint) throw new ServiceUnavailableError('Current weather is not configured.');
+    const input = coordinates.safeParse(req.body);
+    if (!input.success) throw new ValidationError('Valid latitude and longitude are required.');
+
+    const latitude = input.data.latitude.toFixed(2);
+    const longitude = input.data.longitude.toFixed(2);
+    const key = `${latitude},${longitude}`;
+    const saved = cache.get(key);
+    const age = Date.now() - (saved?.savedAt ?? 0);
+    if (saved && age < freshForMs) {
+      res.json({ success: true, data: { ...saved.sample, state: 'CURRENT' }, requestId: res.locals.requestId });
+      return;
+    }
+
+    try {
+      let lookup = inFlight.get(key);
+      if (!lookup) {
+        if (Date.now() < providerRetryAt || inFlight.size >= 8) {
+          throw new AppError(503, 'WEATHER_RATE_LIMIT', 'Weather requests are temporarily limited.');
+        }
+        const url = new URL(endpoint);
+        url.search = new URLSearchParams({
+          latitude,
+          longitude,
+          timezone: 'GMT',
+          temperature_unit: 'celsius',
+          wind_speed_unit: 'kmh',
+          precipitation_unit: 'mm',
+          forecast_days: '3',
+          current: Object.keys(currentFields.shape).filter(field => field !== 'time').join(','),
+          daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum',
+          ...(env.FORECAST_API_KEY ? { apikey: env.FORECAST_API_KEY } : {})
+        }).toString();
+        lookup = fetchWeather(url, timeoutMs).then(sample => {
+          if (cache.size >= 256) {
+            const earliest = cache.keys().next().value;
+            if (earliest !== undefined) cache.delete(earliest);
+          }
+          cache.delete(key);
+          cache.set(key, { sample, savedAt: Date.now() });
+          return sample;
+        }).catch((error: unknown) => {
+          if (error instanceof AppError && error.code === 'WEATHER_RATE_LIMIT') {
+            providerRetryAt = Date.now() + 60_000;
+          }
+          throw error;
+        }).finally(() => inFlight.delete(key));
+        inFlight.set(key, lookup);
+      }
+
+      const sample = await lookup;
+      res.json({ success: true, data: { ...sample, state: 'CURRENT' }, requestId: res.locals.requestId });
+    } catch (error) {
+      if (!saved || age >= keepForMs || !(error instanceof AppError)) throw error;
+      res.json({ success: true, data: { ...saved.sample, state: 'STALE', failureCode: error.code }, requestId: res.locals.requestId });
+    }
+  });
+
+  return router;
+}

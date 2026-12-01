@@ -7,51 +7,88 @@ import 'api_client.dart';
 
 class RemoteAlertRepository implements AlertRepository {
   final ApiClient _apiClient;
-  final List<AppAlert> _cachedAlerts = [];
 
   RemoteAlertRepository({required ApiClient apiClient})
-      : _apiClient = apiClient;
+    : _apiClient = apiClient;
 
   @override
   Future<List<AppAlert>> getAlerts() async {
-    try {
-      final response = await _apiClient.get(ApiPaths.weatherAlerts);
-      final data = response['data'] as Map<String, dynamic>?;
-      final items = (data?['items'] as List<dynamic>?) ?? [];
-
-      _cachedAlerts.clear();
-      for (final raw in items) {
-        if (raw is Map<String, dynamic>) {
-          final id = (raw['id'] ?? raw['sourceAlertId'] ?? '').toString();
-          final alertType = raw['alertType']?.toString() ?? 'Weather';
-          final severityStr = raw['severity']?.toString();
-          final coverage = raw['coverage']?.toString();
-          final source = raw['source']?.toString() ?? 'Official Meteorological Department';
-          final issued = DateTime.tryParse(raw['issuedAt']?.toString() ?? '');
-          final expires = DateTime.tryParse(raw['expiresAt']?.toString() ?? '');
-          final status = raw['status']?.toString();
-
-          final alert = AppAlert(
-            alertId: id,
-            title: '$alertType Alert ($status)',
-            message: '$severityStr warning for $coverage issued by $source.',
-            severity: Severity.fromString(severityStr == 'MEDIUM' ? 'MODERATE' : severityStr),
-            sourceType: AlertSourceType.officialMeteorological,
-            sourceName: source,
-            area: coverage,
-            issuedAt: issued,
-            validUntil: expires,
-            receivedAt: DateTime.now(),
-            freshness: status == 'ACTIVE' ? FreshnessState.current : FreshnessState.cached,
-          );
-          _cachedAlerts.add(alert);
-        }
-      }
-
-      return List.unmodifiable(_cachedAlerts);
-    } catch (_) {
-      // Return cached alerts on network failure or fallback if empty
-      return List.unmodifiable(_cachedAlerts);
+    final response = await _apiClient.get(ApiPaths.weatherAlerts);
+    final data = response['data'];
+    if (response['success'] != true ||
+        data is! Map<String, dynamic> ||
+        data['items'] is! List ||
+        data['total'] != (data['items'] as List).length) {
+      throw const FormatException('Invalid alert feed');
     }
+    final cached = data['feedState'] == 'CACHED';
+    final sourceKind = data['sourceKind'] == 'DEMO'
+        ? AlertSourceType.demo
+        : AlertSourceType.unverifiedExternal;
+
+    return List.unmodifiable(
+      (data['items'] as List).map((raw) {
+        if (raw is! Map<String, dynamic> ||
+            raw['id'] is! String ||
+            (raw['id'] as String).isEmpty ||
+            raw['alertType'] is! String ||
+            raw['source'] is! String ||
+            raw['severity'] is! String ||
+            !const {
+              'ACTIVE',
+              'UPCOMING',
+              'STALE',
+              'UNKNOWN',
+              'EXPIRED',
+            }.contains(raw['status'])) {
+          throw const FormatException('Invalid alert record');
+        }
+        final status = raw['status'] as String;
+        final issued = _timestamp(raw['issuedAt']);
+        final starts = _timestamp(raw['validFrom']);
+        final expires = _timestamp(raw['expiresAt']);
+        final retrieved = _timestamp(raw['retrievedAt']);
+        final coverage = raw['coverage'] as String?;
+        final severity = raw['severity'] as String;
+        return AppAlert(
+          alertId: raw['id'] as String,
+          title: '${raw['alertType']} Alert ($status)',
+          message: [
+            '$severity warning',
+            if (coverage != null) 'for $coverage',
+          ].join(' '),
+          severity: Severity.fromString(
+            severity == 'MEDIUM' ? 'MODERATE' : severity,
+          ),
+          sourceType: sourceKind,
+          sourceName: sourceKind == AlertSourceType.demo
+              ? 'Simulated feed'
+              : raw['source'] as String,
+          area: coverage,
+          issuedAt: issued?.millisecondsSinceEpoch == 0 ? null : issued,
+          validFrom: starts,
+          validUntil: expires,
+          receivedAt:
+              retrieved ?? issued ?? DateTime.fromMillisecondsSinceEpoch(0),
+          cachedFeed: cached,
+          freshness: switch (status) {
+            'ACTIVE' when cached => FreshnessState.cached,
+            'ACTIVE' when retrieved != null => FreshnessState.current,
+            'STALE' => FreshnessState.stale,
+            'EXPIRED' => FreshnessState.expired,
+            _ => FreshnessState.unknown,
+          },
+        );
+      }),
+    );
+  }
+
+  DateTime? _timestamp(Object? value) {
+    if (value == null) return null;
+    if (value is String) {
+      final parsed = DateTime.tryParse(value);
+      if (parsed != null) return parsed;
+    }
+    throw const FormatException('Invalid alert timestamp');
   }
 }

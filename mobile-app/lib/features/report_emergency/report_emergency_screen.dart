@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../data/remote/api_client.dart';
 import '../../models/emergency.dart';
 import '../../models/sync_state.dart';
 import 'report_emergency_controller.dart';
@@ -21,6 +22,7 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
   final _lngController = TextEditingController();
   final _affectedPeopleController = TextEditingController();
   final _extraNotesController = TextEditingController();
+  Object? _submittedFields;
 
   @override
   void dispose() {
@@ -35,10 +37,18 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ReportEmergencyController>();
+    final result = controller.submissionResult;
+    final rejected = result?.syncState == SyncState.failedPermanently;
+    if (rejected) _submittedFields ??= _reportFields(controller);
+    final feedback = controller.errorMessage ?? (rejected
+        ? 'The server rejected this report. Review and correct the details before submitting again.'
+        : null);
+    final canSubmit = !controller.isSubmitting &&
+        (!rejected || _reportFields(controller) != _submittedFields);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Report Emergency')),
-      body: controller.submissionResult != null
+      body: result != null && !rejected
           ? _buildSuccessView(context, controller)
           : SingleChildScrollView(
               padding: const EdgeInsets.all(16.0),
@@ -50,7 +60,7 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                     _buildDisclaimers(),
                     const SizedBox(height: 16),
 
-                    if (controller.errorMessage != null) ...[
+                    if (feedback != null) ...[
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -68,7 +78,7 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                controller.errorMessage!,
+                                feedback,
                                 style: const TextStyle(
                                   color: AppColors.primary,
                                   fontSize: 13,
@@ -236,33 +246,21 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                     _buildLocationSection(controller),
                     const SizedBox(height: 20),
 
-                    // 6. Optional Photo Section
-                    const Text(
-                      '6. Photo (Optional)',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
+                    if (context.read<ApiClient?>() == null) ...[
+                      const Text(
+                        '6. Photo (Simulation)',
+                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Photos provide visual context to rescue coordinators. Photos are saved locally before network upload.',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    _buildPhotoSection(controller),
+                      const SizedBox(height: 8),
+                      _buildPhotoSection(controller),
+                    ],
                     const SizedBox(height: 32),
 
                     // Submit Button (§4.E)
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: controller.isSubmitting
-                            ? null
-                            : () => _submit(controller),
+                        onPressed: canSubmit ? () => _submit(controller) : null,
                         child: controller.isSubmitting
                             ? const Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -307,8 +305,7 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
-              'Your report will be stored on your phone immediately and synced to response servers. '
-              'Submitting a report does not guarantee immediate official dispatch.',
+              'Track this report in My Reports. A backend receipt confirms the server recorded the report. Team acknowledgement is recorded separately.',
               style: TextStyle(
                 fontSize: 12,
                 color: Color(0xFF33691E),
@@ -627,8 +624,22 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
     );
   }
 
+  Object _reportFields(ReportEmergencyController controller) => (
+    controller.type,
+    controller.severity,
+    controller.description.trim(),
+    controller.affectedPeopleCount,
+    controller.hasInjuries,
+    controller.isAnyoneTrapped,
+    controller.additionalNotes.trim(),
+    controller.location?.latitude,
+    controller.location?.longitude,
+    controller.location?.source,
+  );
+
   void _submit(ReportEmergencyController controller) async {
     if (_formKey.currentState?.validate() ?? false) {
+      _submittedFields = _reportFields(controller);
       await controller.submitReport();
     }
   }
@@ -672,7 +683,7 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                 Text(
                   isAck
                       ? 'Server assigned Incident ID: ${result.incidentId ?? "Pending"}\nStatus: Unverified citizen report awaiting official review.'
-                      : 'You are currently offline or disconnected. Your report is securely stored in your phone and will automatically synchronize when connectivity returns.',
+                      : 'Your device saved the report in app storage. Synchronization will retry when the connection is available.',
                   style: const TextStyle(
                     fontSize: 13,
                     color: AppColors.textSecondary,

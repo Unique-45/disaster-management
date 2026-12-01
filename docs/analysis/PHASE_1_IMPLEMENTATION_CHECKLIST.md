@@ -1,5 +1,57 @@
 # Phase 1 Implementation Checklist — ResQ-Safe 360
 
+**Current working baseline** — [SRS revision 1.2, 30 November 2026](../project-overview/SRS.md). Section 22 owns decision IDs, titles, statuses and approval evidence. Section 22.1 maps historical IDs. The register records 17 APPROVED policies, five OPEN decisions (OD-11/12/13/17/18), and one PROPOSED decision (OD-04). Approval covers the stated policy. Open technical parameters and change-specific approvals remain tracked separately. The SRS remains proposed and Phase 1 implementation authorization is closed.
+
+**Authority** — Apply the SRS, its §22 decisions, AGENTS.md, current architecture, implementation plan, readiness audit, and then the supporting analysis and historical material, in that order.
+
+## Current Phase 1 checklist
+
+All checkboxes below are pending future execution. Use the [implementation plan](../project-overview/PHASE_1_IMPLEMENTATION_PLAN.md) for task-level dependencies and §5 traceability. The [authorization gate](PHASE_1_AUTHORIZATION_GATE.md) records all entry and change-specific approvals.
+
+Phase 1 owns the 31 primary requirements assigned in SRS §§15.2 and 16.1. It covers identity, backend role/resource and field checks, API and database reliability, truthful receipts and errors, and client foundations. The target has a Flutter citizen app and exactly two Next.js dashboards. Admin and restricted Operators use the Admin Dashboard. Admin-provisioned responders use the separate Rescue Team Dashboard with assigned-case and team scope. Express enforces role, function, jurisdiction and resource boundaries independently of UI controls.
+
+A Phase 1 standard-report fixture can exercise bounded create/read, committed receipt, retry and own-status readback. Full incident intake, Quick SOS, operational review and dispatch, responder progress/field updates, and final resolution remain Phase 2. AI, compensation, analytics and other later dashboard domains keep their assigned phase. Phase 1 covers the shared session, authorization, audit and API entry boundaries they will use.
+
+Phase 1 foundation acceptance requires executed evidence against its 31 requirements. OD-01 separately approves the academic demonstration scope in SRS §24, which includes Flutter registration/login, standard reporting and Quick SOS, GPS/manual selection and My Reports/status, Admin Dashboard authority login, list/filter/detail/status updates, and MySQL persistence. Complete demonstration acceptance needs later-phase evidence where applicable, including Quick SOS. Release and deployment decisions remain separate.
+
+| Order | Item and task IDs | Prerequisites / approvals | Required evidence and exit |
+|---|---|---|---|
+| Entry | [ ] Record revision 1.2, scope, inspected SHA, working-tree protection, designated tracker and owner start authorization. | G-01–04, G-07/08. Identify G-05/06/09 requirements before dependent work. | Approval reference, allowed tasks, protected state and environment/fixture plan. |
+| 1A | [ ] P1A-01–05. Versioned API/errors, citizen credentials, genuine authority provisioning, current role/session checks and verified-email recovery. | OD-02/14/15. P1B-01/02 before schema-dependent A03–05 as explicitly authorized. | Approved contract and consumer tests. Credential lifecycle, expiry/revocation/role change, provisioning denial and verified-mailbox checks. |
+| 1B | [ ] P1B-01–06. Readiness/migration, resource authorization, committed receipt/replay, scoped pagination, audit and abuse controls. | OD-03/14/15/16/19. Exact migration package, disposable MySQL, quota/audit details and identity prerequisites. | Recovery and preserved legacy data, concurrent dedupe, denied scope, provenance, validated receipt, correct outage/throttle and audit. |
+| 1C | [ ] P1C-01–04. Admin/Operator and separate responder foundations. | 1A/1B server boundaries, OD-02/14/15 and approved browser origin/session topology. | Two genuine protected entry points, delegated scope, assigned-case read denial across teams, reassignment and no fake connected fallback. |
+| 1D | [ ] P1D-01–04. Flutter identity and location DTOs, bounded standard-report/receipt/retry and own status fixtures. | P1A-05, P1B-04–06, approved platform storage and targets. | GPS/manual/confirmed-last-known/unavailable tests, authenticated request/response, valid/malformed receipt, duplicate/outage and own-history denial. Quick SOS remains Phase 2. |
+| 1E | [ ] P1E-01–03. Assemble and verify the foundation on one revision. | G-09, approved mailbox/targets, prior subphase evidence and exact migration decision. | Backend and both-dashboard builds/tests, Flutter analysis/tests, disposable migration/recovery, privacy/contract/failure cases, browser/device evidence and owner-reviewed acceptance report. |
+
+| ID | SRS decision title | Policy status | Deliverable or remaining detail |
+|---|---|---|---|
+| OD-01 | Initial academic demonstration | APPROVED | Academic scope approved. Record the Phase 1 task boundary, demonstration environment and any separate release scope. |
+| OD-02 | Authentication, role grants and client boundaries | APPROVED | Record credential and hash parameters, verified-email provider and mailbox, session lifetimes and revocation, Admin bootstrap, account and jurisdiction grants, and dashboard deployment/session arrangement. |
+| OD-03 | Location intake, provenance and action eligibility | APPROVED | Record explicit unavailable and provenance DTOs, age and accuracy bounds, authorized location-establishing procedure and historical review. |
+| OD-14 | Precise-location privacy and retention | APPROVED | Record allowed fields, audit and data handling, test fixture and retention mechanics. Broader legal and sensitive-data authority decisions remain open. |
+| OD-15 | Authoritative versioned API | APPROVED | Review concrete schemas, errors, status/receipt/pagination/idempotency, origin policy, ownership, consumer compatibility and version/alias rollout. |
+| OD-16 | Versioned Prisma migration and recovery | APPROVED | Review the exact schema/backfill/ordering/recovery package and disposable MySQL target before any schema change. |
+| OD-19 | Abuse controls and safety audit | APPROVED | Use approved limits. Record counter keys, window and race behavior, emergency failure/reconciliation, review path, audit protection and monitoring ownership. |
+| OD-17 | Production operations and service levels | OPEN | Production topology and service levels remain open. Record only the applicable Phase 1 test and observability particulars. |
+| OD-04 | Native/Web durable persistence | PROPOSED | Candidate storage remains proposed. Use only demonstrated storage capability for any Phase 1 local-save evidence. Full offline durability is Phase 3. |
+
+For every task record its SRS IDs, changed files, decision and commit references, environment/fixture, exact command, expected and actual outcome, unresolved defects and reviewer. Preserve the distinction between source implementation and verified acceptance. An approved policy, optional skip, simulated result or unchecked requirement provides no exit evidence.
+
+### Acceptance sequencing checks
+
+- [ ] **P1A-01 / G-04.** Mark catalog and fixtures DRAFT, log technical review and unresolved parameters, and record owner approval of the concrete contract. Implement approved behavior only after G-08 and run contract tests against the approved versions.
+- [ ] **Early G-09 / P1B-01/02.** Record the approved disposable isolated MySQL target, access reference, synthetic or approved legacy fixtures, preservation safeguards and redacted future probe evidence. Block DB-dependent work if unavailable. Check G-05 before schema changes. P1E-01 builds the later integrated harness from this record.
+- [ ] **P1A-05 and P1B-03 / G-06.** Verify Stage A with closed activation and synthetic fixtures. Run P1B-06 on interim evidence, then verify Stage B audit and reset throttling under T15 before final acceptance or connected activation.
+- [ ] **P1C and P1D / T14.** Isolate synthetic fixtures and prove existing out-of-scope operational paths and aliases are denied by the API and client surfaces, including attempts by Admin. Check zero operational writes, dispatch and delivery.
+- [ ] **P1E-02 / P1E-03.** Use the [31-row evidence matrix](../project-overview/PHASE_1_IMPLEMENTATION_PLAN.md#5-requirement-to-task-traceability). P1E-02 executes the listed cases. P1E-03 reconciles results and reviews exit for every row. A report receipt requires contract validation and committed backend evidence. Local save, pending retry, request transmission and status readback remain distinct.
+
+## Historical record
+
+The former checklist and its P1-00–P1-16 IDs are retained as historical planning evidence. Follow the current P1A–P1E IDs. SRS revision 1.2 and the current sections above supersede the snapshot for requirements, status and execution. The original date, branch context, findings, counts, task IDs and decision statements below describe that earlier record.
+
+<details>
+<summary>Earlier baseline and original evidence</summary>
+
 **30 November 2026.** This is an **ordered future-work checklist**, not an execution record or an instruction to change code in this review. Every box starts unchecked. The master SRS is proposed; OD approvals and an integration branch are pending. Requirements and blocker evidence are in [Phase 1 Readiness Review](PHASE_1_READINESS_REVIEW.md), [SRS-to-Code Gap Analysis](SRS_CODE_GAP_ANALYSIS.md), and [Critical Blockers](CRITICAL_BLOCKERS.md). Tests performed while writing this checklist: **none**.
 
 ## Evidence rule
@@ -60,3 +112,5 @@ SRS §16.1 names FR-CIT-01, FR-ADM-01/08/11, FR-INTG-01–04, FR-API-01–03 and
 | CB-11 deployment/recovery | 8 (foundation integration evidence in 1) | Reproducible integrated source and executed Phase 1 tests. |
 
 CB-02, core CB-03 and CB-09 are Phase 1 implementation/exit work, with no claim that they are currently fixed. The 195-row gap statuses in the original analysis remain unchanged.
+
+</details>

@@ -5,11 +5,15 @@ import 'sync_state.dart';
 
 enum AlertSourceType {
   officialMeteorological,
+  unverifiedExternal,
+  demo,
   peerBluetooth,
   citizenReport;
 
   String get label => switch (this) {
     AlertSourceType.officialMeteorological => 'Official Weather / Authority',
+    AlertSourceType.unverifiedExternal => 'External source · Unverified',
+    AlertSourceType.demo => 'Demo data',
     AlertSourceType.peerBluetooth => 'Nearby Device (Bluetooth)',
     AlertSourceType.citizenReport => 'Citizen Emergency Report',
   };
@@ -21,6 +25,8 @@ enum AlertSourceType {
     return switch (value.toUpperCase()) {
       'OFFICIAL_METEOROLOGICAL' ||
       'OFFICIAL' => AlertSourceType.officialMeteorological,
+      'DEMO' => AlertSourceType.demo,
+      'UNVERIFIED_EXTERNAL' => AlertSourceType.unverifiedExternal,
       'PEER_BLUETOOTH' || 'BLUETOOTH' => AlertSourceType.peerBluetooth,
       _ => AlertSourceType.citizenReport,
     };
@@ -39,6 +45,8 @@ class AppAlert {
   final DateTime? validUntil;
   final DateTime receivedAt;
   final FreshnessState freshness;
+  final DateTime? validFrom;
+  final bool cachedFeed;
 
   const AppAlert({
     required this.alertId,
@@ -52,16 +60,23 @@ class AppAlert {
     this.validUntil,
     required this.receivedAt,
     this.freshness = FreshnessState.current,
+    this.validFrom,
+    this.cachedFeed = false,
   });
 
   bool get isExpired {
     if (validUntil == null) return false;
-    return DateTime.now().isAfter(validUntil!);
+    return !DateTime.now().isBefore(validUntil!);
   }
 
   FreshnessState get evaluatedFreshness {
+    if (isExpired) return FreshnessState.expired;
+    if (validFrom?.isAfter(DateTime.now()) == true) {
+      return FreshnessState.unknown;
+    }
+    if (freshness != FreshnessState.current) return freshness;
     return FreshnessUtils.calculateFreshness(
-      timestamp: issuedAt ?? receivedAt,
+      timestamp: receivedAt,
       validUntil: validUntil,
     );
   }

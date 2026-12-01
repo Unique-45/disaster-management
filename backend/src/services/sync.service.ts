@@ -1,5 +1,6 @@
-import { IncidentStatus, SeverityLevel, UserRole, type PrismaClient } from '@prisma/client';
+import { IncidentStatus, UserRole, type PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../db/client.js';
+import { createReportSchema } from '../validators/incident.validator.js';
 import { IncidentService } from './incident.service.js';
 import type { SyncBatchInput, SyncReportItemInput } from '../validators/sync.validator.js';
 import { ConflictError, ForbiddenError, ValidationError } from '../utils/errors.js';
@@ -81,46 +82,11 @@ export class SyncService {
           continue;
         }
 
-        // 2. Incident creation path
-        // Validate that required report fields are present for report ingestion
-        if (
-          !item.incidentType ||
-          !item.description ||
-          item.latitude === undefined ||
-          item.longitude === undefined ||
-          !item.createdAt
-        ) {
-          results.push({
-            clientSubmissionId: submissionId,
-            reportId: null,
-            status: null,
-            syncStatus: 'REJECTED',
-            receivedAt: null,
-            duplicate: false,
-            error: 'Validation failed: Missing required fields (incidentType, description, latitude, longitude, createdAt)'
-          });
-          continue;
-        }
-
-        // Delegate to IncidentService for transaction safety, idempotency, and conflict detection
-        const reportResult = await this.incidentService.createReport(
-          {
-            id: item.id,
-            clientSubmissionId: submissionId,
-            incidentType: item.incidentType,
-            description: item.description,
-            latitude: item.latitude,
-            longitude: item.longitude,
-            severity: item.severity ?? SeverityLevel.UNKNOWN,
-            createdAt: item.createdAt,
-            locationCapturedAt: item.locationCapturedAt,
-            locationSource: item.locationSource,
-            photoReference: item.photoReference,
-            clientSyncId: item.clientSyncId
-          },
-          user,
-          requestId
-        );
+        const { status: _status, reason: _reason, ...payload } = item;
+        const input = createReportSchema.safeParse(payload);
+        if (!input.success) throw new ValidationError('Report payload or location is invalid.');
+        if (user?.role !== UserRole.CITIZEN) throw new ForbiddenError('Report submission requires a citizen account.');
+        const reportResult = await this.incidentService.createReport(input.data, user, requestId);
 
         results.push({
           clientSubmissionId: submissionId,

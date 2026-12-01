@@ -23,7 +23,6 @@ export default function MapComponent({
       !isNaN(inc.latitude) &&
       typeof inc.longitude === 'number' &&
       !isNaN(inc.longitude) &&
-      !(inc.latitude === 0 && inc.longitude === 0) &&
       inc.latitude >= -90 &&
       inc.latitude <= 90 &&
       inc.longitude >= -180 &&

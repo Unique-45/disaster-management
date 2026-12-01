@@ -1,7 +1,7 @@
 # ResQ-Safe 360 — System Architecture
 
 - **Document status:** As-built findings and intended architecture, based on the audited feature branches.
-- **Branch context:** feature/documentation
+- **Branch context:** historical source audit on `feature/documentation`. The current Phase 1 source baseline is documented in the [readiness audit](../project-overview/PHASE_1_READINESS_AUDIT.md).
 - **Audience:** Project team, module owners, reviewers, and academic assessors
 
 > **Scope and evidence:** “As-built” means source exists in an audited branch; it does not establish runtime operation, test verification, deployment, or integration into one release. The audit did not run tests or services. The remote trees for origin/feature/integration and origin/feature/dashboard-integration contain only a root README.
@@ -14,7 +14,7 @@ This document describes the architecture evidenced in the ResQ-Safe 360 reposito
 
 ResQ-Safe 360 intends to support citizen emergency reporting, authority situational awareness, responder coordination, alerts and disaster intelligence, offline operation, Bluetooth communication, and route guidance. The audited source contains a Flutter/Dart mobile application; a Node.js/TypeScript Express backend with Prisma/MySQL; a Next.js/React dashboard with Leaflet; and a separate Python/FastAPI routing service using NetworkX and A*.
 
-These components are distributed across feature branches. Backend and dashboard branches contain overlapping source at different revisions; routing is in its own branch. The integration branches do not contain the assembled source. Bluetooth is represented by a mobile mock gateway only. No implementation evidence was found for the four AI/ML modules described in Section 16.
+At the time of the historical architecture audit, these components were distributed across feature branches. Backend and dashboard branches contain overlapping source at different revisions; routing is in its own branch. The integration branches do not contain the assembled source. Bluetooth is represented by a mobile mock gateway only. No implementation evidence was found for the AI/ML workstreams described in Section 16.
 
 ## 3. Architecture Design Principles
 
@@ -44,9 +44,9 @@ Source-level interfaces exist between mobile/dashboard and backend endpoints, an
 
 ## 5. Intended Target Architecture
 
-The intended target retains the source-evidenced baseline: Flutter/Dart mobile, Node.js/TypeScript/Express backend, Prisma/MySQL persistence, Next.js/React dashboard, and a separate Python/FastAPI routing service. FastAPI is a separate routing service, not a replacement for Express. React is used by Next.js, not a competing dashboard choice. PostgreSQL/PostGIS is not the database implementation evidenced by this audit.
+The intended target retains the source-evidenced baseline: Flutter/Dart mobile, Node.js/TypeScript/Express backend, Prisma/MySQL persistence, two separate Next.js/React dashboards, and a separate Python/FastAPI routing service. FastAPI is a separate routing service, not a replacement for Express. React is used by Next.js, not a competing dashboard choice. PostgreSQL/PostGIS is not the database implementation evidenced by this audit.
 
-The complete target additionally includes durable offline workflows, Bluetooth store-and-forward, disaster intelligence, cascading-risk relationships, and four separate AI/ML modules. These are planned or pending confirmation, not current services. Target interfaces, deployment, external providers, and data ownership require decisions before implementation.
+The complete target additionally includes durable offline workflows, Bluetooth store-and-forward, disaster intelligence, cascading-risk relationships, and two independent Python models, optional central integration, UDR, and simulated RL. These are planned or pending confirmation, not current services. Concrete interface schemas, deployment, provider selection and detailed data-access controls remain open under the approved SRS policy.
 
 ## 6. System Context and External Actors
 
@@ -152,11 +152,11 @@ The mobile/dashboard-to-backend and backend-to-routing links are evidenced in so
 flowchart LR
     subgraph Clients[Client applications]
         CitizenApp[Citizen mobile app]
-        ResponderApp[Responder experience; form factor pending]
-        AdminUI[Authority/admin dashboard]
+        ResponderApp[Next.js Rescue Team Dashboard]
+        AdminUI[Next.js Admin Dashboard for Admins and Operators]
     end
     subgraph Comms[Offline communication — proposed]
-        Bluetooth[Bluetooth peer transport and bounded store-and-forward]
+        Bluetooth[BLE, Wi-Fi, Wi-Fi Direct and vehicle gateway relay]
         LocalQueue[Durable local queue and sync state]
     end
     subgraph Core[Backend boundary]
@@ -167,14 +167,15 @@ flowchart LR
     subgraph AI[Separate AI/ML modules — proposed]
         RL[Reinforcement Learning]
         Analysis[User Data Analysis and Report]
-        Priority[Rescue Prioritisation]
+        Priority[Rescue Team Matching and Priority]
+        Validation[Report Validation]
     end
     DB[(MySQL via Prisma; current baseline)]
     Routing[Routing service; A* baseline, data source pending]
     External[Approved weather/map feeds; pending]
     CitizenApp --> API
     AdminUI --> API
-    ResponderApp -.-> API
+    ResponderApp --> API
     CitizenApp <--> LocalQueue
     CitizenApp -.-> Bluetooth
     Bluetooth -.-> LocalQueue
@@ -184,9 +185,9 @@ flowchart LR
     API -.-> External
     API -.-> Intelligence
     Intelligence -.-> AIHub
-    AIHub -.-> RL
     AIHub -.-> Analysis
     AIHub -.-> Priority
+    AIHub -.-> Validation
 ~~~
 
 All dashed target connections are proposed and require approved interfaces, security rules, and implementation. This diagram is intentionally separate from the current architecture.
@@ -240,6 +241,8 @@ The audit confirms MySQL/Prisma in source; it does not establish that the migrat
 
 ## 11. Dashboard Architecture
 
+The target has exactly two operational Next.js/React/TypeScript dashboards. The Admin Dashboard serves Admins and restricted Operators. The Rescue Team Dashboard serves Admin-provisioned responders and limits records and actions to their authorized assignments. Both use Express for role, jurisdiction and resource authorization. Citizen workflows remain in Flutter. The inspected source below describes one dashboard; the dedicated Rescue Team Dashboard is target scope. See [SRS dashboard boundaries](../project-overview/SRS.md#103-operational-dashboard-boundaries).
+
 The dashboard is Next.js 14, React 18, TypeScript, and Leaflet (`origin/feature/dashboard:dashboard/package.json`, `origin/feature/dashboard:dashboard/src/components/MapComponent.tsx`). `origin/feature/dashboard:dashboard/src/app/page.tsx` composes operational views; `origin/feature/dashboard:dashboard/src/lib/api.ts` uses browser `fetch`, maps responses to dashboard types, stores session/token data in `localStorage`, and falls back to mock data on request failure. The dashboard calls backend endpoints; it does not access Prisma/MySQL directly in the inspected source.
 
 Known compatibility questions: `origin/feature/dashboard:dashboard/src/lib/api.ts` sends type and severity filters, while `origin/feature/backend:backend/src/validators/incident.validator.ts` defines incidentType and no severity filter; `origin/feature/dashboard:dashboard/src/types/index.ts` includes VOLUNTEER and DISPATCHER, absent from the enum in `origin/feature/backend:backend/prisma/schema.prisma`. Browser CORS or same-origin proxy behavior is not visible in `origin/feature/backend:backend/src/app.ts`. These are source discrepancies, not confirmed runtime failures. Mock fallback content must be distinguishable from live data.
@@ -274,9 +277,9 @@ The project objective includes nearby-device exchange, store-and-forward, expiry
 
 ## 15. AI/ML Architecture
 
-No AI/ML model, service, coordinator, or module integration was found in the implementation branches. The routing branch contains conventional A*; backend rescue assignment CRUD is not AI prioritisation. Four distinct modules are described below and are not merged into a generic AI service.
+No AI/ML model, service, coordinator, or module integration was found in the implementation branches. The routing branch contains conventional A*; backend rescue assignment CRUD is not AI prioritisation. Section 16 describes the separate responsibilities of the Python models, UDR, central integration and simulation.
 
-## 16. Four Separate AI/ML Module Descriptions
+## 16. AI/ML workstreams
 
 ### 16.1 Module 1 — Reinforcement Learning (RL)
 
@@ -298,7 +301,7 @@ No AI/ML model, service, coordinator, or module integration was found in the imp
 - **Current implementation status:** No dedicated analysis, classification, analytics, or generated-report module found.
 - **Pending decisions:** Purpose, datasets, de-identification/aggregation, methods, bias/quality evaluation, API, retention, permissions, owner.
 
-### 16.3 Module 3 — Rescue Prioritisation
+### 16.3 Module 3 — Rescue Team Matching and Priority
 
 - **Purpose:** Support reviewable incident triage or response ordering.
 - **Intended responsibility:** Prioritisation support only. Existing rescue assignment CRUD does not establish AI prioritisation.
@@ -317,6 +320,10 @@ No AI/ML model, service, coordinator, or module integration was found in the imp
 - **Expected dependencies (proposed):** Agreed module APIs, authorization, data minimization, audit/monitoring, and failure handling.
 - **Current implementation status:** No coordinator, model registry, orchestration API, or AI/backend connection found.
 - **Pending decisions:** Whether needed, module boundaries, invocation, security, versioning, observability, failure behavior, owner.
+
+### 16.5 Report Validation
+
+The independent Report Validation model classifies reports as Likely Genuine, Suspicious, Possible Duplicate or Uncertain. It supplies evidence indicators, confidence, model version and explanation where supported. Authorized staff review suggestions. Express retains report and decision authority. Each model uses separate versioned data, training and evaluation. RL remains simulation-only. See [SRS model specifications](../project-overview/SRS.md#14-aiml-module-specifications-and-promotion-gates).
 
 ## 17. Inter-Module Communication
 
@@ -517,7 +524,7 @@ Hosting model and network boundaries for the backend, dashboard, mobile app, MyS
 | Backend weather adapter to external provider | Adapter/interface exists | `origin/feature/backend:backend/src/integrations/weather/httpWeatherProvider.ts`; live use and provider suitability unverified. |
 | Mobile Bluetooth gateway | Mock only | `origin/feature/mobile-app:mobile-app/lib/services/bluetooth_gateway.dart`; no production transport or usage connection. |
 | Offline queue to backend batch sync | Partial / interface mismatch | `origin/feature/mobile-app:mobile-app/lib/data/remote/remote_emergency_repository.dart` retries individual reports; `origin/feature/backend:backend/src/routes/sync.routes.ts` registers the batch route. |
-| Four AI/ML modules | No implementation evidence | No APIs or model integrations found. |
+| AI/ML workstreams | No implementation evidence | No APIs or model integrations found. |
 | origin/feature/integration | Not present in audited source tree | Root README only. |
 | origin/feature/dashboard-integration | Not present in audited source tree | Root README only. |
 | Test verification | Not performed in this audit | Test files exist in some branches; none were run. |
@@ -535,12 +542,18 @@ Hosting model and network boundaries for the backend, dashboard, mobile app, MyS
 7. Bluetooth is mock-only in `origin/feature/mobile-app:mobile-app/lib/services/bluetooth_gateway.dart`.
 8. Routing uses a synthetic New Delhi graph in `origin/feature/routing-rl:routing/graph.py`; no live road provider or traffic feed is established.
 9. A* is conventional routing, not RL.
-10. No code was found for the four separate AI/ML modules.
+10. No code was found for the two independent Python models, optional central integration, UDR, and simulated RL.
 11. Deployment and test results were not established by this audit.
 
 These are findings about audited source snapshots; they do not prove runtime failure or exclude work outside the inspected refs.
 
 ## 25. Pending Architectural Decisions
+
+**Current working baseline** — [SRS revision 1.2, 30 November 2026](../project-overview/SRS.md). Section 22 owns decision IDs, titles, statuses and approval evidence. Section 22.1 maps historical IDs. The register records 17 APPROVED policies, five OPEN decisions (OD-11/12/13/17/18), and one PROPOSED decision (OD-04). Approval covers the stated policy. Open technical parameters and change-specific approvals remain tracked separately. The SRS remains proposed and Phase 1 implementation authorization is closed.
+
+**Authority** — Apply the SRS, its §22 decisions, AGENTS.md, current architecture, implementation plan, readiness audit, and then the supporting analysis and historical material, in that order.
+
+The items below describe unresolved design particulars. Apply OD-02 (Authentication, role grants and client boundaries), OD-05 (Peer relay security, expiry and receipt boundaries), OD-14 (Precise-location privacy and retention), OD-15 (Authoritative versioned API) and OD-16 (Versioned Prisma migration and recovery) as APPROVED policies. OD-04 remains PROPOSED and OD-17 OPEN.
 
 | Decision | Owners to confirm | Reason |
 |---|---|---|
@@ -554,7 +567,7 @@ These are findings about audited source snapshots; they do not prove runtime fai
 | Road graph source, geographic coverage, route objective and freshness | Routing owner | Current graph is synthetic. |
 | Closure metadata and canonical routing contract | Backend and routing owners | Branch revisions differ. |
 | Bluetooth protocol, security, supported platforms, ACK, expiry and relay | Mobile/Bluetooth owners | Current implementation is mock-only. |
-| Separate responder app versus dashboard workflow | Project lead and response workflow owners | Responder client form is unresolved. |
+| Deployment and shared-component strategy for the two required dashboards | Project lead and response workflow owners | Define entry points, session policy and team scope. |
 | Requirements, data, evaluation and interfaces for each AI/ML module | Each module owner and project lead | No source implementation/specification was found. |
 | Deployment, secrets, monitoring, backup, recovery and retention | Backend/infrastructure owners | No production topology is evidenced. |
 | End-to-end acceptance and test evidence | QA and module owners | Tests exist but were not run in this audit. |
@@ -574,7 +587,7 @@ The following role boundaries and sequence are retained from the initial archite
 | Dashboard and integration testing | Dashboard/API coordination, authorized information presentation, and planning integration, workflow, and failure-case verification. Listing testing responsibilities is not evidence that tests have run. | Owner pending confirmation. |
 | Project coordination | Maintain shared contracts and documentation, coordinate cross-module decisions, and review proposed changes through the project workflow. | Lead/owner pending confirmation. |
 
-These are proposed work areas, not evidence that a named person has accepted a role or that a feature is complete. In particular, the four AI/ML modules in Section 16 retain their separate responsibilities and maturity; the routing/RL planning role does not combine them.
+These are proposed work areas, not evidence that a named person has accepted a role or that a feature is complete. In particular, the AI/ML workstreams in Section 16 retain their separate responsibilities and maturity; the routing/RL planning role does not combine them.
 
 ### 26.2 Proposed integration sequence
 
@@ -593,7 +606,7 @@ The initial proposal orders integration as follows; the sequence is a plan and n
 
 Mock data may support independent development when clearly labeled, but mock behavior does not establish cross-module integration. Owners, contract decisions, prerequisites, and acceptance evidence remain pending confirmation.
 
-**Ownership and release alignment (30 November 2026):** This file owns the dated system architecture view. The original Member 1–5 split in Section 26 records historical planning; master SRS §21 describes Codex as the development agent and leaves high-impact decisions to the project owner. The SRS §2.2.1 connected MVP is proposed under OD-01; conventional A* belongs to phase 4 unless owner-approved scope changes. Native JSON/web memory and mock Bluetooth are source-snapshot facts; the SRS §20 durable store and transport are pending decisions, not current components.
+**Ownership and release alignment (30 November 2026)** — The original Member 1–5 split and integration sequence above record historical planning. Current implementation scope follows SRS revision 1.2 and the Phase 1 plan. OD-01 approves the §24 academic demonstration scope. A connected release requires its own decision. Phase 1 covers protected dashboard foundations and Flutter prerequisites. Full reporting, Quick SOS and responder operations remain Phase 2. Conventional A* remains Phase 4. Native JSON, Web memory and mock Bluetooth describe the source snapshot. OD-04 storage remains proposed, and OD-05 approved relay policy still requires a supported transport and executed evidence.
 
 ## 27. References to Related Documentation
 

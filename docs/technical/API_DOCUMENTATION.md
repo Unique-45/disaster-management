@@ -35,11 +35,12 @@ The backend package declares Node.js/TypeScript, Express `^5.1.0`, Prisma Client
 
 ### 3.1 Registered Express endpoint inventory
 
-All paths below are prefixed by `/api`. Grouped paths on one row are route aliases registered to the same controller behavior. The inventory contains **55 registered Express method/path combinations**. Optional authentication means a request may omit the token. However, if a token is supplied, it must be valid.
+All paths below are prefixed by `/api`. Grouped paths on one row are route aliases registered to the same controller behavior. The inventory contains **56 registered Express method/path combinations**. Optional authentication means a request may omit the token. However, if a token is supplied, it must be valid.
 
 | Method | Endpoint(s) | Purpose | Authentication / authorization | Source status |
 |---|---|---|---|---|
-| GET | `/health` | Health response | Public | Source-verified |
+| GET | `/health` | Express liveness | Public | Source-verified |
+| GET | `/ready` | MySQL and schema readiness | Public | Live MySQL verification pending |
 | POST | `/auth/token` | Issue a JWT from a user ID | Public endpoint; controller checks an active database user | Source-verified |
 | GET | `/auth/me` | Return authenticated user claims | Required | Source-verified |
 | POST, GET | `/reports`, `/incidents`, `/emergencies` | Create/list reports | Optional | Source-verified; `/emergencies` is a mobile alias |
@@ -64,7 +65,7 @@ All paths below are prefixed by `/api`. Grouped paths on one row are route alias
 | POST | `/sync/reports`, `/reports/sync`, `/sync` | Batch report synchronization | Required | Source-verified; aliases |
 | POST | `/routes`, `/route` | Calculate route | Required; no role restriction | Source-verified; alias |
 
-Route definitions are in `backend/src/routes/*.routes.ts` (and `health.routes.ts`). Counting the aliases individually gives 55 Express route registrations, not a claim that all are deployed or reachable in a running environment.
+Route definitions are in `backend/src/routes/*.routes.ts`. The count includes each alias separately and describes the source inventory.
 
 ## 4. Base URLs and Configuration
 
@@ -87,6 +88,7 @@ Most successful controllers return `{ "success": true, "data": ..., "requestId":
 | Endpoint group | Request/query contract | Success response |
 |---|---|---|
 | `GET /health` | No parameters | HTTP 200: `{success:true,data:{status:"ok"},requestId}` |
+| `GET /ready` | No parameters | HTTP 200: `{success:true,data:{status:"ready"},requestId}` |
 | `POST /auth/token` | Strict JSON `{userId: UUID}` | HTTP 200; `data` contains `token` and `user:{id,displayName,role}` |
 | `GET /auth/me` | Bearer token | HTTP 200; `data:{user:{id,role,displayName}}` from verified JWT claims |
 | Report create/list/read/status/history | See Sections 7–8 | Envelopes and exact create fields described below |
@@ -96,6 +98,30 @@ Most successful controllers return `{ "success": true, "data": ..., "requestId":
 | Route calculation | See Section 15 | HTTP 200; `data` has `status`, `algorithm`, `coordinates`, `distanceMeters`, `calculatedAt`, `warnings`, and optional `estimatedDurationSeconds` |
 
 The endpoint rows and examples in this document describe source-declared behavior only. They are not live API observations.
+
+### 5.3 Liveness and readiness
+
+`GET /api/health` returns HTTP 200 when Express can respond, independently of MySQL. Use it for process liveness.
+
+```json
+{"success":true,"data":{"status":"ok"},"requestId":"probe-123"}
+```
+
+`GET /api/ready` returns HTTP 200 when the application Prisma client can reach MySQL, the sole migration record is the completed and unrolled-back `0_init` with the release checksum, and required report-path schema checks pass. The check covers selected column properties for the `users`, `incident_reports` and `incident_status_history` base tables, full-column uniqueness for the report submission ID, and the cascading incident-history foreign key. It uses read-only queries. Full drift and write acceptance require separate verification.
+
+```json
+{"success":true,"data":{"status":"ready"},"requestId":"probe-123"}
+```
+
+An unavailable database, unreadable metadata, incompatible schema, or probe timeout returns HTTP 503.
+
+```json
+{"success":false,"error":{"code":"SERVICE_UNAVAILABLE","message":"Service temporarily unavailable","details":[]},"requestId":"probe-123"}
+```
+
+Both endpoints return an `x-request-id` header matching the body. Readiness responses include `Cache-Control: no-store` and omit database diagnostics. The readiness response has a two-second deadline, with Prisma transaction bounds and MySQL statement timeout hints. A response timeout does not guarantee cancellation. Overlapping probes share an operation until it settles, and later probes can observe recovery.
+
+Live MySQL verification remains pending owner confirmation of the disposable target and access. The dedicated read-only suite requires explicit opt-in, test mode, matching approved loopback target and server UUID, dedicated credentials, and an expected status for the prepared fixture.
 
 ## 6. Authentication and Authorization
 
@@ -134,8 +160,10 @@ Related Prisma models: `IncidentReport`, `IncidentStatusHistory`, and `User` (re
 | `createdAt` | Required parseable date string (validator message specifies ISO 8601) |
 | `locationCapturedAt` | Optional nullable parseable date string |
 | `locationSource` | Optional backend `LocationSource` enum |
-| `photoReference` | Optional nullable string up to 500 characters; rejects `..`, leading `/`, and `\` |
+| `photoReference` | Optional nullable string with a maximum of 191 Unicode code points. Rejects `..`, a leading `/`, and backslashes. |
 | `clientSyncId` | Optional nullable string up to 100 characters |
+
+The `photoReference` limit counts Unicode code points independently of UTF-16 code units and UTF-8 bytes. On all three report-create routes, an oversized reference returns HTTP 400 with `error.code: VALIDATION_ERROR` and an error detail whose `field` is `photoReference`. The API rejects the request before report creation and returns the request ID in the response header and body.
 
 Unknown body fields are rejected. Illustrative request:
 
@@ -245,7 +273,7 @@ Source: `backend/src/routes/weather.routes.ts`, `backend/src/controllers/weather
 
 Related Prisma models: `IncidentReport` and `IncidentStatusHistory`, via `IncidentService` for report creation/status changes.
 
-`POST /api/sync/reports`, aliases `/api/reports/sync` and `/api/sync`, requires authentication. Canonical body is strict `{ "reports": [...] }`, at most 50 items. The controller also normalizes a direct array or `{ "items": [...] }` into the same schema. Each strict item requires either UUID `id` or non-empty `clientSubmissionId`; the remaining create fields are optional in schema but must include `incidentType`, `description`, numeric `latitude`/`longitude`, and `createdAt` for creation. Optional values align with report creation, with a 500-character maximum `reason` and optional `status`.
+`POST /api/sync/reports`, aliases `/api/reports/sync` and `/api/sync`, requires authentication. Canonical body is strict `{ "reports": [...] }`, at most 50 items. The controller also normalizes a direct array or `{ "items": [...] }` into the same schema. Each strict item requires either UUID `id` or non-empty `clientSubmissionId`; the remaining create fields are optional in schema but must include `incidentType`, `description`, numeric `latitude`/`longitude`, and `createdAt` for creation. Batch items use a separate validator with a 500-character maximum `reason` and optional `status`. The 191-code-point `photoReference` limit in §7.1 applies to report-create routes only. The batch validator retains its existing 500 UTF-16 code unit limit for this field.
 
 The service processes records one at a time and returns HTTP 200 with `{processed,synced,failed,items}`. Each result includes `clientSubmissionId`, nullable `reportId`, nullable `status`, `syncStatus` (`SYNCED`, `CONFLICT`, `REJECTED`, `FAILED`), nullable `receivedAt`, `duplicate`, and optional `error`. Item-level errors are represented in the result rather than necessarily failing the batch. Non-`RECEIVED` status synchronization is blocked for CITIZEN; normal authorization/transition checks also apply. Duplicate handling delegates to incident creation. Source: sync routes/controller/validator/service.
 

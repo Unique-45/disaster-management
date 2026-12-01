@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express';
 import { IncidentService } from '../services/incident.service.js';
-import { createReportSchema, listReportsQuerySchema } from '../validators/incident.validator.js';
+import { createReportResponseSchema, createReportSchema, listReportsQuerySchema } from '../validators/incident.validator.js';
 import { updateIncidentStatusSchema } from '../validators/lifecycle.validator.js';
 import { ValidationError, UnauthorizedError } from '../utils/errors.js';
 
@@ -28,11 +28,16 @@ export class IncidentController {
         res.locals.requestId
       );
 
-      const statusCode = result.duplicate ? 200 : 201;
+      const response = createReportResponseSchema.safeParse(result);
+      if (!response.success) {
+        throw new Error('Invalid report creation response');
+      }
+
+      const statusCode = response.data.duplicate ? 200 : 201;
 
       res.status(statusCode).json({
         success: true,
-        data: result,
+        data: response.data,
         requestId: res.locals.requestId
       });
     } catch (error) {
@@ -86,7 +91,10 @@ export class IncidentController {
         throw new ValidationError('Incident ID is required');
       }
 
-      const history = await this.service.getIncidentHistory(id);
+      const history = await this.service.getIncidentHistory(id, req.user);
+      if (req.user?.role === 'ADMIN' || req.user?.role === 'OPERATOR') {
+        console.info(JSON.stringify({ event: 'report_history', actorId: req.user.id, requestId: res.locals.requestId }));
+      }
 
       res.status(200).json({
         success: true,
@@ -109,6 +117,9 @@ export class IncidentController {
       }
 
       const report = await this.service.getReportById(id, req.user);
+      if (req.user?.role === 'ADMIN' || req.user?.role === 'OPERATOR') {
+        console.info(JSON.stringify({ event: 'report_read', actorId: req.user.id, requestId: res.locals.requestId }));
+      }
 
       res.status(200).json({
         success: true,
@@ -132,6 +143,9 @@ export class IncidentController {
       }
 
       const result = await this.service.listReports(parseResult.data, req.user);
+      if (req.user?.role === 'ADMIN' || req.user?.role === 'OPERATOR') {
+        console.info(JSON.stringify({ event: 'report_list', actorId: req.user.id, requestId: res.locals.requestId }));
+      }
 
       res.status(200).json({
         success: true,

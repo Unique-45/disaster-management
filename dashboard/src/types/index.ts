@@ -60,6 +60,7 @@ export interface IncidentReport {
   id: string;
   clientSubmissionId?: string;
   incidentType: IncidentType;
+  reportKind?: 'STANDARD' | 'QUICK_SOS';
   description: string;
   latitude: number | null;
   longitude: number | null;

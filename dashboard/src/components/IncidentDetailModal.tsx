@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import {
   IncidentReport,
   IncidentStatus,
@@ -14,7 +14,10 @@ import {
   FreshnessBadge,
   SeverityBadge,
 } from './Badges';
+import EmergencyIntelligence, { type EmergencyIntelligenceData, type IncidentWeatherData } from './EmergencyIntelligence';
+import IncidentVolunteers, { type VolunteerSummary } from './IncidentVolunteers';
 import {
+  request,
   updateIncidentStatus,
   getIncidentHistory,
   getRescueTeams,
@@ -34,6 +37,16 @@ export default function IncidentDetailModal({
   onClose,
   onStatusUpdated,
 }: IncidentDetailModalProps) {
+  const incidentId = incident?.id;
+  const loadIntelligence = useCallback(async () => incidentId
+    ? (await request<EmergencyIntelligenceData>(`/v1/emergency-intelligence/${incidentId}`)).data
+    : undefined, [incidentId]);
+  const loadVolunteers = useCallback(async () => {
+    if (!incidentId || currentUserRole !== 'ADMIN') return undefined;
+    const result = await request<VolunteerSummary>(`/v1/incident-volunteers/${incidentId}`);
+    return result.data;
+  }, [incidentId, currentUserRole]);
+
   const [history, setHistory] = useState<IncidentStatusHistory[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState<IncidentStatus>(
@@ -65,7 +78,7 @@ export default function IncidentDetailModal({
 
     getRescueTeams().then((res) => {
       setTeams(res.teams);
-      if (res.teams.length > 0) setSelectedTeamId(res.teams[0].id);
+      setSelectedTeamId(res.teams.find(team => team.status !== 'OFFLINE')?.id ?? '');
     });
   }, [incident]);
 
@@ -73,8 +86,15 @@ export default function IncidentDetailModal({
 
   const isAuthorized =
     currentUserRole === 'OPERATOR' ||
-    currentUserRole === 'DISPATCHER' ||
     currentUserRole === 'ADMIN';
+
+  const nextStatus: Partial<Record<IncidentStatus, IncidentStatus[]>> = {
+    RECEIVED: ['UNDER_REVIEW'],
+    UNDER_REVIEW: incident.locationSource === 'GPS' || incident.locationSource === 'USER_PIN'
+      ? ['VERIFIED', 'REJECTED', 'DUPLICATE'] : ['REJECTED', 'DUPLICATE'],
+    IN_PROGRESS: currentUserRole === 'OPERATOR' ? ['RESOLVED'] : [],
+    RESOLVED: currentUserRole === 'ADMIN' ? ['UNDER_REVIEW'] : [],
+  };
 
   const handleUpdateStatus = async () => {
     if (!incident) return;
@@ -118,13 +138,13 @@ export default function IncidentDetailModal({
     setIsAssigning(false);
     if (res.success) {
       setStatusMessage({
-        text: `Team assignment successfully dispatched to field unit`,
+        text: `Assignment recorded. Team acknowledgement is pending.`,
         isError: false,
       });
       onStatusUpdated();
     } else {
       setStatusMessage({
-        text: `Dispatch rejected: ${res.error || 'Failed to dispatch rescue unit'}`,
+        text: `Assignment rejected: ${res.error || 'Could not record the assignment.'}`,
         isError: true,
       });
     }
@@ -146,6 +166,9 @@ export default function IncidentDetailModal({
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Incident details"
         style={{
           backgroundColor: '#FFFFFF',
           borderRadius: '12px',
@@ -232,6 +255,21 @@ export default function IncidentDetailModal({
           </div>
         )}
 
+        {incident.receivedAt && <p style={{ color: '#475569', fontSize: 14 }}>
+          Reported {new Date(incident.createdAt).toLocaleString()} · Received {new Date(incident.receivedAt).toLocaleString()}
+          {Date.parse(incident.receivedAt) - Date.parse(incident.createdAt) > 60000 && ' · Delayed receipt'}
+        </p>}
+        {incident.reportKind === 'QUICK_SOS' && <p><strong>Quick SOS</strong></p>}
+        <EmergencyIntelligence
+          key={incident.id}
+          load={loadIntelligence}
+          loadWeather={incident.verificationStatus === 'VERIFIED' && incident.latitude != null && incident.longitude != null
+            ? async () => (await request<IncidentWeatherData>('/v1/weather/current', {
+                method: 'POST', body: JSON.stringify({ latitude: incident.latitude, longitude: incident.longitude })
+              })).data
+            : undefined}
+        />
+        {currentUserRole === 'ADMIN' && <IncidentVolunteers key={`volunteers-${incident.id}`} load={loadVolunteers} />}
         {/* Grid: Description & Coordinates */}
         <div
           style={{
@@ -298,12 +336,11 @@ export default function IncidentDetailModal({
               <div>
                 <strong>Coordinates:</strong>{' '}
                 {incident.latitude != null &&
-                incident.longitude != null &&
-                !(incident.latitude === 0 && incident.longitude === 0) ? (
+                incident.longitude != null ? (
                   `${incident.latitude.toFixed(5)}, ${incident.longitude.toFixed(5)}`
                 ) : (
                   <span style={{ color: '#E53E3E', fontWeight: 600 }}>
-                    ⚠️ Unmapped Coordinates (missing or lat 0, lng 0)
+                    Location unavailable
                   </span>
                 )}
               </div>
@@ -376,14 +413,10 @@ export default function IncidentDetailModal({
                   color: '#0F172A',
                 }}
               >
-                <option value="RECEIVED">RECEIVED</option>
-                <option value="UNDER_REVIEW">UNDER REVIEW</option>
-                <option value="VERIFIED">VERIFIED</option>
-                <option value="ASSIGNED">ASSIGNED</option>
-                <option value="IN_PROGRESS">IN PROGRESS</option>
-                <option value="RESOLVED">RESOLVED</option>
-                <option value="REJECTED">REJECTED</option>
-                <option value="DUPLICATE">DUPLICATE</option>
+                <option value={incident.status}>Choose a status</option>
+                {(nextStatus[incident.status] ?? []).map(status =>
+                  <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}
+
               </select>
 
               <input
@@ -429,8 +462,8 @@ export default function IncidentDetailModal({
           )}
         </div>
 
-        {/* Priority 4: Rescue Team Dispatch Panel */}
-        {isAuthorized && teams.length > 0 && (
+        {/* Priority 4: Verified incident assignment */}
+        {isAuthorized && incident.status === 'VERIFIED' && teams.some(team => team.status !== 'OFFLINE') && (
           <div
             style={{
               border: '1px solid #E2E8F0',
@@ -441,7 +474,7 @@ export default function IncidentDetailModal({
             }}
           >
             <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-              Dispatch Rescue Team (Priority 4)
+              Assign Rescue Team
             </div>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
               <select
@@ -458,7 +491,7 @@ export default function IncidentDetailModal({
                   backgroundColor: 'white',
                 }}
               >
-                {teams.map((t) => (
+                {teams.filter(team => team.status !== 'OFFLINE').map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name} ({t.teamType} - {t.status})
                   </option>
@@ -493,7 +526,7 @@ export default function IncidentDetailModal({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {isAssigning ? 'Dispatching...' : 'Dispatch Team'}
+                {isAssigning ? 'Assigning…' : 'Assign Rescue Team'}
               </button>
             </div>
           </div>

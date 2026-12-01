@@ -4,11 +4,12 @@ import type { AuthUser, JwtTokenPayload } from '../types/auth.types.js';
 
 const JWT_ALGORITHM = 'HS256';
 
-export function generateToken(user: AuthUser, expiresIn: string = '24h'): string {
+export function generateToken(user: AuthUser, expiresIn: string | number = '24h', sessionId?: string): string {
   const config = loadConfig();
   const payload: JwtTokenPayload = {
     userId: user.id,
     role: user.role,
+    sessionId,
     displayName: user.displayName ?? null
   };
   return jwt.sign(payload, config.jwtSecret, {
@@ -26,6 +27,7 @@ export function verifyToken(token: string): AuthUser {
   return {
     id: decoded.userId,
     role: decoded.role,
+    sessionId: decoded.sessionId,
     displayName: decoded.displayName
   };
 }

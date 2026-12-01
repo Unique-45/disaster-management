@@ -2,12 +2,16 @@ import { Prisma, IncidentStatus, VerificationStatus, UserRole, type PrismaClient
 import { getPrismaClient } from '../db/client.js';
 import type { CreateReportInput, ListReportsQuery } from '../validators/incident.validator.js';
 import type { UpdateIncidentStatusInput } from '../validators/lifecycle.validator.js';
-import { ConflictError, NotFoundError, ForbiddenError, ValidationError } from '../utils/errors.js';
+import { AppError, ConflictError, NotFoundError, ForbiddenError, ValidationError } from '../utils/errors.js';
+import { enqueueEmergencyTriage } from './emergencyTriage.service.js';
+import { enqueueNearbyEmergency } from './nearbyEmergency.service.js';
 import type { AuthUser } from '../types/auth.types.js';
 
 export interface ReportCreationResult {
   reportId: string;
   incident_id?: string;
+  clientSubmissionId: string;
+  committed: true;
   status: IncidentStatus;
   receivedAt: string;
   duplicate: boolean;
@@ -17,14 +21,17 @@ export interface SanitizedIncident {
   id: string;
   clientSubmissionId: string;
   incidentType: string;
+  reportKind: 'STANDARD' | 'QUICK_SOS';
   description: string;
-  latitude: number;
-  longitude: number;
+  latitude: number | null;
+  longitude: number | null;
+  locationAccuracyMeters?: number | null;
   severity: string;
   status: IncidentStatus;
   verificationStatus: VerificationStatus;
   createdAt: string;
   receivedAt: string;
+  updatedAt: string;
   locationCapturedAt?: string | null;
   locationSource?: string | null;
   photoReference?: string | null;
@@ -53,11 +60,7 @@ export interface StatusHistoryItem {
 
 // Canonical transition map per docs/STATUS_LIFECYCLE.md
 const ALLOWED_INCIDENT_TRANSITIONS: Record<IncidentStatus, IncidentStatus[]> = {
-  [IncidentStatus.RECEIVED]: [
-    IncidentStatus.UNDER_REVIEW,
-    IncidentStatus.REJECTED,
-    IncidentStatus.DUPLICATE
-  ],
+  [IncidentStatus.RECEIVED]: [IncidentStatus.UNDER_REVIEW],
   [IncidentStatus.UNDER_REVIEW]: [
     IncidentStatus.VERIFIED,
     IncidentStatus.REJECTED,
@@ -100,47 +103,48 @@ export class IncidentService {
   ): Promise<ReportCreationResult> {
     const submissionId = input.clientSubmissionId || input.id!;
 
-    // 1. Check for existing report with the same clientSubmissionId
-    const existing = await this.prisma.incidentReport.findUnique({
-      where: { clientSubmissionId: submissionId }
-    });
-
-    if (existing) {
-      // Conflict detection: verify if content differs materially
-      const isDifferentType = existing.incidentType !== input.incidentType;
-      const isDifferentLat = Math.abs(existing.latitude - input.latitude) > 0.001;
-      const isDifferentLng = Math.abs(existing.longitude - input.longitude) > 0.001;
-
-      if (isDifferentType || isDifferentLat || isDifferentLng) {
-        throw new ConflictError(
-          `Submission ID conflict: Report ID '${submissionId}' was already submitted with different incident parameters.`
-        );
+    const replay = (existing: Awaited<ReturnType<typeof this.prisma.incidentReport.findUniqueOrThrow>>): ReportCreationResult => {
+      if (existing.reporterId !== (user?.id ?? null) ||
+          (existing.reportKind ?? 'STANDARD') !== (input.reportKind ?? 'STANDARD') ||
+          existing.incidentType !== input.incidentType || existing.description !== input.description ||
+          existing.latitude !== input.latitude || existing.longitude !== input.longitude ||
+          existing.severity !== input.severity || existing.locationSource !== (input.locationSource ?? null) ||
+          existing.locationAccuracyMeters !== (input.locationAccuracyMeters ?? null) ||
+          existing.locationCapturedAt?.getTime() !== (input.locationCapturedAt ? Date.parse(input.locationCapturedAt) : undefined) ||
+          existing.photoReference !== (input.photoReference ?? null) ||
+          existing.createdAt.getTime() !== Date.parse(input.createdAt)) {
+        throw new ConflictError('Submission ID conflict.');
       }
-
-      // Safe idempotent retry: return existing record
       return {
-        reportId: existing.id,
-        incident_id: existing.id,
-        status: existing.status,
-        receivedAt: existing.receivedAt.toISOString(),
-        duplicate: true
+        reportId: existing.id, incident_id: existing.id, clientSubmissionId: submissionId, committed: true,
+        status: existing.status, receivedAt: existing.receivedAt.toISOString(), duplicate: true
       };
-    }
+    };
 
     // 2. Insert new incident and audit history in a transaction
     try {
       const result = await this.prisma.$transaction(async (tx) => {
+        if (user) await tx.$queryRaw`SELECT id FROM users WHERE id = ${user.id} FOR UPDATE`;
+        const existing = await tx.incidentReport.findUnique({ where: { clientSubmissionId: submissionId } });
+        if (existing) return replay(existing);
+        if (user && await tx.incidentReport.count({
+          where: { reporterId: user.id, receivedAt: { gt: new Date(Date.now() - 600_000) } }
+        }) >= 10) {
+          throw new AppError(429, 'RATE_LIMITED', 'Report limit reached. Keep the original draft and retry later.');
+        }
         const incident = await tx.incidentReport.create({
           data: {
             id: input.id,
             clientSubmissionId: submissionId,
             reporterId: user?.id ?? null,
             incidentType: input.incidentType,
+            ...(input.reportKind ? { reportKind: input.reportKind } : {}),
             description: input.description,
             latitude: input.latitude,
             longitude: input.longitude,
             severity: input.severity,
             createdAt: new Date(input.createdAt),
+            locationAccuracyMeters: input.locationAccuracyMeters,
             locationCapturedAt: input.locationCapturedAt ? new Date(input.locationCapturedAt) : null,
             locationSource: input.locationSource ?? null,
             photoReference: input.photoReference ?? null,
@@ -160,30 +164,20 @@ export class IncidentService {
           }
         });
 
-        return incident;
-      });
+        await enqueueNearbyEmergency(tx, incident);
+        await enqueueEmergencyTriage(tx, incident);
 
-      return {
-        reportId: result.id,
-        incident_id: result.id,
-        status: result.status,
-        receivedAt: result.receivedAt.toISOString(),
-        duplicate: false
-      };
+        return {
+          reportId: incident.id, incident_id: incident.id, clientSubmissionId: submissionId, committed: true as const,
+          status: incident.status, receivedAt: incident.receivedAt.toISOString(), duplicate: false
+        };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+      return result;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const concurrent = await this.prisma.incidentReport.findUnique({
-          where: { clientSubmissionId: submissionId }
-        });
-        if (concurrent) {
-          return {
-            reportId: concurrent.id,
-            incident_id: concurrent.id,
-            status: concurrent.status,
-            receivedAt: concurrent.receivedAt.toISOString(),
-            duplicate: true
-          };
-        }
+        const concurrent = await this.prisma.incidentReport.findUnique({ where: { clientSubmissionId: submissionId } });
+        if (concurrent) return replay(concurrent);
+        throw new ConflictError('This report ID is already in use.');
       }
       throw error;
     }
@@ -196,7 +190,7 @@ export class IncidentService {
     requestId?: string
   ): Promise<{ id: string; status: IncidentStatus; previousStatus: IncidentStatus; updatedAt: string }> {
     // 1. Role permission validation: Citizens are strictly prohibited from altering status
-    if (user.role === UserRole.CITIZEN) {
+    if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERATOR) {
       throw new ForbiddenError('Citizens are not permitted to change incident operational status');
     }
 
@@ -213,6 +207,22 @@ export class IncidentService {
 
     const currentStatus = incident.status;
     const requestedStatus = input.status;
+    if (requestedStatus === IncidentStatus.RESOLVED && user.role !== UserRole.OPERATOR) {
+      throw new ForbiddenError('Final resolution requires the Operator role.');
+    }
+    if (requestedStatus === IncidentStatus.VERIFIED &&
+        (incident.latitude === null || incident.longitude === null || !incident.locationSource ||
+         incident.locationSource === 'LAST_KNOWN')) {
+      throw new ValidationError('Establish the incident location before geographic verification.');
+    }
+    if (requestedStatus === IncidentStatus.ASSIGNED || requestedStatus === IncidentStatus.IN_PROGRESS) {
+      throw new ValidationError('Use the assignment workflow to record team assignment and progress.');
+    }
+    if (input.verificationStatus && input.verificationStatus !==
+        (requestedStatus === IncidentStatus.VERIFIED ? VerificationStatus.VERIFIED :
+          requestedStatus === IncidentStatus.REJECTED ? VerificationStatus.REJECTED : incident.verificationStatus)) {
+      throw new ValidationError('Verification must follow the incident lifecycle.');
+    }
 
     // If identical status requested with no verification change, idempotent return
     if (currentStatus === requestedStatus && !input.verificationStatus) {
@@ -232,26 +242,21 @@ export class IncidentService {
       );
     }
 
+    if (requestedStatus === IncidentStatus.RESOLVED &&
+        !await this.prisma.rescueAssignment.findFirst({
+          where: { incidentId: incident.id, status: 'COMPLETED' }, select: { id: true }
+        })) {
+      throw new ConflictError('A completed field update is required before final resolution.');
+    }
     // Reopen restriction: Only ADMIN can reopen a RESOLVED incident
     if (currentStatus === IncidentStatus.RESOLVED && user.role !== UserRole.ADMIN) {
       throw new ForbiddenError('Only an Administrator can reopen a RESOLVED incident');
     }
 
-    // Responder restriction: Responders may only update progress on active incidents
-    if (user.role === UserRole.RESPONDER) {
-      const allowedResponderTransitions: IncidentStatus[] = [
-        IncidentStatus.IN_PROGRESS,
-        IncidentStatus.RESOLVED
-      ];
-      if (!allowedResponderTransitions.includes(requestedStatus)) {
-        throw new ForbiddenError(`Responders are only permitted to transition incidents to IN_PROGRESS or RESOLVED`);
-      }
-    }
-
     // 4. Atomic status update and audit history recording
     const updated = await this.prisma.$transaction(async (tx) => {
       const updatedIncident = await tx.incidentReport.update({
-        where: { id: incident.id },
+        where: { id: incident.id, status: currentStatus },
         data: {
           status: requestedStatus,
           verificationStatus: input.verificationStatus ?? (
@@ -284,9 +289,10 @@ export class IncidentService {
     };
   }
 
-  async getIncidentHistory(id: string): Promise<StatusHistoryItem[]> {
+  async getIncidentHistory(id: string, caller?: AuthUser): Promise<StatusHistoryItem[]> {
     const incident = await this.prisma.incidentReport.findFirst({
       where: {
+        ...this.visibleTo(caller),
         OR: [{ id }, { clientSubmissionId: id }]
       }
     });
@@ -314,10 +320,10 @@ export class IncidentService {
       incidentId: item.incidentId,
       previousStatus: item.previousStatus,
       newStatus: item.newStatus,
-      changedByUserId: item.changedByUserId,
-      changedByUser: item.changedByUser,
-      reason: item.reason,
-      requestId: item.requestId,
+      changedByUserId: caller?.role === UserRole.CITIZEN ? null : item.changedByUserId,
+      changedByUser: caller?.role === UserRole.CITIZEN ? null : item.changedByUser,
+      reason: caller?.role === UserRole.CITIZEN ? null : item.reason,
+      requestId: caller?.role === UserRole.CITIZEN ? null : item.requestId,
       createdAt: item.createdAt.toISOString()
     }));
   }
@@ -325,6 +331,7 @@ export class IncidentService {
   async getReportById(id: string, caller?: AuthUser): Promise<SanitizedIncident> {
     const report = await this.prisma.incidentReport.findFirst({
       where: {
+        ...this.visibleTo(caller),
         OR: [{ id }, { clientSubmissionId: id }]
       },
       include: {
@@ -350,7 +357,7 @@ export class IncidentService {
     caller?: AuthUser
   ): Promise<{ items: SanitizedIncident[]; nextCursor: string | null }> {
     const limit = query.limit;
-    const whereClause: Prisma.IncidentReportWhereInput = {};
+    const whereClause = this.visibleTo(caller);
 
     if (query.status) {
       whereClause.status = query.status;
@@ -358,6 +365,7 @@ export class IncidentService {
     if (query.incidentType) {
       whereClause.incidentType = query.incidentType;
     }
+    if (query.severity) whereClause.severity = query.severity;
     if (query.since) {
       whereClause.updatedAt = { gte: new Date(query.since) };
     }
@@ -367,7 +375,7 @@ export class IncidentService {
       take: limit + 1,
       cursor: query.cursor ? { id: query.cursor } : undefined,
       skip: query.cursor ? 1 : 0,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         reporter: {
           select: {
@@ -381,12 +389,23 @@ export class IncidentService {
 
     let nextCursor: string | null = null;
     if (records.length > limit) {
-      const nextItem = records.pop();
-      nextCursor = nextItem ? nextItem.id : null;
+      records.pop();
+      nextCursor = records.at(-1)?.id ?? null;
     }
 
     const items = records.map((record) => this.sanitizeReport(record, caller));
     return { items, nextCursor };
+  }
+
+  private visibleTo(caller?: AuthUser): Prisma.IncidentReportWhereInput {
+    if (caller?.role === UserRole.ADMIN || caller?.role === UserRole.OPERATOR) return {};
+    if (caller?.role === UserRole.CITIZEN) return { reporterId: caller.id };
+    if (caller?.role === UserRole.RESPONDER && caller.rescueTeamId) {
+      return { rescueAssignments: { some: {
+        rescueTeamId: caller.rescueTeamId, status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] }
+      } } };
+    }
+    return { id: { in: [] } };
   }
 
   private sanitizeReport(
@@ -399,6 +418,7 @@ export class IncidentService {
       id: report.id,
       clientSubmissionId: report.clientSubmissionId,
       incidentType: report.incidentType,
+      reportKind: report.reportKind ?? 'STANDARD',
       description: report.description,
       latitude: report.latitude,
       longitude: report.longitude,
@@ -407,6 +427,8 @@ export class IncidentService {
       verificationStatus: report.verificationStatus,
       createdAt: report.createdAt instanceof Date ? report.createdAt.toISOString() : report.createdAt,
       receivedAt: report.receivedAt instanceof Date ? report.receivedAt.toISOString() : report.receivedAt,
+      updatedAt: report.updatedAt instanceof Date ? report.updatedAt.toISOString() : report.updatedAt,
+      locationAccuracyMeters: report.locationAccuracyMeters,
       locationCapturedAt: report.locationCapturedAt ? new Date(report.locationCapturedAt).toISOString() : null,
       locationSource: report.locationSource,
       photoReference: report.photoReference,

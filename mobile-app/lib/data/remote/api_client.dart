@@ -7,6 +7,46 @@ import 'package:http/http.dart' as http;
 import '../../core/constants/app_constants.dart';
 import '../../core/errors/app_exception.dart';
 
+class ApiPostResponse {
+  static final _structuredErrorCode = RegExp(r'^[A-Z][A-Z0-9_]*$');
+
+  final int statusCode;
+  final Map<String, dynamic>? body;
+  final String? headerRequestId;
+
+  const ApiPostResponse({
+    required this.statusCode,
+    required this.body,
+    required this.headerRequestId,
+  });
+
+  bool get isSuccessful => statusCode >= 200 && statusCode < 300;
+
+  String? get bodyRequestId {
+    final value = body?['requestId'];
+    return value is String && value.trim().isNotEmpty ? value : null;
+  }
+
+  bool get hasConsistentRequestId =>
+      (body?.containsKey('requestId') != true || bodyRequestId != null) &&
+      (headerRequestId == null ||
+          bodyRequestId == null ||
+          headerRequestId == bodyRequestId);
+
+  String? get requestId =>
+      hasConsistentRequestId ? headerRequestId ?? bodyRequestId : null;
+
+  String get errorCode {
+    final error = body?['error'];
+    final code = error is Map<String, dynamic> ? error['code'] : null;
+    return code is String && _structuredErrorCode.hasMatch(code)
+        ? code
+        : statusCode == 400
+            ? 'VALIDATION_ERROR'
+            : 'HTTP_$statusCode';
+  }
+}
+
 class ApiClient {
   final String baseUrl;
   final http.Client _client;
@@ -107,19 +147,51 @@ class ApiClient {
     dynamic body,
     Duration timeout = AppConstants.apiTimeout,
   }) async {
+    final response = await _sendPost(path, body, timeout);
+    return _handleResponse(response);
+  }
+
+  Future<ApiPostResponse> postWithMetadata(
+    String path, {
+    dynamic body,
+    Duration timeout = AppConstants.apiTimeout,
+  }) async {
+    final response = await _sendPost(path, body, timeout);
+    Map<String, dynamic>? decodedBody;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) decodedBody = decoded;
+    } on FormatException {
+      // A malformed response has no decoded body. Keep only its HTTP metadata.
+    }
+    final headerRequestId = response.headers['x-request-id'];
+    return ApiPostResponse(
+      statusCode: response.statusCode,
+      body: decodedBody,
+      headerRequestId:
+          headerRequestId?.trim().isNotEmpty == true ? headerRequestId : null,
+    );
+  }
+
+  Future<http.Response> _sendPost(
+    String path,
+    dynamic body,
+    Duration timeout,
+  ) async {
     if (isSimulatedOffline) {
-      throw const NetworkException('Simulated offline mode is active. Network request blocked.');
+      throw const NetworkException(
+        'Simulated offline mode is active. Network request blocked.',
+      );
     }
     final uri = _buildUri(path);
     try {
-      final response = await _client
+      return await _client
           .post(
             uri,
             headers: _buildHeaders(),
             body: body != null ? jsonEncode(body) : null,
           )
           .timeout(timeout);
-      return _handleResponse(response);
     } on async.TimeoutException catch (e) {
       throw TimeoutException(
         'Request to $path timed out after ${timeout.inSeconds} seconds',
@@ -176,7 +248,7 @@ class ApiClient {
           : <String, dynamic>{};
     } catch (e) {
       throw ServerException(
-        'Failed to parse JSON server response: ${response.body}',
+        'Failed to parse JSON server response.',
         statusCode: response.statusCode,
         cause: e,
       );

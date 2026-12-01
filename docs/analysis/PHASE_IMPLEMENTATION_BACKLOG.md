@@ -1,5 +1,67 @@
 # Phase Implementation Backlog — ResQ-Safe 360
 
+**Current working baseline** — [SRS revision 1.3](../project-overview/SRS.md) and its [decision register](../project-overview/DEFAULT_OWNER_DECISIONS.md). The SRS preserves all eight phases and the original primary requirement assignments. Section 22 records historical approval evidence. Section 6 governs routine decisions for the instructed phase. The task packages below retain their evidence and environment prerequisites.
+
+**Authority** — Apply the SRS, its §22 decisions, AGENTS.md, current architecture, implementation plan, readiness audit, and then the supporting analysis and historical material, in that order.
+
+## Current eight-phase backlog
+
+SRS §15.2 supplies the exact primary ID for each of the 219 requirements. The counts below are computed from that register. Phase 8 has three primary requirements and verifies integration of all enabled earlier scope. SRS §§16.1–16.8 govern each phase’s exit.
+
+| Phase | SRS phase title | Primary IDs counted | Work boundary |
+|---:|---|---:|---|
+| 1 | Core Platform Foundation | 31 | Identity, server authorization, versioned API and MySQL foundation, protected dashboard shells, Flutter prerequisites and evidence. Use the P1A–P1E tasks below. |
+| 2 | Emergency Reporting and Rescue Coordination | 45 | Full emergency reporting, five-second Quick SOS, nearby alerts, incident lifecycle, operational responder assignments, dispatch and resolution. Apply OD-06/20/23 and retain separate delivery and outcome evidence. |
+| 3 | Offline and Emergency Communication | 34 | Durable offline sync, encrypted peer and supported local/gateway transports, 24-hour relay expiry, dedupe, and separate delivery stages under OD-04/05/15. |
+| 4 | Disaster Intelligence and Routing | 28 | Source-attributed intelligence, observations, verified/current closures and conventional A* under OD-07/08. Polls are Phase 7. |
+| 5 | AI and Machine Learning | 21 | Independent Report Validation and Rescue Team Matching and Priority, simulation-only RL, distinct UDR and optional central AI. Apply OD-09/10/18/22 and preserve human decisions. |
+| 6 | Community and Reward Ecosystem | 38 | Community assistance, missing-person management, verified contribution rewards, appeals and conditional redemption. Apply OD-11/12/13/14/21. Use Phase 4 observations without reassigning them. |
+| 7 | Relief, Recovery and Additional Services | 19 | Learning, compensation, relief, recovery, conditional polls and precise-location retention lifecycle verification. Keep payment evidence separate from award or approval. |
+| 8 | Integration, Testing and Deployment | 3 | Production performance and availability primary requirements plus secondary integration for enabled phases. Approval of deployment, recovery and measured service targets remains separate under OD-17. |
+
+Phase 1 owns the 31 primary requirements assigned in SRS §§15.2 and 16.1. It covers identity, backend role/resource and field checks, API and database reliability, truthful receipts and errors, and client foundations. The target has a Flutter citizen app and exactly two Next.js dashboards. Admin and restricted Operators use the Admin Dashboard. Admin-provisioned responders use the separate Rescue Team Dashboard with assigned-case and team scope. Express enforces role, function, jurisdiction and resource boundaries independently of UI controls.
+
+A Phase 1 standard-report fixture can exercise bounded create/read, committed receipt, retry and own-status readback. Full incident intake, Quick SOS, operational review and dispatch, responder progress/field updates, and final resolution remain Phase 2. AI, compensation, analytics and other later dashboard domains keep their assigned phase. Phase 1 covers the shared session, authorization, audit and API entry boundaries they will use.
+
+Phase 1 foundation acceptance requires executed evidence against its 31 requirements. OD-01 separately approves the academic demonstration scope in SRS §24, which includes Flutter registration/login, standard reporting and Quick SOS, GPS/manual selection and My Reports/status, Admin Dashboard authority login, list/filter/detail/status updates, and MySQL persistence. Complete demonstration acceptance needs later-phase evidence where applicable, including Quick SOS. Release and deployment decisions remain separate.
+
+See the [revision 1.3 phase dependencies](../project-overview/SRS.md#phase-dependencies-under-revision-13) for per-phase OD/DD gates. In particular Phase 2 intake remains usable during Phase 5 inference failure, and Phase 6 ground credits depend on Phase 4 reviewed observations and the existing reconciled ledger.
+
+## Current Phase 1 tasks
+
+The [implementation plan](../project-overview/PHASE_1_IMPLEMENTATION_PLAN.md) owns task-level deliverables, traceability and tests. The five subphases retain 22 task IDs.
+
+| Subphase | Current tasks | Work and exit evidence |
+|---|---|---|
+| 1A | P1A-01–05 | Draft catalog and fixtures under P1A-01, review unresolved parameters and obtain G-04 before contract-dependent implementation and tests. Validate shared errors, provision genuine credentials and sessions, exercise verified-email recovery and denial paths. |
+| 1B | P1B-01–06 | Require early G-09 before P1B-01/02 and G-05 before schema changes. Show liveness/readiness, disposable migration/recovery and preserved rows. Prove scoped queries, receipt/replay, cursor correctness, quotas and protected audit. |
+| 1C | P1C-01–04 | Exercise Admin and restricted Operator foundation, separate assigned responder shell, and real browser origin/proxy/CORS/session enforcement. |
+| 1D | P1D-01–04 | Exercise citizen session, location provenance and standard-report/receipt/retry/own-report fixtures. Full SOS and operational workflow stay with Phase 2. |
+| 1E | P1E-01–03 | P1E-01 builds the later integrated harness. P1E-02 executes the required cases on one revision. P1E-03 consolidates and reviews evidence for all 31 primary requirements. |
+
+| ID | SRS decision title | Policy status | Deliverable or remaining detail |
+|---|---|---|---|
+| OD-01 | Initial academic demonstration | APPROVED | Academic scope approved. Record the Phase 1 task boundary, demonstration environment and any separate release scope. |
+| OD-02 | Authentication, role grants and client boundaries | APPROVED | Record credential and hash parameters, verified-email provider and mailbox, session lifetimes and revocation, Admin bootstrap, account and jurisdiction grants, and dashboard deployment/session arrangement. |
+| OD-03 | Location intake, provenance and action eligibility | APPROVED | Record explicit unavailable and provenance DTOs, age and accuracy bounds, authorized location-establishing procedure and historical review. |
+| OD-14 | Precise-location privacy and retention | APPROVED | Record allowed fields, audit and data handling, test fixture and retention mechanics. Broader legal and sensitive-data authority decisions remain open. |
+| OD-15 | Authoritative versioned API | APPROVED | Review concrete schemas, errors, status/receipt/pagination/idempotency, origin policy, ownership, consumer compatibility and version/alias rollout. |
+| OD-16 | Versioned Prisma migration and recovery | APPROVED | Review the exact schema/backfill/ordering/recovery package and disposable MySQL target before any schema change. |
+| OD-19 | Abuse controls and safety audit | APPROVED | Use approved limits. Record counter keys, window and race behavior, emergency failure/reconciliation, review path, audit protection and monitoring ownership. |
+| OD-17 | Production operations and service levels | OPEN | Production topology and service levels remain open. Record only the applicable Phase 1 test and observability particulars. |
+| OD-04 | Native/Web durable persistence | PROPOSED | Candidate storage remains proposed. Use only demonstrated storage capability for any Phase 1 local-save evidence. Full offline durability is Phase 3. |
+
+Apply the 24 OD dispositions and relevant DD entries in the current register. Use the [Phase 1 gate](PHASE_1_AUTHORIZATION_GATE.md) for actual environment, safety and change-specific evidence. A historical request for selection of a routine parameter is satisfied by its documented default.
+
+Before database-dependent work, get the owner-approved disposable isolated MySQL target, access record, synthetic or approved legacy fixtures, preservation safeguards and redacted readiness evidence under early G-09. Stop affected work if unavailable. P1E-01 extends this setup later and does not gate its creation. The plan’s P1A-05/P1B-03 Stage A uses restricted synthetic checks, then P1B-06 supplies the protected audit and reset throttling for Stage B acceptance. Require server-side and UI isolation of Phase 2 routes and aliases (T14). The [canonical 31-row matrix](../project-overview/PHASE_1_IMPLEMENTATION_PLAN.md#5-requirement-to-task-traceability) owns test and evidence mapping.
+
+## Historical record
+
+The prior 195-requirement backlog and former task IDs are preserved below for technical history. The current primary homes above apply where older headings or tables differ, including Phase 6 missing-person management and Phase 7 polls. SRS revision 1.2 and the current sections above supersede the snapshot for requirements, status and execution. The original date, branch context, findings, counts, task IDs and decision statements below describe that earlier record.
+
+<details>
+<summary>Earlier baseline and original evidence</summary>
+
 **30 November 2026.** Proposed work sequence derived from master SRS §16 and the [195-requirement source matrix](SRS_CODE_GAP_ANALYSIS.md). It is a recommendation, not an approved scope, schedule, architecture or staffing assignment. No application code was changed and no tests were run during this analysis. **Do not present any phase as complete.** See [Critical Blockers](CRITICAL_BLOCKERS.md) for source evidence and affected IDs. SRS §22 OD-01–18 are pending; approval records must precede policy-dependent implementation or operational claims. Phase 8 verification applies to every enabled requirement.
 
 ## Release gates and priorities
@@ -107,3 +169,5 @@
 ## Owner approval queue
 
 OD-01: MVP and conditional phases; OD-02: identity/roles/jurisdiction; OD-03: unavailable location/dispatch; OD-04: durable offline/Web scope; OD-05: nearby/gateway protocol/device matrix; OD-06: SOS gesture/cancel/notification; OD-07: alert/road data providers; OD-08: route objective/hard constraints; OD-09: RL task/baseline; OD-10: analysis/prioritisation authority; OD-11: independent verification; OD-12: points/penalties/appeals; OD-13: redemption; OD-14: privacy/safeguarding; OD-15: shared API/status contract; OD-16: schema/migration/backfill/rollback; OD-17: deployment/recovery/monitoring; OD-18: AI integration scope. Recommendations in this backlog do not resolve these decisions.
+
+</details>

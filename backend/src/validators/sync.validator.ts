@@ -17,12 +17,13 @@ export const syncReportItemSchema = z.object({
   description: z.string().max(2000, { message: 'description must not exceed 2000 characters' }).optional(),
   latitude: z.number()
     .min(-90, { message: 'latitude must be between -90 and 90' })
-    .max(90, { message: 'latitude must be between -90 and 90' })
+    .max(90, { message: 'latitude must be between -90 and 90' }).nullable()
     .optional(),
   longitude: z.number()
     .min(-180, { message: 'longitude must be between -180 and 180' })
-    .max(180, { message: 'longitude must be between -180 and 180' })
+    .max(180, { message: 'longitude must be between -180 and 180' }).nullable()
     .optional(),
+  locationAccuracyMeters: z.number().finite().nonnegative().optional(),
   severity: z.nativeEnum(SeverityLevel, {
     errorMap: () => ({ message: `severity must be one of: ${Object.values(SeverityLevel).join(', ')}` })
   }).optional(),
@@ -42,6 +43,7 @@ export const syncReportItemSchema = z.object({
     })
     .nullable()
     .optional(),
+  reportKind: z.enum(['STANDARD', 'QUICK_SOS']).optional(),
   clientSyncId: z.string().max(100).nullable().optional(),
   status: z.nativeEnum(IncidentStatus, {
     errorMap: () => ({ message: `status must be one of: ${Object.values(IncidentStatus).join(', ')}` })

@@ -380,6 +380,8 @@ test('Weather: 15. GET /api/weather/alerts returns standard envelope and cached 
   assert.equal(res.body.success, true);
   assert.equal(res.body.data.total, 1);
   assert.equal(res.body.data.items[0].alertType, 'CYCLONE');
+  assert.equal(res.body.data.sourceKind, 'DEMO');
+  assert.equal(res.body.data.feedState, 'DEMO');
   assert.ok(res.body.requestId);
 });
 
@@ -450,5 +452,37 @@ test('Weather: 18. Cached data preserved and served during external provider fai
   assert.equal(res.body.success, true);
   assert.equal(res.body.data.total, 1, 'Previously cached alert must still be served');
   assert.equal(res.body.data.items[0].sourceAlertId, 'IMD-CACHED-01');
+  assert.equal(res.body.data.feedState, 'CACHED');
   assert.equal(store.length, 1, 'Existing cache was not deleted');
+});
+
+test('Weather: unconfigured live alert endpoints return 503 without a demo fallback', async () => {
+  const app = createApp();
+  for (const path of ['/api/weather/alerts', '/api/weather-alerts']) {
+    const res = await request(app).get(path);
+    assert.equal(res.status, 503);
+    assert.equal(res.body.success, false);
+  }
+});
+
+test('Weather: empty cache during provider failure returns 503', async () => {
+  const { mockPrisma } = createMockWeatherPrisma();
+  const provider = new MockWeatherProvider('Example authority name', [], new Error('private upstream error'));
+  const app = createApp({ weatherService: new WeatherService(provider, mockPrisma) });
+  const res = await request(app).get('/api/weather/alerts?refresh=true');
+  assert.equal(res.status, 503);
+  assert.doesNotMatch(JSON.stringify(res.body), /private upstream error/);
+});
+
+test('Weather: default current conditions endpoint is disabled', async () => {
+  const app = createApp({ forecastEnv: {} });
+  const res = await request(app).post('/api/v1/weather/current').send({ latitude: 28.61, longitude: 77.21 });
+  assert.equal(res.status, 503);
+});
+
+test('Weather: an invalid issue timestamp stays unknown after a database read', () => {
+  const { mockPrisma } = createMockWeatherPrisma();
+  const service = new WeatherService(undefined, mockPrisma);
+  const now = new Date('2026-12-01T12:00:00Z');
+  assert.equal(service.calculateFreshness(new Date(0), null, null, now, now), WeatherAlertStatus.UNKNOWN);
 });

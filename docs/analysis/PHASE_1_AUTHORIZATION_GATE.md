@@ -1,5 +1,46 @@
 # Phase 1 Implementation Authorization Gate — ResQ-Safe 360
 
+**Current working baseline** — [SRS revision 1.2, 30 November 2026](../project-overview/SRS.md). Section 22 owns decision IDs, titles, statuses and approval evidence. Section 22.1 maps historical IDs. The register records 17 APPROVED policies, five OPEN decisions (OD-11/12/13/17/18), and one PROPOSED decision (OD-04). Approval covers the stated policy. Open technical parameters and change-specific approvals remain tracked separately. The SRS remains proposed and Phase 1 implementation authorization is closed.
+
+**Authority** — Apply the SRS, its §22 decisions, AGENTS.md, current architecture, implementation plan, readiness audit, and then the supporting analysis and historical material, in that order.
+
+## Current authorization gate
+
+**CLOSED · explicit owner authorization outstanding.** The inspected workspace is `feature/phase-1` at `02b9c8078bd4158069853a72d8a94681c8eb93a0`. This establishes an inspected source baseline. The owner still records the authorized workspace and task scope. Existing SRS and architecture changes and the untracked audit and plan must be protected.
+
+Phase 1 owns the 31 primary requirements assigned in SRS §§15.2 and 16.1. It covers identity, backend role/resource and field checks, API and database reliability, truthful receipts and errors, and client foundations. The target has a Flutter citizen app and exactly two Next.js dashboards. Admin and restricted Operators use the Admin Dashboard. Admin-provisioned responders use the separate Rescue Team Dashboard with assigned-case and team scope. Express enforces role, function, jurisdiction and resource boundaries independently of UI controls.
+
+A Phase 1 standard-report fixture can exercise bounded create/read, committed receipt, retry and own-status readback. Full incident intake, Quick SOS, operational review and dispatch, responder progress/field updates, and final resolution remain Phase 2. AI, compensation, analytics and other later dashboard domains keep their assigned phase. Phase 1 covers the shared session, authorization, audit and API entry boundaries they will use.
+
+Phase 1 foundation acceptance requires executed evidence against its 31 requirements. OD-01 separately approves the academic demonstration scope in SRS §24, which includes Flutter registration/login, standard reporting and Quick SOS, GPS/manual selection and My Reports/status, Admin Dashboard authority login, list/filter/detail/status updates, and MySQL persistence. Complete demonstration acceptance needs later-phase evidence where applicable, including Quick SOS. Release and deployment decisions remain separate.
+
+| Gate | Required record before proceeding | Status |
+|---|---|---|
+| G-01 · Working baseline and scope | Record use of SRS 1.2, 31 primary IDs and authorized P1A–P1E task slice. Separate Phase 1, OD-01 academic scope and any usable release. | Reconciled for planning. Owner scope and start record outstanding. |
+| G-02 · Identity and access | Apply OD-02 and OD-14. Record credentials, hash/token parameters, verified email, controlled Admin bootstrap, responder/Operator provisioning, exact team/jurisdiction and field grants, and revocation. | Technical particulars open. |
+| G-03 · Location and privacy | Apply OD-03/14. Define the exact `LOCATION_UNAVAILABLE`/GPS/manual/confirmed-last-known DTOs, accurate metadata, allowed fields, retention/audit handling and safe historical review. | Technical particulars open. |
+| G-04 · API and browser boundary | Apply OD-15. P1A-01 prepares a **DRAFT** catalog and fixtures for technical review and an unresolved-parameter list. The owner records the approved version, producer/consumer agreement and disposition for DTOs, compatibility, filters/status/receipt/retry and both dashboards’ browser boundary. Contract-dependent implementation waits for G-04 and explicit G-08. | Concrete contract and compatibility approval outstanding. |
+| G-05 · Migration change gate | Apply OD-16. Before schema or migration edits, review the exact proposed Prisma change, data-preserving backfill, ordering, backup, and rollback or forward-recovery plan. Rehearse the reviewed package on disposable MySQL and review its integrity and recovery results before application to an authorized target. | Package and target outstanding. |
+| G-06 · Abuse and audit gate | Apply OD-19 and OD-14. Confirm five failed logins/15 minutes, three reset requests/account/hour and ten new reports/user/10 minutes. Record enforcement keys, correlation/redaction, replay handling, suspicious activity review and protective audit controls. A05/B03 Stage A stays closed for connected recovery and Admin precise coordinates. B06 consumes interim evidence and supplies audit/throttling for Stage B acceptance. Require T15 before connected activation. OD-17 covers unresolved operations particulars. | Technical particulars and tests outstanding. |
+| G-07 · Workspace protection | Capture the current branch/SHA, exact working-copy documentation, proposed workspace, dirty/staged/untracked inventory, owner-designated progress location and changes allowed. Preserve existing changes and earlier baseline records separately. Use read-only evidence until authorization. Any Git operation follows separate user instructions. | Workspace and tracker designation outstanding. |
+| G-08 · Explicit start | Owner records exact task slice, base SHA, workspace, completed prerequisites, approved decisions, approver and date. Independent design and documentation provide no start authority. | CLOSED. |
+| G-09 · Verification environment | Before P1B-01/02, record owner-approved disposable isolated MySQL target, authorized access reference, synthetic or approved legacy fixtures and preservation safeguards. Require redacted future probe/target evidence and stop DB-dependent work when unavailable. P1E-01 later builds the integrated harness for P1E-02/03 with mailbox, browser/device targets, fixture manifest and runner checks. Required skips, wrong targets or fallbacks leave verification unsatisfied. | Evidence and target designation outstanding. |
+
+G-01–04, G-07 and G-08 govern policy-dependent implementation. Read-only inventory and separately authorized draft documentation may precede approval. Unresolved contract behavior stays blocked. G-05 governs physical migration work, G-06 abuse and audit work, and G-09 connected verification. In the [plan](../project-overview/PHASE_1_IMPLEMENTATION_PLAN.md) dependency order, the P1B-01/02 prerequisite slice may precede schema-dependent P1A tasks only when explicitly authorized. Identify an owner-approved target and safe fixtures before any live test. Phase 1 exit uses §15.2 acceptance evidence and §16.1 criteria. P1E-02 executes all 31 rows of the plan’s matrix. P1E-03 consolidates and reviews evidence for all 31. Before connected fixture verification require isolated synthetic identities/data, server-side denial of out-of-scope operational routes and aliases, and direct API and UI results from T14. Admin access alone confers no later-phase permission.
+
+### Future authorization record
+
+> I authorize Phase 1 tasks [IDs and scope] in [workspace and branch] based on [SHA], using SRS revision 1.2 as the working baseline. The existing worktree changes are protected by [method]. Reviewed gate records and their exceptions are [references]. The approved test environment and designated tracker are [references]. This authorization covers [scope], with separate authorization for any applicable schema application or release. Approver and date [record].
+
+No authorization has been recorded in this reconciliation. The [historical approval request](OWNER_DECISION_APPROVAL_DOCUMENT.md) remains evidence of earlier proposed options. Current policy decisions come from SRS §22.
+
+## Historical record
+
+The previous authorization gate was written against an earlier baseline and a documentation-only checkout. SRS revision 1.2 and the current sections above supersede the snapshot for requirements, status and execution. The original date, branch context, findings, counts, task IDs and decision statements below describe that earlier record.
+
+<details>
+<summary>Earlier baseline and original evidence</summary>
+
 **Prepared:** 30 November 2026. **Gate status: CLOSED / PENDING OWNER AUTHORIZATION.** This file does not approve any OD, branch action, source edit, migration, test result or release. It translates the proposed SRS and [Owner Decision Approval Document](OWNER_DECISION_APPROVAL_DOCUMENT.md) into conditions for a later explicit project-owner instruction. The current SRS is a proposed baseline and all seven decisions covered by the approval document remain pending.
 
 ## 1. What may proceed now, and what must wait
@@ -69,3 +110,5 @@ Current checkout at review: `feature/documentation`, ahead of remote by one comm
 | Operational release approval | PENDING; outside Phase 1 gate |
 
 **Current result: gate closed.** This document cannot convert a recommendation, checklist or SRS proposal into approval.
+
+</details>

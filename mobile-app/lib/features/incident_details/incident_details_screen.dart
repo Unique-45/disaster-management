@@ -6,6 +6,9 @@ import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/app_error_view.dart';
 import '../../core/widgets/loading_view.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../data/remote/api_client.dart';
+import '../../models/emergency.dart' show IncidentStatus;
+import '../assistance/community_screen.dart';
 import 'incident_details_controller.dart';
 
 class IncidentDetailsScreen extends StatefulWidget {
@@ -49,6 +52,20 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
                 children: [
                   // 1. Mandatory Academic / Prototype Safety Notice
                   _buildSafetyDisclaimer(),
+                  if (const bool.fromEnvironment('RESQ_LOCAL_DEMO') &&
+                      incident.incidentId != null && context.read<ApiClient?>() != null)
+                    _Volunteers(incidentId: incident.incidentId!),
+                  if (const bool.fromEnvironment('RESQ_LOCAL_DEMO') &&
+                      incident.incidentId != null && context.read<ApiClient?>() != null &&
+                      !const {IncidentStatus.resolutionConfirmed, IncidentStatus.rejected, IncidentStatus.duplicate}.contains(incident.incidentStatus))
+                    TextButton(
+                      onPressed: () => Navigator.push<bool>(context, MaterialPageRoute(
+                        builder: (_) => CommunityListingScreen(
+                          api: context.read<ApiClient>(), incidentId: incident.incidentId,
+                        ),
+                      )),
+                      child: const Text('Request supplies for this incident'),
+                    ),
                   const SizedBox(height: 16),
 
                   // 2. Incident Summary Card
@@ -111,7 +128,42 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
                   const SizedBox(height: 20),
 
                   // 5. Assistance Offers Section
-                  _buildAssistanceSection(context, controller, incident),
+                  if (controller.showsHistory)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Status history',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            if (controller.historyUnavailable)
+                              const Text(
+                                'History unavailable. Refresh when connected.',
+                              ),
+                            if (controller.history.isEmpty &&
+                                !controller.historyUnavailable)
+                              const Text(
+                                'Status history appears after a backend acknowledgement.',
+                              ),
+                            ...controller.history.map(
+                              (entry) => ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(Icons.history),
+                                title: Text(entry.status.label),
+                                subtitle: Text(
+                                  DateTimeUtils.formatForDisplay(entry.time),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    _buildAssistanceSection(context, controller, incident),
                 ],
               ),
             ),
@@ -316,4 +368,59 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
       ),
     );
   }
+}
+
+
+class _Volunteers extends StatefulWidget {
+  const _Volunteers({required this.incidentId});
+  final String incidentId;
+
+  @override
+  State<_Volunteers> createState() => _VolunteersState();
+}
+
+class _VolunteersState extends State<_Volunteers> {
+  Map<String, dynamic>? _data;
+  String? _error;
+
+  Future<void> _load() async {
+    try {
+      final response = await context.read<ApiClient>().get(
+        '/api/v1/incident-volunteers/${widget.incidentId}',
+      );
+      final data = response['data'];
+      if (!mounted) return;
+      setState(() {
+        _data = data is Map<String, dynamic> ? data : null;
+        _error = _data == null ? 'Volunteer responses are unavailable.' : null;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not refresh volunteer responses.');
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      TextButton.icon(
+        icon: const Icon(Icons.refresh),
+        onPressed: _load,
+        label: const Text('Refresh nearby volunteer responses'),
+      ),
+      if (_error case final error?) Text(error),
+      if (_data?['queuedAt'] != null) ...[
+        Text('${_data?['inboxEntries']} in-app inbox entries · ${_data?['recipientOpens']} opened'),
+        if (_data?['active'] != true) const Text('Responses closed'),
+        for (final item in (_data?['items'] as List?) ?? const [])
+          if (item is Map) Text('Nearby volunteer · ${item['response']}'),
+      ],
+    ],
+  );
 }

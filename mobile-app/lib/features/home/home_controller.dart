@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/errors/app_exception.dart';
 import '../../data/repositories/alert_repository.dart';
+import '../../data/remote/remote_emergency_repository.dart';
 import '../../data/repositories/emergency_repository.dart';
 import '../../models/app_alert.dart';
+import '../alerts/alert_failure.dart';
 import '../../models/emergency.dart';
 import '../../models/location_snapshot.dart';
 import '../../models/sync_state.dart';
@@ -20,9 +23,13 @@ class HomeController extends ChangeNotifier {
   ConnectivityStatus _connectivity = ConnectivityStatus.online;
   List<EmergencyReport> _recentIncidents = [];
   List<AppAlert> _activeAlerts = [];
+  String? alertError;
   bool _isLoading = false;
   String? _errorMessage;
   StreamSubscription<int>? _syncSub;
+  StreamSubscription<bool>? _reachabilitySub;
+  bool get isSimulationOffline => !_emergencyRepo.isOnline;
+  bool _disposed = false;
   int _pendingSyncCount = 0;
 
   bool _isSubmittingQuickSos = false;
@@ -58,10 +65,21 @@ class HomeController extends ChangeNotifier {
       _pendingSyncCount = count;
       notifyListeners();
     });
+    if (_emergencyRepo case final RemoteEmergencyRepository remote) {
+      _reachabilitySub = remote.backendReachability.distinct().listen((
+        reachable,
+      ) {
+        if (isSimulationOffline) return;
+        _connectivity = reachable
+            ? ConnectivityStatus.online
+            : ConnectivityStatus.uncertain;
+        notifyListeners();
+      });
+    }
     loadDashboard();
   }
 
-  void setConnectivity(ConnectivityStatus status) {
+  Future<void> setConnectivity(ConnectivityStatus status) async {
     final wasOffline = !_emergencyRepo.isOnline;
     _connectivity = status;
     final isOnline = status == ConnectivityStatus.online;
@@ -70,7 +88,7 @@ class HomeController extends ChangeNotifier {
 
     if (wasOffline && isOnline) {
       // Reconnected: trigger automatic synchronization of pending offline reports
-      syncPendingReports();
+      await syncPendingReports();
     }
   }
 
@@ -81,12 +99,24 @@ class HomeController extends ChangeNotifier {
 
     try {
       final incidents = await _emergencyRepo.getNearbyIncidents();
-      final alerts = await _alertRepo.getAlerts();
 
       _recentIncidents = incidents.take(3).toList();
-      _activeAlerts = alerts.where((a) => !a.isExpired).take(2).toList();
+
     } catch (e) {
       _errorMessage = 'Could not refresh dashboard data.';
+    }
+    try {
+      final alerts = await _alertRepo.getAlerts();
+      alertError = alerts.any((alert) => alert.cachedFeed)
+          ? 'The alert source could not be refreshed. Open Alerts to see saved information.'
+          : null;
+      _activeAlerts = alerts
+          .where((alert) => alert.evaluatedFreshness == FreshnessState.current)
+          .take(2)
+          .toList();
+    } catch (error) {
+      alertError = alertFailureMessage(error);
+      _activeAlerts = [];
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -108,40 +138,43 @@ class HomeController extends ChangeNotifier {
     }
   }
 
-  /// Feature B: Double-Click Quick SOS Action.
-  /// Generates and immediately records an emergency report with available
-  /// location and contextual disaster data without opening the detailed form.
+  Future<LocationSnapshot?> prepareQuickSosLocation() async {
+    final service = _locationService;
+    try {
+      if (service == null ||
+          await service.checkPermission() != LocationPermissionStatus.granted) {
+        return null;
+      }
+      return await service.getCurrentLocation().timeout(
+        const Duration(seconds: 3),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Submits Quick SOS after the confirmation action.
+  /// Uses prepared location and attributable context without opening the form.
   /// Prevents concurrent/duplicate submissions.
-  Future<EmergencyReport?> triggerQuickSos() async {
+  Future<EmergencyReport?> triggerQuickSos({
+    LocationSnapshot? preparedLocation,
+    DateTime? armedAt,
+  }) async {
     if (_isSubmittingQuickSos) return null;
     _isSubmittingQuickSos = true;
     _quickSosMessage = null;
     notifyListeners();
 
     try {
-      // 1. Retrieve current location or last known location
-      LocationSnapshot? location;
-      final locService = _locationService;
-      if (locService != null) {
-        try {
-          final perm = await locService.checkPermission();
-          if (perm == LocationPermissionStatus.granted) {
-            location = await locService.getCurrentLocation();
-            location ??= await locService.getLastKnownLocation();
-          } else {
-            location = await locService.getLastKnownLocation();
-          }
-        } catch (_) {
-          // Gracefully continue without location if unavailable
-        }
-      }
-
+      final location = preparedLocation;
       // 2. Identify contextual disaster alerts without making assumptions
       String? contextAlert;
       EmergencyType contextType = EmergencyType.other;
-      if (_activeAlerts.isNotEmpty) {
+      if (_activeAlerts.isNotEmpty &&
+          _activeAlerts.first.sourceType.isOfficial &&
+          _activeAlerts.first.sourceName != null) {
         final top = _activeAlerts.first;
-        contextAlert = '${top.title} [Source: ${top.sourceName ?? "Official"}]';
+        contextAlert = '${top.title} [Source: ${top.sourceName}]';
         final titleLower = top.title.toLowerCase();
         if (titleLower.contains('flood') || titleLower.contains('rain')) {
           contextType = EmergencyType.flood;
@@ -159,7 +192,7 @@ class HomeController extends ChangeNotifier {
       // 3. Construct description keeping facts, alerts, and inferences separate
       final descBuffer = StringBuffer(
         'QUICK SOS DISTRESS REPORT\n'
-        'Triggered instantly via double-click SOS action.',
+        'Citizen confirmed Quick SOS.',
       );
 
       if (location != null) {
@@ -181,11 +214,12 @@ class HomeController extends ChangeNotifier {
       final now = DateTime.now();
       final quickReport = EmergencyReport(
         clientReportId: _uuid.v4(),
+        isQuickSos: true,
         type: contextType,
         severity: Severity.critical,
         description: descBuffer.toString().trim(),
         location: location,
-        createdAt: now,
+        createdAt: armedAt ?? now,
         updatedAt: now,
         syncState: SyncState.localOnly,
         verificationStatus: VerificationStatus.unverified,
@@ -198,6 +232,9 @@ class HomeController extends ChangeNotifier {
       if (result.syncState == SyncState.serverAcknowledged) {
         _quickSosMessage =
             '⚡ Quick SOS received by server. Incident ID: ${result.incidentId ?? "Pending"}';
+      } else if (result.syncState == SyncState.failedPermanently) {
+        _quickSosMessage =
+            'The server rejected Quick SOS. Review it in My Reports.';
       } else {
         _quickSosMessage =
             '⚡ Quick SOS saved on this device (offline queue). Will sync when reconnected.';
@@ -206,7 +243,9 @@ class HomeController extends ChangeNotifier {
       await loadDashboard();
       return result;
     } catch (e) {
-      _quickSosMessage = 'Quick SOS failed: $e';
+      _quickSosMessage = e is AppException
+          ? e.message
+          : 'Quick SOS submission could not be confirmed.';
       return null;
     } finally {
       _isSubmittingQuickSos = false;
@@ -215,8 +254,15 @@ class HomeController extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _disposed = true;
     _syncSub?.cancel();
+    _reachabilitySub?.cancel();
     super.dispose();
   }
 }

@@ -113,7 +113,7 @@ export class RescueAssignmentController {
         throw new ValidationError('Assignment ID is required');
       }
 
-      const result = await this.service.getAssignmentById(id);
+      const result = await this.service.getAssignmentById(id, req.user);
 
       res.status(200).json({
         success: true,
@@ -144,7 +144,7 @@ export class RescueAssignmentController {
         throw new ValidationError('Invalid query parameters', details);
       }
 
-      const result = await this.service.listAssignments(parseResult.data);
+      const result = await this.service.listAssignments(parseResult.data, req.user);
 
       res.status(200).json({
         success: true,
@@ -177,7 +177,7 @@ export class RescueAssignmentController {
         throw new ValidationError('Invalid update parameters', details);
       }
 
-      const result = await this.service.updateAssignmentStatus(id, parseResult.data, req.user);
+      const result = await this.service.updateAssignmentStatus(id, parseResult.data, req.user, res.locals.requestId);
 
       res.status(200).json({
         success: true,

@@ -59,7 +59,12 @@ class MapScreen extends StatelessWidget {
                       const SizedBox(height: 16),
 
                       // 2. Active Route Card or GPS Notice
-                      if (controller.currentRoute != null)
+                      if (!controller.routesEnabled)
+                        const Card(child: Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text('Routing is unavailable in this demonstration.'),
+                        ))
+                      else if (controller.currentRoute != null)
                         _buildRouteCard(controller.currentRoute!)
                       else if (controller.isLocationUnavailable)
                         _buildNoLocationRouteNotice(context, controller),

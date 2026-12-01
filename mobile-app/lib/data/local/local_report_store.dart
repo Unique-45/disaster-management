@@ -22,7 +22,8 @@ class InMemoryReportStore implements LocalReportStore {
   }
 
   @override
-  Future<List<EmergencyReport>> loadReports() async => List.unmodifiable(_reports);
+  Future<List<EmergencyReport>> loadReports() async =>
+      List.unmodifiable(_reports);
 
   @override
   Future<void> saveReports(List<EmergencyReport> reports) async {
@@ -56,52 +57,40 @@ class FileReportStore implements LocalReportStore {
     try {
       final androidDir = Directory('/data/data/com.example.mobile_app/files');
       if (androidDir.existsSync()) {
-        return FileReportStore(File('${androidDir.path}/pending_emergency_reports.json'));
+        return FileReportStore(
+          File('${androidDir.path}/pending_emergency_reports.json'),
+        );
       }
     } catch (_) {}
 
     final tempDir = Directory.systemTemp;
-    return FileReportStore(File('${tempDir.path}/pending_emergency_reports.json'));
+    return FileReportStore(
+      File('${tempDir.path}/pending_emergency_reports.json'),
+    );
   }
 
   @override
   Future<List<EmergencyReport>> loadReports() async {
-    try {
-      if (!await file.exists()) return [];
-      final content = await file.readAsString();
-      if (content.trim().isEmpty) return [];
-
-      final decoded = jsonDecode(content);
-      if (decoded is! List) return [];
-
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map((json) => EmergencyReport.fromJson(json))
-          .toList();
-    } catch (_) {
-      return [];
-    }
+    if (!await file.exists()) return [];
+    final decoded = jsonDecode(await file.readAsString()) as List<dynamic>;
+    return decoded
+        .map((entry) => EmergencyReport.fromJson(entry as Map<String, dynamic>))
+        .toList();
   }
 
   @override
   Future<void> saveReports(List<EmergencyReport> reports) async {
-    try {
-      if (!await file.parent.exists()) {
-        await file.parent.create(recursive: true);
-      }
-      final jsonList = reports.map((r) => r.toJson()).toList();
-      await file.writeAsString(jsonEncode(jsonList), flush: true);
-    } catch (_) {
-      // Gracefully ignore local disk write errors
-    }
+    await file.parent.create(recursive: true);
+    final temporary = File('${file.path}.new');
+    await temporary.writeAsString(
+      jsonEncode(reports.map((report) => report.toJson()).toList()),
+      flush: true,
+    );
+    await temporary.rename(file.path);
   }
 
   @override
   Future<void> clear() async {
-    try {
-      if (await file.exists()) {
-        await file.delete();
-      }
-    } catch (_) {}
+    if (await file.exists()) await file.delete();
   }
 }

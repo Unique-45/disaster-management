@@ -1,0 +1,24 @@
+.surface {
+  box-sizing: border-box;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr minmax(19rem, 25rem);
+  gap: clamp(2rem, 9vw, 8rem);
+  align-items: center;
+  padding: clamp(1.5rem, 8vw, 8rem);
+  color: #f1f5f9;
+  background: radial-gradient(ellipse at 25% 30%, #20456c, #101e33 65%);
+  font-family: system-ui, sans-serif;
+}
+.intro h1 { font-size: clamp(2.8rem, 6vw, 5.25rem); letter-spacing: -.06em; line-height: 1; margin: 1rem 0; }
+.intro p { color: #c5d7ed; line-height: 1.65; max-width: 34rem; }
+.intro .brand { font-weight: 750; color: #a6d7ff; }
+.card { background: white; color: #142337; padding: clamp(1.4rem, 5vw, 2.25rem); border-radius: 1rem; box-shadow: 0 24px 65px #0005; display: grid; gap: .85rem; }
+.card h2 { margin: 0 0 .5rem; font-size: 1.6rem; }
+.card label { font-weight: 650; }
+.card input, .card button { border: 1px solid #9fb0c4; padding: .8rem; border-radius: .5rem; font: inherit; min-width: 0; }
+.card input:focus-visible, .card button:focus-visible { outline: 3px solid #60a5fa; outline-offset: 2px; }
+.card button { color: white; background: #17479b; border-color: #17479b; font-weight: 700; margin-top: .35rem; cursor: pointer; }
+.card button:disabled { opacity: .7; cursor: wait; }
+.error { color: #9b1c24; margin: 0; }
+@media (max-width: 760px) { .surface { grid-template-columns: 1fr; align-content: center; } }

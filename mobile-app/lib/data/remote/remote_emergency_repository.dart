@@ -9,62 +9,87 @@ import '../local/local_report_store.dart';
 import '../repositories/emergency_repository.dart';
 import 'api_client.dart';
 
+typedef ReportStatusEvent = ({IncidentStatus status, DateTime time});
+
 class RemoteEmergencyRepository implements EmergencyRepository {
+  static final _receiptIdPattern = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+  static final _receiptTimePattern = RegExp(
+    r'^(\d{4})-(\d{2})-(\d{2})T(?:[01]\d|2[0-3]):[0-5]\d'
+    r'(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$',
+  );
+
   final ApiClient _apiClient;
   final LocalReportStore? _localStore;
   final List<EmergencyReport> _localMyReports = [];
   final List<EmergencyReport> _cachedNearbyReports = [];
+  final _reachability = StreamController<bool>.broadcast();
+  Stream<bool> get backendReachability => _reachability.stream;
+  void _markReachable(bool reachable) {
+    if (!_disposed) _reachability.add(reachable);
+  }
+
   final _pendingCountController = StreamController<int>.broadcast();
 
   bool _isOnline;
-  bool _initialized = false;
+  final bool requireAuthenticatedReceipt;
+  final _submissions = <String, Future<EmergencyReport>>{};
+  Future<void>? _initialization;
+  Future<void> _writes = Future.value();
+  Timer? _retryTimer;
+  bool _syncing = false;
+  bool _disposed = false;
+
+  SyncState get _retryState =>
+      requireAuthenticatedReceipt ? SyncState.retryRequired : SyncState.pending;
+
+  String get _reportPath => requireAuthenticatedReceipt
+      ? '/api/v1/emergencies'
+      : ApiPaths.emergencies;
+  String _detailPath(String id) => '$_reportPath/$id';
 
   RemoteEmergencyRepository({
     required ApiClient apiClient,
     LocalReportStore? localStore,
     bool isOnline = true,
-  })  : _apiClient = apiClient,
-        _localStore = localStore,
-        _isOnline = isOnline {
+    this.requireAuthenticatedReceipt = false,
+    bool autoSync = false,
+  }) : _apiClient = apiClient,
+       _localStore = localStore,
+       _isOnline = isOnline {
     _apiClient.isSimulatedOffline = !_isOnline;
-    _initStore();
-  }
-
-  void _initStore() {
-    if (_localStore != null) {
-      _localStore.loadReports().then((saved) {
-        for (final report in saved) {
-          if (!_localMyReports
-              .any((r) => r.clientReportId == report.clientReportId)) {
-            _localMyReports.add(report);
-          }
-        }
-        _initialized = true;
-        _notifyPendingCount();
-      }).catchError((_) {
-        _initialized = true;
-        _notifyPendingCount();
-      });
-    } else {
-      _initialized = true;
-      _notifyPendingCount();
+    if (autoSync && _localStore != null) {
+      _retryTimer = Timer.periodic(
+        const Duration(seconds: 20),
+        (_) => _backgroundSync(),
+      );
+      unawaited(_backgroundSync());
     }
   }
 
-  Future<void> _ensureInitialized() async {
-    if (_initialized) return;
-    if (_localStore != null) {
+  Future<void> _backgroundSync() async {
+    try {
+      await syncPendingReports();
+    } catch (_) {
+      // Storage errors are also surfaced when the user opens My Reports or submits.
+    }
+  }
+
+  Future<void> _ensureInitialized() => _initialization ??= _loadStore();
+
+  Future<void> _loadStore() async {
+    if (_localStore case final store?) {
       try {
-        final saved = await _localStore.loadReports();
-        for (final report in saved) {
-          if (!_localMyReports
-              .any((r) => r.clientReportId == report.clientReportId)) {
-            _localMyReports.add(report);
-          }
-        }
-      } catch (_) {}
+        _localMyReports.addAll(await store.loadReports());
+      } catch (error) {
+        throw StorageException(
+          'Saved reports could not be read. Existing files were preserved.',
+          cause: error,
+        );
+      }
     }
-    _initialized = true;
     _notifyPendingCount();
   }
 
@@ -79,12 +104,14 @@ class RemoteEmergencyRepository implements EmergencyRepository {
 
   void _notifyPendingCount() {
     final count = _localMyReports
-        .where((r) =>
-            r.syncState == SyncState.pending ||
-            r.syncState == SyncState.localOnly ||
-            r.syncState == SyncState.retryRequired)
+        .where(
+          (r) =>
+              r.syncState == SyncState.pending ||
+              r.syncState == SyncState.localOnly ||
+              r.syncState == SyncState.retryRequired,
+        )
         .length;
-    _pendingCountController.add(count);
+    if (!_disposed) _pendingCountController.add(count);
   }
 
   @override
@@ -92,10 +119,12 @@ class RemoteEmergencyRepository implements EmergencyRepository {
 
   @override
   int get currentPendingSyncCount => _localMyReports
-      .where((r) =>
-          r.syncState == SyncState.pending ||
-          r.syncState == SyncState.localOnly ||
-          r.syncState == SyncState.retryRequired)
+      .where(
+        (r) =>
+            r.syncState == SyncState.pending ||
+            r.syncState == SyncState.localOnly ||
+            r.syncState == SyncState.retryRequired,
+      )
       .length;
 
   static String _mapTypeToBackend(EmergencyType type) {
@@ -129,10 +158,102 @@ class RemoteEmergencyRepository implements EmergencyRepository {
     };
   }
 
+  static bool _isReceiptTime(String value) {
+    final match = _receiptTimePattern.firstMatch(value);
+    if (match == null || match.end != value.length) return false;
+
+    final year = int.parse(match[1]!);
+    final month = int.parse(match[2]!);
+    final day = int.parse(match[3]!);
+    // DateTime parsing normalizes impossible calendar dates instead of rejecting them.
+    return month >= 1 &&
+        month <= 12 &&
+        day >= 1 &&
+        day <= DateTime.utc(year, month + 1, 0).day;
+  }
+
+  static ({String id, String receivedAt, IncidentStatus status})? _receiptFrom(
+    ApiPostResponse response,
+    String submissionId,
+    bool authenticated,
+  ) {
+    final envelope = response.body;
+    if (envelope == null ||
+        envelope['success'] != true ||
+        envelope.containsKey('error') ||
+        !response.hasConsistentRequestId) {
+      return null;
+    }
+    final data = envelope['data'];
+    if (data is! Map<String, dynamic> ||
+        data.length != (authenticated ? 7 : 5)) {
+      return null;
+    }
+    if (authenticated &&
+        (data['clientSubmissionId'] != submissionId ||
+            data['committed'] != true ||
+            response.requestId == null)) {
+      return null;
+    }
+
+    final id = data['reportId'];
+    final receivedAt = data['receivedAt'];
+    final duplicate = data['duplicate'];
+    if (id is! String ||
+        id.length != 36 ||
+        !_receiptIdPattern.hasMatch(id) ||
+        id != data['incident_id'] ||
+        receivedAt is! String ||
+        !_isReceiptTime(receivedAt) ||
+        duplicate is! bool ||
+        response.statusCode != (duplicate ? 200 : 201)) {
+      return null;
+    }
+
+    final status = switch (data['status']) {
+      'RECEIVED' => IncidentStatus.reported,
+      'UNDER_REVIEW' => IncidentStatus.underVerification,
+      'IN_PROGRESS' => IncidentStatus.helpInProgress,
+      'RESOLVED' => IncidentStatus.resolutionConfirmed,
+      // These are valid backend statuses without equivalents in the report model.
+      'VERIFIED' ||
+      'ASSIGNED' ||
+      'REJECTED' ||
+      'DUPLICATE' => IncidentStatus.unknown,
+      _ => null,
+    };
+    if (status == null) return null;
+    return (id: id, receivedAt: receivedAt, status: status);
+  }
+
   @override
-  Future<EmergencyReport> createReport(EmergencyReport report) async {
+  Future<EmergencyReport> createReport(EmergencyReport report) =>
+      _submissions.putIfAbsent(
+        report.clientReportId,
+        () => _createReport(report).whenComplete(() {
+          _submissions.remove(report.clientReportId);
+        }),
+      );
+
+  Future<EmergencyReport> _createReport(EmergencyReport report) async {
     await _ensureInitialized();
 
+    for (final saved in _localMyReports) {
+      if (saved.clientReportId == report.clientReportId &&
+          saved.syncState == SyncState.failedPermanently) {
+        return saved;
+      }
+    }
+    if (report.syncState == SyncState.failedPermanently) return report;
+
+    if (requireAuthenticatedReceipt && _apiClient.authToken == null) {
+      throw const NetworkException(
+        'Sign in again before submitting this report.',
+      );
+    }
+    if (requireAuthenticatedReceipt && _localStore != null && _isOnline) {
+      await _upsertLocal(report.copyWith(syncState: SyncState.pending));
+    }
     // 1. If offline mode is simulated or active, save locally without HTTP call
     if (!_isOnline) {
       final pendingReport = report.copyWith(
@@ -142,6 +263,11 @@ class RemoteEmergencyRepository implements EmergencyRepository {
         updatedAt: DateTime.now(),
       );
 
+      if (requireAuthenticatedReceipt && _localStore == null) {
+        throw const StorageException(
+          'Offline report storage is unavailable on this device. Reconnect before submitting.',
+        );
+      }
       await _upsertLocal(pendingReport);
       return pendingReport;
     }
@@ -150,98 +276,187 @@ class RemoteEmergencyRepository implements EmergencyRepository {
     final payload = <String, dynamic>{
       'id': report.clientReportId,
       'clientSubmissionId': report.clientReportId,
+      if (report.isQuickSos) 'reportKind': 'QUICK_SOS',
       'incidentType': _mapTypeToBackend(report.type),
       'description': report.description.isNotEmpty
           ? report.description
           : 'Emergency report for ${report.type.label}',
-      'latitude': report.location?.latitude ?? 28.6139,
-      'longitude': report.location?.longitude ?? 77.2090,
+      'latitude': report.location?.latitude,
+      'longitude': report.location?.longitude,
+      if (report.location == null) 'locationSource': 'LOCATION_UNAVAILABLE',
+      'locationAccuracyMeters': ?report.location?.accuracyMeters,
       'severity': _mapSeverityToBackend(report.severity),
       'createdAt': report.createdAt.toUtc().toIso8601String(),
     };
 
     if (report.location?.capturedAt != null) {
-      payload['locationCapturedAt'] =
-          report.location!.capturedAt.toUtc().toIso8601String();
+      payload['locationCapturedAt'] = report.location!.capturedAt
+          .toUtc()
+          .toIso8601String();
     }
     if (report.location?.source != null) {
-      payload['locationSource'] =
-          _mapLocationSourceToBackend(report.location?.source);
+      payload['locationSource'] = _mapLocationSourceToBackend(
+        report.location?.source,
+      );
     }
     if (report.photoUploadId != null && report.photoUploadId!.isNotEmpty) {
       payload['photoReference'] = report.photoUploadId;
     }
 
     try {
-      final response =
-          await _apiClient.post(ApiPaths.emergencies, body: payload);
-      final data = response['data'] as Map<String, dynamic>?;
-
-      final serverReportId = (data?['incident_id'] ??
-              data?['reportId'] ??
-              report.clientReportId)
-          .toString();
-      final serverReceivedAt = data?['receivedAt']?.toString() ??
-          DateTime.now().toIso8601String();
-      final statusStr = data?['status']?.toString();
+      final response = await _apiClient.postWithMetadata(
+        _reportPath,
+        body: payload,
+      );
+      _markReachable(true);
+      if (!response.isSuccessful) {
+        // The API client's display code may be a fallback for an unstructured error.
+        final state = switch ((response.statusCode, response.body?['error'])) {
+          (400, {'code': 'VALIDATION_ERROR'}) ||
+          (409, {'code': 'CONFLICT'}) => SyncState.failedPermanently,
+          _ => _retryState,
+        };
+        return await _recordFailure(report, response.errorCode, state: state);
+      }
+      final receipt = _receiptFrom(
+        response,
+        report.clientReportId,
+        requireAuthenticatedReceipt,
+      );
+      if (receipt == null) {
+        return await _recordFailure(
+          report,
+          'INVALID_REPORT_RECEIPT',
+          state: _retryState,
+        );
+      }
 
       final acknowledgedReport = report.copyWith(
-        incidentId: serverReportId,
+        incidentId: receipt.id,
         syncState: SyncState.serverAcknowledged,
         verificationStatus: VerificationStatus.unverified,
-        incidentStatus: statusStr != null
-            ? IncidentStatus.fromString(statusStr)
-            : report.incidentStatus,
-        serverReceivedAt: serverReceivedAt,
+        incidentStatus: receipt.status,
+        serverReceivedAt: receipt.receivedAt,
         lastErrorCode: null,
         updatedAt: DateTime.now(),
       );
 
-      await _upsertLocal(acknowledgedReport);
+      try {
+        await _upsertLocal(acknowledgedReport);
+      } on StorageException {
+        // A valid backend receipt stands even if persisting its local copy fails.
+      }
       return acknowledgedReport;
+    } on StorageException {
+      rethrow;
     } on AppException catch (e) {
-      // Offline fallback: save locally as pending sync
-      final pendingReport = report.copyWith(
-        syncState: SyncState.pending,
-        verificationStatus: VerificationStatus.unverified,
-        lastErrorCode: e.code ?? 'NETWORK_ERROR',
-        updatedAt: DateTime.now(),
+      _markReachable(false);
+      return _recordFailure(
+        report,
+        e.code ?? 'NETWORK_ERROR',
+        state: _retryState,
       );
-
-      await _upsertLocal(pendingReport);
-      return pendingReport;
-    } catch (e) {
-      final pendingReport = report.copyWith(
-        syncState: SyncState.pending,
-        verificationStatus: VerificationStatus.unverified,
-        lastErrorCode: 'LOCAL_FALLBACK',
-        updatedAt: DateTime.now(),
-      );
-
-      await _upsertLocal(pendingReport);
-      return pendingReport;
     }
   }
 
-  Future<void> _upsertLocal(EmergencyReport report) async {
-    final index = _localMyReports
-        .indexWhere((r) => r.clientReportId == report.clientReportId);
-    if (index >= 0) {
-      _localMyReports[index] = report;
-    } else {
-      _localMyReports.insert(0, report);
+  Future<EmergencyReport> _recordFailure(
+    EmergencyReport report,
+    String code, {
+    required SyncState state,
+  }) async {
+    if (requireAuthenticatedReceipt &&
+        _localStore == null &&
+        state != SyncState.failedPermanently) {
+      throw StorageException(
+        'Backend receipt could not be confirmed. Offline storage is unavailable on this device.',
+        code: code,
+      );
     }
-    _notifyPendingCount();
+    final failed = report.copyWith(
+      syncState: state,
+      verificationStatus: VerificationStatus.unverified,
+      lastErrorCode: code,
+      updatedAt: DateTime.now(),
+    );
+    await _upsertLocal(failed);
+    return failed;
+  }
 
-    if (_localStore != null) {
-      await _localStore.saveReports(_localMyReports);
-    }
+  Future<void> _upsertLocal(EmergencyReport report) {
+    final operation = _writes.then((_) async {
+      final updated = List<EmergencyReport>.of(_localMyReports);
+      final index = updated.indexWhere(
+        (item) => item.clientReportId == report.clientReportId,
+      );
+      if (index >= 0) {
+        updated[index] = report;
+      } else {
+        updated.insert(0, report);
+      }
+      if (_localStore case final store?) {
+        try {
+          await store.saveReports(updated);
+        } catch (error) {
+          throw StorageException(
+            'The report could not be saved on this device.',
+            cause: error,
+          );
+        }
+      }
+      _localMyReports
+        ..clear()
+        ..addAll(updated);
+      _notifyPendingCount();
+    });
+    _writes = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return operation;
   }
 
   @override
   Future<List<EmergencyReport>> getMyReports() async {
     await _ensureInitialized();
+    if (requireAuthenticatedReceipt && _isOnline) {
+      final fresh = await getNearbyIncidents();
+      final merged = {
+        for (final report in _localMyReports) report.clientReportId: report,
+      };
+      for (final report in fresh) {
+        if (report.syncState == SyncState.serverAcknowledged) {
+          merged[report.clientReportId] = report;
+        }
+      }
+      return merged.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    }
     return List.unmodifiable(_localMyReports);
+  }
+
+  static LocationSnapshot? _locationFrom(
+    Map<String, dynamic> record,
+    DateTime reportedAt,
+  ) {
+    final latitude = (record['latitude'] as num?)?.toDouble();
+    final longitude = (record['longitude'] as num?)?.toDouble();
+    final source = switch (record['locationSource']) {
+      'GPS' => LocationSource.gps,
+      'USER_PIN' => LocationSource.manual,
+      'LAST_KNOWN' => LocationSource.lastKnown,
+      _ => null,
+    };
+    if (latitude == null || longitude == null || source == null) return null;
+    return LocationSnapshot(
+      latitude: latitude,
+      longitude: longitude,
+      capturedAt:
+          DateTime.tryParse(record['locationCapturedAt']?.toString() ?? '') ??
+          reportedAt,
+      accuracyMeters: (record['locationAccuracyMeters'] as num?)?.toDouble(),
+      source: source,
+      isCurrent: source != LocationSource.lastKnown,
+    );
   }
 
   @override
@@ -253,38 +468,40 @@ class RemoteEmergencyRepository implements EmergencyRepository {
     await _ensureInitialized();
 
     if (!_isOnline) {
-      return List.unmodifiable(_cachedNearbyReports.isNotEmpty
-          ? _cachedNearbyReports
-          : _localMyReports);
+      return List.unmodifiable(
+        _cachedNearbyReports.isNotEmpty
+            ? _cachedNearbyReports
+            : _localMyReports,
+      );
     }
 
     try {
       final queryParams = <String, String>{'limit': '50'};
       final response = await _apiClient.get(
-        ApiPaths.emergencies,
+        _reportPath,
         queryParams: queryParams,
       );
 
+      _markReachable(true);
       final data = response['data'] as Map<String, dynamic>?;
       final items = (data?['items'] as List<dynamic>?) ?? [];
 
       _cachedNearbyReports.clear();
       for (final raw in items) {
         if (raw is Map<String, dynamic>) {
-          final clientSubId =
-              (raw['clientSubmissionId'] ?? raw['id'] ?? '').toString();
+          final clientSubId = (raw['clientSubmissionId'] ?? raw['id'] ?? '')
+              .toString();
           final serverId = raw['id']?.toString();
           final incType =
               raw['incidentType']?.toString() ?? raw['type']?.toString();
           final sev = raw['severity']?.toString();
           final desc = raw['description']?.toString() ?? '';
-          final lat = (raw['latitude'] as num?)?.toDouble() ?? 0.0;
-          final lng = (raw['longitude'] as num?)?.toDouble() ?? 0.0;
+
           final created =
               DateTime.tryParse(raw['createdAt']?.toString() ?? '') ??
-                  DateTime.now();
+              DateTime.now();
           final updated =
-              DateTime.tryParse(raw['receivedAt']?.toString() ?? '') ?? created;
+              DateTime.tryParse(raw['updatedAt']?.toString() ?? '') ?? created;
           final statusStr = raw['status']?.toString();
           final verifStr = raw['verificationStatus']?.toString();
 
@@ -295,12 +512,7 @@ class RemoteEmergencyRepository implements EmergencyRepository {
               type: EmergencyType.fromString(incType),
               severity: Severity.fromString(sev == 'MEDIUM' ? 'MODERATE' : sev),
               description: desc,
-              location: LocationSnapshot(
-                latitude: lat,
-                longitude: lng,
-                capturedAt: created,
-                source: LocationSource.gps,
-              ),
+              location: _locationFrom(raw, created),
               createdAt: created,
               updatedAt: updated,
               syncState: SyncState.serverAcknowledged,
@@ -313,23 +525,29 @@ class RemoteEmergencyRepository implements EmergencyRepository {
       }
 
       // Merge user's local pending reports at the top
-      final pendingReports = _localMyReports.where((r) =>
-          r.syncState == SyncState.pending ||
-          r.syncState == SyncState.retryRequired ||
-          r.syncState == SyncState.localOnly);
+      final pendingReports = _localMyReports.where(
+        (r) =>
+            r.syncState == SyncState.pending ||
+            r.syncState == SyncState.retryRequired ||
+            r.syncState == SyncState.localOnly,
+      );
       for (final pending in pendingReports) {
-        if (!_cachedNearbyReports
-            .any((r) => r.clientReportId == pending.clientReportId)) {
+        if (!_cachedNearbyReports.any(
+          (r) => r.clientReportId == pending.clientReportId,
+        )) {
           _cachedNearbyReports.insert(0, pending);
         }
       }
 
       return List.unmodifiable(_cachedNearbyReports);
     } catch (_) {
+      _markReachable(false);
       // Return cached list + local pending on network failure
-      return List.unmodifiable(_cachedNearbyReports.isNotEmpty
-          ? _cachedNearbyReports
-          : _localMyReports);
+      return List.unmodifiable(
+        _cachedNearbyReports.isNotEmpty
+            ? _cachedNearbyReports
+            : _localMyReports,
+      );
     }
   }
 
@@ -339,30 +557,32 @@ class RemoteEmergencyRepository implements EmergencyRepository {
 
     // Check locally first
     final local = _localMyReports.cast<EmergencyReport?>().firstWhere(
-          (r) => r?.incidentId == id || r?.clientReportId == id,
-          orElse: () => null,
-        );
-    if (local != null) return local;
+      (r) => r?.incidentId == id || r?.clientReportId == id,
+      orElse: () => null,
+    );
+    if (local != null &&
+        (!requireAuthenticatedReceipt || local.incidentId == null)) {
+      return local;
+    }
 
-    if (!_isOnline) return null;
+    if (!_isOnline) return local;
 
     try {
-      final response = await _apiClient.get(ApiPaths.emergencyDetails(id));
+      final response = await _apiClient.get(_detailPath(id));
       final raw = response['data'] as Map<String, dynamic>?;
       if (raw == null) return null;
 
-      final clientSubId =
-          (raw['clientSubmissionId'] ?? raw['id'] ?? id).toString();
+      final clientSubId = (raw['clientSubmissionId'] ?? raw['id'] ?? id)
+          .toString();
       final serverId = raw['id']?.toString() ?? id;
       final incType =
           raw['incidentType']?.toString() ?? raw['type']?.toString();
       final sev = raw['severity']?.toString();
       final desc = raw['description']?.toString() ?? '';
-      final lat = (raw['latitude'] as num?)?.toDouble() ?? 0.0;
-      final lng = (raw['longitude'] as num?)?.toDouble() ?? 0.0;
+
       final created =
           DateTime.tryParse(raw['createdAt']?.toString() ?? '') ??
-              DateTime.now();
+          DateTime.now();
 
       return EmergencyReport(
         clientReportId: clientSubId,
@@ -370,23 +590,39 @@ class RemoteEmergencyRepository implements EmergencyRepository {
         type: EmergencyType.fromString(incType),
         severity: Severity.fromString(sev == 'MEDIUM' ? 'MODERATE' : sev),
         description: desc,
-        location: LocationSnapshot(
-          latitude: lat,
-          longitude: lng,
-          capturedAt: created,
-          source: LocationSource.gps,
-        ),
+        location: _locationFrom(raw, created),
         createdAt: created,
-        updatedAt: DateTime.now(),
+        updatedAt:
+            DateTime.tryParse(raw['updatedAt']?.toString() ?? '') ?? created,
         syncState: SyncState.serverAcknowledged,
-        verificationStatus:
-            VerificationStatus.fromString(raw['verificationStatus']?.toString()),
+        verificationStatus: VerificationStatus.fromString(
+          raw['verificationStatus']?.toString(),
+        ),
         incidentStatus: IncidentStatus.fromString(raw['status']?.toString()),
         serverReceivedAt: raw['receivedAt']?.toString(),
       );
     } catch (_) {
-      return null;
+      return local;
     }
+  }
+
+  Future<List<ReportStatusEvent>> getStatusHistory(String incidentId) async {
+    final response = await _apiClient.get('${_detailPath(incidentId)}/history');
+    final data = response['data'];
+    if (response['success'] != true ||
+        data is! Map<String, dynamic> ||
+        data['items'] is! List) {
+      throw const NetworkException('Report history is unavailable.');
+    }
+    return (data['items'] as List)
+        .whereType<Map<String, dynamic>>()
+        .map(
+          (item) => (
+            status: IncidentStatus.fromString(item['newStatus'] as String?),
+            time: DateTime.parse(item['createdAt'] as String),
+          ),
+        )
+        .toList();
   }
 
   @override
@@ -398,10 +634,12 @@ class RemoteEmergencyRepository implements EmergencyRepository {
     }
 
     final report = _localMyReports.cast<EmergencyReport?>().firstWhere(
-          (r) => r?.clientReportId == clientReportId,
-          orElse: () => null,
-        );
-    if (report == null) return;
+      (r) => r?.clientReportId == clientReportId,
+      orElse: () => null,
+    );
+    if (report == null || report.syncState == SyncState.failedPermanently) {
+      return;
+    }
 
     await createReport(report);
   }
@@ -409,28 +647,48 @@ class RemoteEmergencyRepository implements EmergencyRepository {
   @override
   Future<List<EmergencyReport>> syncPendingReports() async {
     await _ensureInitialized();
-    if (!_isOnline) {
+    if (!_isOnline ||
+        _syncing ||
+        _disposed ||
+        (requireAuthenticatedReceipt && _apiClient.authToken == null)) {
       return [];
     }
+    _syncing = true;
+    try {
+      final pendingList = _localMyReports
+          .where(
+            (r) =>
+                r.syncState == SyncState.pending ||
+                r.syncState == SyncState.retryRequired ||
+                r.syncState == SyncState.localOnly,
+          )
+          .toList();
 
-    final pendingList = _localMyReports
-        .where((r) =>
-            r.syncState == SyncState.pending ||
-            r.syncState == SyncState.retryRequired ||
-            r.syncState == SyncState.localOnly)
-        .toList();
-
-    final syncedList = <EmergencyReport>[];
-    for (final report in pendingList) {
-      final updated = await createReport(report);
-      if (updated.syncState == SyncState.serverAcknowledged) {
-        syncedList.add(updated);
+      final syncedList = <EmergencyReport>[];
+      for (final report in pendingList) {
+        final updated = await createReport(report);
+        if (updated.syncState == SyncState.serverAcknowledged) {
+          syncedList.add(updated);
+        } else if (requireAuthenticatedReceipt &&
+            [
+              'NETWORK_ERROR',
+              'HTTP_401',
+              'UNAUTHORIZED',
+              'RATE_LIMITED',
+            ].contains(updated.lastErrorCode)) {
+          break;
+        }
       }
+      return syncedList;
+    } finally {
+      _syncing = false;
     }
-    return syncedList;
   }
 
   void dispose() {
+    _disposed = true;
+    _retryTimer?.cancel();
     _pendingCountController.close();
+    _reachability.close();
   }
 }

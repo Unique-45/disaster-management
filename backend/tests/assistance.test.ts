@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import request from 'supertest';
 import { AssistanceType, AssistanceOfferStatus, UserRole } from '@prisma/client';
-import { createApp } from '../src/app.js';
+import { createTestApp as createApp } from './helpers/sessions.js';
 import { AssistanceService } from '../src/services/assistance.service.js';
-import { generateToken } from '../src/utils/token.js';
+import { sessionToken as generateToken } from './helpers/sessions.js';
 
 function createMockAssistancePrisma() {
   const incidents = [

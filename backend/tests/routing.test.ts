@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import request from 'supertest';
 import { UserRole } from '@prisma/client';
-import { createApp } from '../src/app.js';
+import { createTestApp as createApp } from './helpers/sessions.js';
 import { RoutingService } from '../src/services/routing.service.js';
 import { MockRoutingClient } from '../src/integrations/routing/mockRoutingClient.js';
 import { HttpRoutingClient } from '../src/integrations/routing/httpRoutingClient.js';
@@ -12,7 +12,7 @@ import {
   RoutingMalformedResponseError,
   type RouteResult
 } from '../src/integrations/routing/routingClient.interface.js';
-import { generateToken } from '../src/utils/token.js';
+import { sessionToken as generateToken } from './helpers/sessions.js';
 
 const citizenToken = generateToken({
   id: '00000000-0000-0000-0000-000000000001',

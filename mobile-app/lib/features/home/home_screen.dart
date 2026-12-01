@@ -1,45 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_tokens.dart';
+import '../../data/remote/api_client.dart';
+import '../../models/location_snapshot.dart';
 import '../../models/sync_state.dart';
 import 'home_controller.dart';
-import 'widgets/category_pill.dart';
 import 'widgets/connectivity_pill.dart';
 import 'widgets/nearby_incident_tile.dart';
 import 'widgets/quick_action_tile.dart';
 import 'widgets/risk_card.dart';
 import 'widgets/sos_button.dart';
 
-/// Home dashboard — Concept A "Calm Guardian" redesign.
-///
-/// VISUAL LAYER ONLY. All business logic, state management, repositories,
-/// models and routes are unchanged. The screen reads exactly the same data
-/// from [HomeController] as the previous implementation.
-///
-/// Wired to placeholder SnackBar:  Shelters · Safety guide · Helplines
-/// (no existing routes; user informed with "coming soon" message).
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
-
-  // ── Coming-soon placeholder ─────────────────────────────────────────────
-  static void _comingSoon(BuildContext context, String feature) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('$feature — coming soon'),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<HomeController>();
 
+    final live = context.read<ApiClient?>() != null;
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -49,7 +33,9 @@ class HomeScreen extends StatelessWidget {
             end: Alignment.bottomCenter,
             stops: [0.0, 0.18, 0.45, 1.0],
             colors: [
-              Color(0xFFD6E7F8), // Soft sky-blue wash at the top matching profile
+              Color(
+                0xFFD6E7F8,
+              ), // Soft sky-blue wash at the top matching profile
               Color(0xFFE8F1FA),
               Color(0xFFF2F5F9),
               Color(0xFFF3F6FA),
@@ -87,7 +73,21 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(height: 24),
 
                   // 5. Near you (max 3 incidents)
-                  _NearYouSection(controller: controller),
+                  if (live && const bool.fromEnvironment('RESQ_LOCAL_DEMO'))
+                    Wrap(children: [
+                      if (const bool.fromEnvironment('RESQ_GROUND_REPORTS'))
+                        TextButton.icon(
+                          icon: const Icon(Icons.add_a_photo_outlined),
+                          label: const Text('Ground reports'),
+                          onPressed: () => Navigator.pushNamed(context, '/ground_reports'),
+                        ),
+                      TextButton.icon(
+                        icon: const Icon(Icons.notifications_active_outlined),
+                        label: const Text('Nearby emergency inbox'),
+                        onPressed: () => Navigator.pushNamed(context, '/nearby_inbox'),
+                      ),
+                    ]),
+                  _NearYouSection(controller: controller, ownReports: live),
                   const SizedBox(height: 16),
 
                   // 6. Footer disclaimer
@@ -177,28 +177,29 @@ class _RiskCardSection extends StatelessWidget {
     }
 
     if (controller.activeAlerts.isEmpty) {
-      // Empty state — no active alerts
+      final unavailable = controller.alertError != null;
+      final color = unavailable ? AppTokens.textInk : AppTokens.successGreen;
       return Container(
         padding: const EdgeInsets.all(AppTokens.gapL),
         decoration: BoxDecoration(
-          color: AppTokens.greenSoft,
+          color: unavailable ? AppTokens.card : AppTokens.greenSoft,
           borderRadius: BorderRadius.circular(AppTokens.radiusCard),
           border: Border.all(
-            color: AppTokens.successGreen.withValues(alpha: 0.3),
+            color: color.withValues(alpha: 0.3),
           ),
         ),
         child: Row(
           children: [
-            const Icon(
-              Icons.check_circle_outline,
-              color: AppTokens.successGreen,
+            Icon(
+              unavailable ? Icons.cloud_off_outlined : Icons.info_outline,
+              color: color,
               size: 28,
             ),
             const SizedBox(width: AppTokens.gapM),
             Expanded(
               child: Text(
-                'No active weather or disaster alerts in your area.',
-                style: AppTokens.bodyBold(color: AppTokens.successGreen),
+                controller.alertError ?? 'The alert feed has no current alerts.',
+                style: AppTokens.bodyBold(color: color),
               ),
             ),
           ],
@@ -215,91 +216,126 @@ class _RiskCardSection extends StatelessWidget {
 
 // ── 3. SOS block ─────────────────────────────────────────────────────────────
 
-class _SosSection extends StatelessWidget {
+class _SosSection extends StatefulWidget {
   const _SosSection();
+  @override
+  State<_SosSection> createState() => _SosSectionState();
+}
+
+class _SosSectionState extends State<_SosSection> {
+  Timer? timer;
+  DateTime? armedAt;
+  LocationSnapshot? preparedLocation;
+  int seconds = 0;
+
+  void cancel() {
+    timer?.cancel();
+    setState(() {
+      armedAt = null;
+      preparedLocation = null;
+      seconds = 0;
+    });
+  }
+
+  Future<void> handleSosTap(HomeController controller) async {
+    if (controller.isSubmittingQuickSos) return;
+    final now = DateTime.now();
+    final firstTap = armedAt;
+    if (firstTap == null) {
+      setState(() {
+        armedAt = now;
+        seconds = 5;
+      });
+      controller.prepareQuickSosLocation().then((location) {
+        if (mounted && armedAt == now) preparedLocation = location;
+      });
+      timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (seconds <= 1) {
+          cancel();
+        } else {
+          setState(() => seconds--);
+        }
+      });
+      return;
+    }
+    final location = preparedLocation;
+    cancel();
+    if (now.difference(firstTap) >= const Duration(seconds: 5)) return;
+    final report = await controller.triggerQuickSos(
+      preparedLocation: location,
+      armedAt: firstTap,
+    );
+    if (!mounted || controller.quickSosMessage == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(switch (report?.syncState) {
+              SyncState.serverAcknowledged => Icons.cloud_done_outlined,
+              SyncState.pending ||
+              SyncState.retryRequired => Icons.save_outlined,
+              _ => Icons.error_outline,
+            }, color: Colors.white),
+            const SizedBox(width: 10),
+            Expanded(child: Text(controller.quickSosMessage!)),
+          ],
+        ),
+        duration: const Duration(seconds: 3),
+        persist: false,
+        backgroundColor: report?.syncState == SyncState.serverAcknowledged
+            ? const Color(0xFF1B5E20)
+            : const Color(0xFF9A3412),
+        action: SnackBarAction(
+          label: 'MY REPORTS',
+          onPressed: () => Navigator.pushNamed(context, '/my_reports'),
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<HomeController>();
-
-    return Column(
-      children: [
-        // Concentric-circle SOS button:
-        // Single tap: Detailed emergency reporting form
-        // Double tap: Quick instant emergency report submission
-        Center(
-          child: SosButton(
-            onTap: () => Navigator.pushNamed(context, '/report_emergency'),
-            onDoubleTap: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              final nav = Navigator.of(context);
-              final report = await controller.triggerQuickSos();
-              final msg = controller.quickSosMessage;
-              if (msg != null) {
-                final isAck = report?.syncState == SyncState.serverAcknowledged;
-                messenger.hideCurrentSnackBar();
-                messenger.showSnackBar(
-                  SnackBar(
-                    content: Row(
-                      children: [
-                        Icon(
-                          isAck ? Icons.cloud_done : Icons.save,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            msg,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                        ),
-                      ],
-                    ),
-                    backgroundColor: isAck
-                        ? const Color(0xFF1B5E20)
-                        : const Color(0xFFE65100),
-                    behavior: SnackBarBehavior.floating,
-                    duration: const Duration(seconds: 3),
-                    action: SnackBarAction(
-                      label: 'MY REPORTS',
-                      textColor: Colors.white,
-                      onPressed: () => nav.pushNamed('/my_reports'),
-                    ),
-                  ),
-                );
-                // Ensure banner disappears automatically after 3.5 seconds
-                Future.delayed(const Duration(milliseconds: 3500), () {
-                  messenger.hideCurrentSnackBar();
-                });
-              }
-            },
+    final armed = armedAt != null;
+    return Center(
+      child: Column(
+        children: [
+          SosButton(
+            onTap: controller.isSubmittingQuickSos
+                ? null
+                : () => handleSosTap(controller),
+            caption: controller.isSubmittingQuickSos
+                ? 'Submitting…'
+                : armed
+                ? 'Tap to confirm'
+                : 'Arm Quick SOS',
           ),
-        ),
-        const SizedBox(height: 12),
-
-        // Honest offline caption
-        Text(
-          'Works offline. Saved reports send when you reconnect.',
-          style: AppTokens.bodyMuted(),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 16),
-
-        // Category pills — all open the same report flow (Option A)
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          alignment: WrapAlignment.center,
-          children: [
-            for (final label in ['Flood', 'Fire', 'Quake', 'Road'])
-              CategoryPill(
-                label: label,
-                onTap: () => Navigator.pushNamed(context, '/report_emergency'),
-              ),
+          if (armed) ...[
+            Semantics(
+              liveRegion: true,
+              child: Text('Confirm within $seconds seconds'),
+            ),
+            TextButton(onPressed: cancel, child: const Text('Cancel SOS')),
           ],
-        ),
-      ],
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: () {
+              if (armed) cancel();
+              Navigator.pushNamed(context, '/report_emergency');
+            },
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Write a detailed report'),
+          ),
+          const SizedBox(height: 6),
+          const Text('Check My Reports for delivery status.'),
+        ],
+      ),
     );
   }
 }
@@ -331,25 +367,16 @@ class _QuickActionsSection extends StatelessWidget {
         onTap: () => Navigator.pushNamed(context, '/assistance'),
       ),
       _TileSpec(
-        icon: Icons.home_outlined,
-        label: 'Shelters',
+        icon: Icons.workspace_premium_outlined,
+        label: 'Rewards',
         color: AppTokens.accentAmber,
-        // No existing route → coming soon
-        onTap: () => HomeScreen._comingSoon(context, 'Shelters'),
+        onTap: () => Navigator.pushNamed(context, '/reward_history'),
       ),
       _TileSpec(
-        icon: Icons.description_outlined,
-        label: 'Safety guide',
+        icon: Icons.settings_outlined,
+        label: 'Settings',
         color: AppTokens.accentTeal,
-        // No existing route → coming soon
-        onTap: () => HomeScreen._comingSoon(context, 'Safety guide'),
-      ),
-      _TileSpec(
-        icon: Icons.phone_outlined,
-        label: 'Helplines',
-        color: AppTokens.accentRed,
-        // No existing route → coming soon
-        onTap: () => HomeScreen._comingSoon(context, 'Helplines'),
+        onTap: () => Navigator.pushNamed(context, '/settings'),
       ),
     ];
 
@@ -378,7 +405,8 @@ class _QuickActionsSection extends StatelessWidget {
 
 class _NearYouSection extends StatelessWidget {
   final HomeController controller;
-  const _NearYouSection({required this.controller});
+  const _NearYouSection({required this.controller, required this.ownReports});
+  final bool ownReports;
 
   @override
   Widget build(BuildContext context) {
@@ -388,10 +416,15 @@ class _NearYouSection extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text('Near you', style: AppTokens.sectionTitle()),
+            Text(
+              ownReports ? 'Your recent reports' : 'Near you',
+              style: AppTokens.sectionTitle(),
+            ),
             TextButton(
-              onPressed: () =>
-                  Navigator.pushNamed(context, '/nearby_incidents'),
+              onPressed: () => Navigator.pushNamed(
+                context,
+                ownReports ? '/my_reports' : '/nearby_incidents',
+              ),
               style: TextButton.styleFrom(
                 foregroundColor: AppTokens.emergencyRed,
                 padding: EdgeInsets.zero,
@@ -428,7 +461,7 @@ class _NearYouSection extends StatelessWidget {
               border: Border.all(color: AppTokens.cardBorder),
             ),
             child: Text(
-              'No incidents reported nearby right now.',
+              'No reports available.',
               style: AppTokens.bodyMuted(),
               textAlign: TextAlign.center,
             ),

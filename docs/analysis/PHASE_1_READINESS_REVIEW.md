@@ -1,5 +1,48 @@
 # Phase 1 Readiness Review — ResQ-Safe 360
 
+**Current working baseline** — [SRS revision 1.2, 30 November 2026](../project-overview/SRS.md). Section 22 owns decision IDs, titles, statuses and approval evidence. Section 22.1 maps historical IDs. The register records 17 APPROVED policies, five OPEN decisions (OD-11/12/13/17/18), and one PROPOSED decision (OD-04). Approval covers the stated policy. Open technical parameters and change-specific approvals remain tracked separately. The SRS remains proposed and Phase 1 implementation authorization is closed.
+
+**Authority** — Apply the SRS, its §22 decisions, AGENTS.md, current architecture, implementation plan, readiness audit, and then the supporting analysis and historical material, in that order.
+
+## Current readiness assessment
+
+**Phase 1 remains blocked for implementation and exit.** The inspected source is assembled at `feature/phase-1` / `02b9c8078bd4158069853a72d8a94681c8eb93a0`. The older review used divergent feature snapshots and a documentation-only checkout. The [current readiness audit](../project-overview/PHASE_1_READINESS_AUDIT.md) records the limited source rechecks and the original evidence. The [implementation plan](../project-overview/PHASE_1_IMPLEMENTATION_PLAN.md) owns all 22 planned implementation tasks and their evidence criteria.
+
+Phase 1 owns the 31 primary requirements assigned in SRS §§15.2 and 16.1. It covers identity, backend role/resource and field checks, API and database reliability, truthful receipts and errors, and client foundations. The target has a Flutter citizen app and exactly two Next.js dashboards. Admin and restricted Operators use the Admin Dashboard. Admin-provisioned responders use the separate Rescue Team Dashboard with assigned-case and team scope. Express enforces role, function, jurisdiction and resource boundaries independently of UI controls.
+
+A Phase 1 standard-report fixture can exercise bounded create/read, committed receipt, retry and own-status readback. Full incident intake, Quick SOS, operational review and dispatch, responder progress/field updates, and final resolution remain Phase 2. AI, compensation, analytics and other later dashboard domains keep their assigned phase. Phase 1 covers the shared session, authorization, audit and API entry boundaries they will use.
+
+Phase 1 foundation acceptance requires executed evidence against its 31 requirements. OD-01 separately approves the academic demonstration scope in SRS §24, which includes Flutter registration/login, standard reporting and Quick SOS, GPS/manual selection and My Reports/status, Admin Dashboard authority login, list/filter/detail/status updates, and MySQL persistence. Complete demonstration acceptance needs later-phase evidence where applicable, including Quick SOS. Release and deployment decisions remain separate.
+
+| ID | SRS decision title | Policy status | Deliverable or remaining detail |
+|---|---|---|---|
+| OD-01 | Initial academic demonstration | APPROVED | Academic scope approved. Record the Phase 1 task boundary, demonstration environment and any separate release scope. |
+| OD-02 | Authentication, role grants and client boundaries | APPROVED | Record credential and hash parameters, verified-email provider and mailbox, session lifetimes and revocation, Admin bootstrap, account and jurisdiction grants, and dashboard deployment/session arrangement. |
+| OD-03 | Location intake, provenance and action eligibility | APPROVED | Record explicit unavailable and provenance DTOs, age and accuracy bounds, authorized location-establishing procedure and historical review. |
+| OD-14 | Precise-location privacy and retention | APPROVED | Record allowed fields, audit and data handling, test fixture and retention mechanics. Broader legal and sensitive-data authority decisions remain open. |
+| OD-15 | Authoritative versioned API | APPROVED | Review concrete schemas, errors, status/receipt/pagination/idempotency, origin policy, ownership, consumer compatibility and version/alias rollout. |
+| OD-16 | Versioned Prisma migration and recovery | APPROVED | Review the exact schema/backfill/ordering/recovery package and disposable MySQL target before any schema change. |
+| OD-19 | Abuse controls and safety audit | APPROVED | Use approved limits. Record counter keys, window and race behavior, emergency failure/reconciliation, review path, audit protection and monitoring ownership. |
+| OD-17 | Production operations and service levels | OPEN | Production topology and service levels remain open. Record only the applicable Phase 1 test and observability particulars. |
+| OD-04 | Native/Web durable persistence | PROPOSED | Candidate storage remains proposed. Use only demonstrated storage capability for any Phase 1 local-save evidence. Full offline durability is Phase 3. |
+
+OD-06 (Quick SOS interaction), OD-20 (Incident verification, lifecycle and final resolution) and OD-23 (Nearby SOS audience and alert privacy) are APPROVED policies for Phase 2 workflows. Their implementation and remaining particulars stay with that phase.
+
+| Review checkpoint | Current disposition |
+|---|---|
+| Source baseline and entry | Branch and SHA verified, with tracked application paths matching HEAD. Protect documentation changes. Root progress tracker absent. [Gate](PHASE_1_AUTHORIZATION_GATE.md) stays closed. |
+| Reuse | Express routing and validator/controller separation, Prisma transactions and initial migration, Flutter repositories and screens, and existing Next.js incident views are source-evidenced reuse candidates. |
+| Critical corrections | Genuine credentials and current grants, explicit location provenance, validated committed receipt and idempotency, and scoped, auditable dashboard reads. Use the [current blocker register](CRITICAL_BLOCKERS.md) for work and acceptance evidence. |
+| Readiness after implementation | Require recorded scope, reviewed contracts, migration disposition, both protected web foundations, Flutter prerequisite evidence, real runtime tests and review of unresolved defects. Source classifications alone cannot satisfy exit. |
+| Connected demonstration | Separate review. Phase 2 features, including Quick SOS and full operational status workflows, are prerequisites for the complete §24 demonstration. |
+
+## Historical record
+
+The review below records the former 195-requirement and 23-primary-requirement snapshot. It is historical. SRS revision 1.2 and the current sections above supersede the snapshot for requirements, status and execution. The original date, branch context, findings, counts, task IDs and decision statements below describe that earlier record.
+
+<details>
+<summary>Earlier baseline and original evidence</summary>
+
 **Review date:** 30 November 2026
 **Decision status:** Architecture recommendation for project-owner review; no approval or implementation is recorded.
 **Verdict:** **Not ready for policy-dependent Phase 1 implementation or Phase 1 exit.** Read-only preparation and design can continue. The owner must approve the bounded Phase 1 scope and the identity, location, access/privacy, and shared-contract decisions before those dependent changes are coded. A safe integration worktree and source baseline must also be selected. The code defects are *work to resolve during Phase 1 or later*, not conditions that could all be fixed before Phase 1 starts.
@@ -119,3 +162,5 @@ The dashboard snapshot is *not* a ready integration build. It diverged from `ori
 **Phase 1 exit requires:** recorded OD decisions and contract inventory; credential-backed and revocable identity with server-side field/resource/jurisdiction access; exact, tested shared API/error/state/receipt semantics; approved location representation and any needed migration plan/rehearsal; corrected multi-page lists; visibly segregated mock/live data; privacy-safe audit/correlation and approved abuse controls; compatible integrated revision; passing recorded positive/negative unit, contract, database and client tests. The Phase 1 checklist specifies each artifact and test. Full no-location SOS/dispatch, durable offline transport, Bluetooth, operational routing, independent outcome/points, backup/restore and release readiness stay behind their later phase gates.
 
 **Tests actually executed for this review:** none. Test names and proposed cases in the existing documents are plans or test source, not pass evidence.
+
+</details>

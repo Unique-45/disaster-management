@@ -5,6 +5,8 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/sync_state.dart';
 import '../home/home_controller.dart';
+import 'citizen_session.dart';
+import 'citizen_profile.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -12,12 +14,41 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final homeController = context.watch<HomeController>();
+    final session = context.read<CitizenSession?>();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings & Permissions')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (session != null)
+            _buildSettingTile(
+              icon: Icons.logout,
+              title: 'Citizen account',
+              subtitle: session.email ?? '',
+              trailing: OutlinedButton(
+                onPressed: () async {
+                  final error = await session.signOut();
+                  if (error != null && context.mounted) {
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(error)));
+                  }
+                },
+                child: const Text('Sign out'),
+              ),
+            ),
+          if (session != null)
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: const Text('Citizen profile'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => CitizenProfile(api: session.api),
+                ),
+              ),
+            ),
           _buildSectionHeader('Permissions & Hardware'),
           _buildSettingTile(
             icon: Icons.location_on_outlined,
@@ -36,29 +67,12 @@ class SettingsScreen extends StatelessWidget {
           _buildSettingTile(
             icon: Icons.bluetooth_outlined,
             title: 'Bluetooth Communication',
-            subtitle:
-                'Allows device-to-device emergency alert exchange when cellular and internet connectivity is offline.',
-            trailing: const Text(
-              'Ready',
-              style: TextStyle(
-                color: Color(0xFF1565C0),
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-              ),
-            ),
+            subtitle: 'Nearby relay is unavailable in this build.',
           ),
           _buildSettingTile(
             icon: Icons.notifications_none_outlined,
             title: 'Emergency Notifications',
-            subtitle: 'Used for incoming urgent hazard broadcasts.',
-            trailing: const Text(
-              'Enabled',
-              style: TextStyle(
-                color: Color(0xFF2E7D32),
-                fontWeight: FontWeight.bold,
-                fontSize: 12,
-              ),
-            ),
+            subtitle: 'Live push delivery is unavailable in this build.',
           ),
           const SizedBox(height: 16),
 
@@ -88,9 +102,11 @@ class SettingsScreen extends StatelessWidget {
           _buildSettingTile(
             icon: Icons.wifi,
             title: 'Connection Simulation',
-            subtitle: 'Current mode: ${homeController.connectivity.label}',
+            subtitle: homeController.isSimulationOffline
+                ? 'Simulated offline'
+                : 'Automatic connection checks',
             trailing: Switch(
-              value: homeController.connectivity == ConnectivityStatus.online,
+              value: !homeController.isSimulationOffline,
               onChanged: (val) {
                 homeController.setConnectivity(
                   val ? ConnectivityStatus.online : ConnectivityStatus.offline,
