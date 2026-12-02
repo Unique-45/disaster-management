@@ -158,7 +158,7 @@ function readinessFixture(overrides: Partial<Record<Probe, () => unknown[] | Pro
     ...overrides
   };
   const queryNames = [
-    ["set_config('statement_timeout', '250ms', true)", 'connection'],
+    ["set_config('statement_timeout', '1000ms', true)", 'connection'],
     ['FROM "_prisma_migrations"', 'migrations'],
     ['FROM information_schema.columns', 'columns'],
     ['bool_or(ix.indisprimary)', 'credentialIndexes'],

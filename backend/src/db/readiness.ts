@@ -113,7 +113,7 @@ async function hasCredentialConstraints(db: Prisma.TransactionClient): Promise<b
     JOIN pg_class i ON i.oid = ix.indexrelid
     JOIN pg_class t ON t.oid = ix.indrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
-    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey) AND a.attnum > 0
+    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey::int2[]) AND a.attnum > 0
     WHERE n.nspname = current_schema()
       AND t.relname IN ('user_credentials', 'email_verification_challenges')
       AND ix.indisunique = true
@@ -186,7 +186,7 @@ async function hasA4Constraints(db: Prisma.TransactionClient): Promise<boolean> 
     JOIN pg_class i ON i.oid = ix.indexrelid
     JOIN pg_class t ON t.oid = ix.indrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
-    CROSS JOIN LATERAL unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
+    CROSS JOIN LATERAL unnest(ix.indkey::int2[]) WITH ORDINALITY AS k(attnum, ord)
     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum AND a.attnum > 0
     WHERE n.nspname = current_schema()
       AND t.relname = 'auth_abuse_buckets'
@@ -215,7 +215,7 @@ async function hasA4Constraints(db: Prisma.TransactionClient): Promise<boolean> 
 
 async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean): Promise<boolean> {
   const [connection] = await db.$queryRaw<{ reachable: number | bigint }[]>`
-    SELECT 1 AS reachable, set_config('statement_timeout', '250ms', true)
+    SELECT 1 AS reachable, set_config('statement_timeout', '1000ms', true)
   `;
   if (connection?.reachable !== 1 && connection?.reachable !== 1n) {
     return false;
@@ -395,7 +395,7 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     JOIN pg_class i ON i.oid = ix.indexrelid
     JOIN pg_class t ON t.oid = ix.indrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace
-    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey) AND a.attnum > 0
+    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey::int2[]) AND a.attnum > 0
     WHERE n.nspname = current_schema()
       AND t.relname = 'incident_reports'
       AND ix.indisunique = true
