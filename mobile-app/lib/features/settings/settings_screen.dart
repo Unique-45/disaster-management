@@ -18,7 +18,7 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final homeController = context.watch<HomeController>();
-    final session = context.read<CitizenSession?>();
+    final session = context.watch<CitizenSession?>();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Settings & Permissions')),
@@ -53,6 +53,9 @@ class SettingsScreen extends StatelessWidget {
               title: 'Citizen account',
               subtitle: session.email ?? '',
               trailing: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(88, 40),
+                ),
                 onPressed: () async {
                   final error = await session.signOut();
                   if (error != null && context.mounted) {

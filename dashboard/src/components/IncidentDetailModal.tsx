@@ -118,13 +118,15 @@ export default function IncidentDetailModal({
     setHistoryLoading(true);
 
     getIncidentHistory(incident.id).then((res) => {
+      if (!active) return;
       setHistory(res.history);
       setHistoryLoading(false);
     });
 
     getRescueTeams().then((res) => {
+      if (!active) return;
       setTeams(res.teams);
-      setSelectedTeamId(res.teams.find(team => team.status !== 'OFFLINE')?.id ?? '');
+      setSelectedTeamId(res.teams.find(team => team.status !== 'OFFLINE' && team.status !== 'OFF_DUTY')?.id ?? '');
     });
     return () => { active = false; };
   }, [incident, currentUserRole]);

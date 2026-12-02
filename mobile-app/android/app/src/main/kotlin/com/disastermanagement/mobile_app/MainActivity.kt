@@ -1,6 +1,7 @@
 package com.disastermanagement.mobile_app
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import io.flutter.embedding.android.FlutterActivity
@@ -8,6 +9,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileNotFoundException
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
 import javax.crypto.Cipher
@@ -56,12 +58,26 @@ class MainActivity : FlutterActivity() {
         } catch (_: FileNotFoundException) {
             return null
         }
-        val key = keyStore().getKey(alias, null) as? SecretKey ?: return null
+        val ks = keyStore()
+        val key = ks.getKey(alias, null) as? SecretKey ?: return null
         val ivLength = 12
-        require(encrypted.size > ivLength)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, encrypted, 0, ivLength))
-        return cipher.doFinal(encrypted, ivLength, encrypted.size - ivLength).toString(Charsets.UTF_8)
+        if (encrypted.size <= ivLength) {
+            file.delete()
+            return null
+        }
+        return try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, encrypted, 0, ivLength))
+            cipher.doFinal(encrypted, ivLength, encrypted.size - ivLength).toString(Charsets.UTF_8)
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            ks.deleteEntry(alias)
+            file.delete()
+            null
+        } catch (_: GeneralSecurityException) {
+            ks.deleteEntry(alias)
+            file.delete()
+            null
+        }
     }
 
     private fun writeCredential(file: AtomicFile, alias: String, value: String) {

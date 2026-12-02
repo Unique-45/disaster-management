@@ -39,7 +39,8 @@ const additiveMigrations = [
   ['9u_ground_assessment_history', '33bdfa73218f17910db216cf572ecb723ef6912afe96cc8d49db3af9d8722289'],
   ['9v_ground_rewards', '2abdebd662aaffefe9ebb2c462985b27bee5c3087448685e738f2115f465f685'],
   ['9w_incident_followups', '4bba20d319ff21057dcc6c50679af71236c858ad4326d8bb7f0c31cfb2314374'],
-  ['9x_staff_jurisdiction', 'd188c7d3b21aa49d1a53af24cd9f5ff51b1a3d742050b473bba8b5a0b3f58fc8']
+  ['9x_staff_jurisdiction', 'd188c7d3b21aa49d1a53af24cd9f5ff51b1a3d742050b473bba8b5a0b3f58fc8'],
+  ['9y_rescue_team_telemetry', '69cef04d6d6437b4338ab2a592690672cfa03ef7958d4dd16c2d62a0cb6d38fe']
 ] as const;
 
 const requiredColumns = {
@@ -218,6 +219,10 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
   }
 
   const jurisdictionSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9x_staff_jurisdiction')];
+  const telemetrySchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9y_rescue_team_telemetry')];
+  if (telemetrySchema && !jurisdictionSchema) {
+    return false;
+  }
   if ((process.env.NODE_ENV === 'production' || process.env.STAFF_JURISDICTION_STAGING === 'true') && !jurisdictionSchema) {
     return false;
   }
@@ -230,11 +235,19 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     JOIN INFORMATION_SCHEMA.TABLES t
       ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
     WHERE c.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE'
-      AND c.TABLE_NAME IN ('users', 'incident_reports', 'incident_status_history',
+      AND c.TABLE_NAME IN ('users', 'incident_reports', 'incident_status_history', 'rescue_teams',
         'user_credentials', 'email_verification_challenges', 'auth_abuse_buckets',
         'auth_sessions', 'community_rewards', 'citizen_activations', 'citizen_password_recovery', 'citizen_refresh_tokens', 'area_risk_exercises', 'missing_person_exercises', 'missing_person_exercise_events', 'relief_exercise_stock', 'relief_exercise_cases', 'relief_exercise_events','case_delegations','case_documents','case_custody_events','ground_reports','ground_report_photos','ground_report_reviews')
   `;
   const columnsByName = new Map(columns.map(column => [`${column.tableName}.${column.columnName}`, column]));
+  if (telemetrySchema && (
+    columnsByName.get('rescue_teams.availability')?.dataType !== 'enum' ||
+    columnsByName.get('rescue_teams.lastLatitude')?.dataType !== 'double' ||
+    columnsByName.get('rescue_teams.lastLongitude')?.dataType !== 'double' ||
+    columnsByName.get('rescue_teams.locationAccuracyMeters')?.dataType !== 'double' ||
+    columnsByName.get('rescue_teams.locationUpdatedAt')?.dataType !== 'datetime' ||
+    columnsByName.get('rescue_teams.availabilityUpdatedAt')?.dataType !== 'datetime'
+  )) return false;
   const hasRequiredColumns = Object.entries(requiredColumns).every(([table, fields]) =>
     Object.entries(fields).every(([field, type]) => {
       const column = columnsByName.get(`${table}.${field}`);

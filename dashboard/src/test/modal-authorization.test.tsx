@@ -123,7 +123,7 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
     });
   });
 
-  it('disables modification actions and shows restriction note for CITIZEN role', () => {
+  it('disables modification actions and shows restriction note for CITIZEN role', async () => {
     render(
       <IncidentDetailModal
         incident={mockIncident}
@@ -139,9 +139,12 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
 
     expect(screen.queryByRole('button', { name: /Update Status/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Assign Rescue Team/i })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/Initial report submission/i)).toBeInTheDocument();
+    });
   });
 
-  it('displays warning when coordinates are missing or unmapped', () => {
+  it('displays warning when coordinates are missing or unmapped', async () => {
     const unmappedIncident: IncidentReport = {
       ...mockIncident,
       latitude: null,
@@ -160,5 +163,8 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
     expect(
       screen.getByText(/Location unavailable/i)
     ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/Initial report submission/i)).toBeInTheDocument();
+    });
   });
 });

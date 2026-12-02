@@ -1,5 +1,6 @@
 import { exerciseJurisdiction, jurisdictionScope, lockStaffGrant, staffRole } from './jurisdiction.service.js';
 import { queueNotice, communicationEnabled } from '../services/communication.service.js';
+import { realtimeHub, type RescueTeamAvailability } from './realtime.service.js';
 import { Prisma, RescueAssignmentStatus, IncidentStatus, VerificationStatus, UserRole, type PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../db/client.js';
 import type {
@@ -71,10 +72,135 @@ export class RescueAssignmentService {
       whereClause.isActive = query.isActive;
     }
 
-    return this.prisma.rescueTeam.findMany({
+    const teams = await this.prisma.rescueTeam.findMany({
       where: whereClause,
       orderBy: { name: 'asc' }
     });
+    return teams.map(team => {
+      const availability = team.availability ?? 'AVAILABLE';
+      return {
+        ...team,
+        availability,
+        status: !team.isActive ? 'OFFLINE' : availability,
+        latitude: team.lastLatitude ?? null,
+        longitude: team.lastLongitude ?? null,
+        accuracyMeters: team.locationAccuracyMeters ?? null,
+        locationUpdatedAt: team.locationUpdatedAt?.toISOString() ?? null,
+        availabilityUpdatedAt: team.availabilityUpdatedAt?.toISOString() ?? null
+      };
+    });
+  }
+
+  async getMyTeam(user: AuthUser) {
+    if (user.role !== UserRole.RESPONDER || !user.rescueTeamId) {
+      throw new ForbiddenError('Responder rescue team membership is required.');
+    }
+    const team = await this.prisma.rescueTeam.findUnique({ where: { id: user.rescueTeamId } });
+    if (!team || !team.isActive) {
+      throw new NotFoundError('Rescue team not found.');
+    }
+    return {
+      id: team.id,
+      name: team.name,
+      teamType: team.teamType,
+      isActive: team.isActive,
+      jurisdictionKey: team.jurisdictionKey ?? null,
+      availability: team.availability ?? 'AVAILABLE',
+      latitude: team.lastLatitude ?? null,
+      longitude: team.lastLongitude ?? null,
+      accuracyMeters: team.locationAccuracyMeters ?? null,
+      locationUpdatedAt: team.locationUpdatedAt?.toISOString() ?? null,
+      availabilityUpdatedAt: team.availabilityUpdatedAt?.toISOString() ?? null
+    };
+  }
+
+  async updateMyAvailability(user: AuthUser, availability: RescueTeamAvailability) {
+    const team = await this.getMyTeam(user);
+    const now = new Date();
+    const updated = await this.prisma.rescueTeam.update({
+      where: { id: team.id },
+      data: {
+        availability,
+        availabilityUpdatedAt: now
+      }
+    });
+    const dto = {
+      teamId: updated.id,
+      id: updated.id,
+      name: updated.name,
+      teamName: updated.name,
+      teamType: updated.teamType,
+      isActive: updated.isActive,
+      jurisdictionKey: updated.jurisdictionKey ?? null,
+      availability: updated.availability,
+      latitude: updated.lastLatitude ?? null,
+      longitude: updated.lastLongitude ?? null,
+      accuracyMeters: updated.locationAccuracyMeters ?? null,
+      locationUpdatedAt: updated.locationUpdatedAt?.toISOString() ?? null,
+      availabilityUpdatedAt: updated.availabilityUpdatedAt?.toISOString() ?? now.toISOString()
+    };
+    realtimeHub.publish({
+      type: 'location.rescue_team',
+      jurisdictionKey: dto.jurisdictionKey,
+      rescueTeamId: dto.id,
+      payload: {
+        teamId: dto.id,
+        teamName: dto.name,
+        availability: dto.availability,
+        latitude: dto.latitude,
+        longitude: dto.longitude,
+        accuracyMeters: dto.accuracyMeters,
+        locationUpdatedAt: dto.locationUpdatedAt
+      }
+    });
+    return dto;
+  }
+
+  async updateMyLocation(user: AuthUser, latitude: number, longitude: number, accuracyMeters?: number) {
+    if (latitude === 0 && longitude === 0) {
+      throw new ValidationError('Default (0, 0) coordinates are not allowed.');
+    }
+    const team = await this.getMyTeam(user);
+    const now = new Date();
+    const updated = await this.prisma.rescueTeam.update({
+      where: { id: team.id },
+      data: {
+        lastLatitude: latitude,
+        lastLongitude: longitude,
+        locationAccuracyMeters: accuracyMeters ?? null,
+        locationUpdatedAt: now
+      }
+    });
+    const dto = {
+      teamId: updated.id,
+      id: updated.id,
+      name: updated.name,
+      teamName: updated.name,
+      teamType: updated.teamType,
+      isActive: updated.isActive,
+      jurisdictionKey: updated.jurisdictionKey ?? null,
+      availability: updated.availability,
+      latitude: updated.lastLatitude ?? null,
+      longitude: updated.lastLongitude ?? null,
+      accuracyMeters: updated.locationAccuracyMeters ?? null,
+      locationUpdatedAt: updated.locationUpdatedAt?.toISOString() ?? now.toISOString(),
+      availabilityUpdatedAt: updated.availabilityUpdatedAt?.toISOString() ?? null
+    };
+    realtimeHub.publish({
+      type: 'location.rescue_team',
+      jurisdictionKey: dto.jurisdictionKey,
+      rescueTeamId: dto.id,
+      payload: {
+        teamId: dto.id,
+        teamName: dto.name,
+        availability: dto.availability,
+        latitude: dto.latitude,
+        longitude: dto.longitude,
+        accuracyMeters: dto.accuracyMeters,
+        locationUpdatedAt: dto.locationUpdatedAt
+      }
+    });
+    return dto;
   }
 
   async createAssignment(
@@ -136,20 +262,33 @@ export class RescueAssignmentService {
       await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { assignment: assignment.id }, 3);
       await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { admin:true }, 2);
       if (incident.reporterId) await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { owner:incident.reporterId }, 2);
-      return assignment;
+      return { assignment, jurisdictionKey: incident.jurisdictionKey ?? null };
+    });
+
+    realtimeHub.publish({
+      type: 'assignment.created',
+      jurisdictionKey: result.jurisdictionKey,
+      rescueTeamId: result.assignment.rescueTeam.id,
+      payload: {
+        id: result.assignment.id,
+        incidentId: result.assignment.incidentId,
+        rescueTeamId: result.assignment.rescueTeam.id,
+        status: result.assignment.status,
+        assignedAt: result.assignment.assignedAt.toISOString()
+      }
     });
 
     return {
-      id: result.id,
-      incidentId: result.incidentId,
+      id: result.assignment.id,
+      incidentId: result.assignment.incidentId,
       rescueTeam: {
-        id: result.rescueTeam.id,
-        name: result.rescueTeam.name,
-        teamType: result.rescueTeam.teamType
+        id: result.assignment.rescueTeam.id,
+        name: result.assignment.rescueTeam.name,
+        teamType: result.assignment.rescueTeam.teamType
       },
-      status: result.status,
-      assignedAt: result.assignedAt.toISOString(),
-      notes: result.notes
+      status: result.assignment.status,
+      assignedAt: result.assignment.assignedAt.toISOString(),
+      notes: result.assignment.notes
     };
   }
 
@@ -259,7 +398,7 @@ export class RescueAssignmentService {
     if (user.role !== UserRole.RESPONDER && input.status !== 'CANCELLED') {
       throw new ForbiddenError('Only the assigned team can record acknowledgement and field progress.');
     }
-    return this.prisma.$transaction(async tx => {
+    const outcome = await this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${target.incidentId} FOR UPDATE`;
       const assignment = await tx.rescueAssignment.findFirst({
         where: { id, ...await this.assignmentScope(user) }, include: { incident: true }
@@ -299,8 +438,33 @@ export class RescueAssignmentService {
       });
       await queueNotice(tx, history.id, 'TEAM_' + input.status, { admin:true }, 2);
       if (assignment.incident.reporterId) await queueNotice(tx, history.id, 'TEAM_' + input.status, { owner:assignment.incident.reporterId }, 2);
-      return { id: updated.id, status: updated.status, updatedAt: updated.updatedAt.toISOString(),
-        completedAt: updated.completedAt?.toISOString() ?? null };
+      return {
+        dto: {
+          id: updated.id,
+          status: updated.status,
+          updatedAt: updated.updatedAt.toISOString(),
+          completedAt: updated.completedAt?.toISOString() ?? null
+        },
+        incidentId: assignment.incidentId,
+        incidentStatus: nextStatus,
+        jurisdictionKey: assignment.incident.jurisdictionKey ?? null,
+        rescueTeamId: assignment.rescueTeamId
+      };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+
+    realtimeHub.publish({
+      type: 'assignment.updated',
+      jurisdictionKey: outcome.jurisdictionKey,
+      rescueTeamId: outcome.rescueTeamId,
+      payload: {
+        id: outcome.dto.id,
+        incidentId: outcome.incidentId,
+        incidentStatus: outcome.incidentStatus,
+        status: outcome.dto.status,
+        updatedAt: outcome.dto.updatedAt
+      }
+    });
+
+    return outcome.dto;
   }
 }

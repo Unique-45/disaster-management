@@ -107,6 +107,7 @@ class _CitizenEntryState extends State<CitizenEntry> {
       builder: (context, _) {
         if (session.restoring) {
           return const MaterialApp(
+            debugShowCheckedModeBanner: false,
             home: Scaffold(body: Center(child: CircularProgressIndicator())),
           );
         }
@@ -115,6 +116,7 @@ class _CitizenEntryState extends State<CitizenEntry> {
           activeUser = null;
           storage = null;
           return MaterialApp(
+            debugShowCheckedModeBanner: false,
             theme: AppTheme.lightTheme,
             home: CitizenSignIn(session: session),
           );
@@ -128,12 +130,13 @@ class _CitizenEntryState extends State<CitizenEntry> {
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const MaterialApp(
+                debugShowCheckedModeBanner: false,
                 home: Scaffold(
                   body: Center(child: CircularProgressIndicator()),
                 ),
               );
             }
-            return Provider<CitizenSession>.value(
+            return ChangeNotifierProvider<CitizenSession>.value(
               key: ValueKey(userId),
               value: session,
               child: CitizenWorkspace(
@@ -307,9 +310,12 @@ Widget buildCitizenApp(
         ),
       ),
     ],
-    child: apiClient != null && const bool.fromEnvironment('RESQ_LOCAL_DEMO')
+    child: apiClient != null
         ? NearbyPresence(
-            child: DisasterApp(storageUnavailable: storageUnavailable),
+            child: DisasterApp(
+              simulated: config.useMockRepositories,
+              storageUnavailable: storageUnavailable,
+            ),
           )
         : DisasterApp(
             simulated: config.useMockRepositories,

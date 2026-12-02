@@ -57,6 +57,9 @@ export const createReportSchema = z.object({
     ? data.latitude === null && data.longitude === null && !data.locationCapturedAt && data.locationAccuracyMeters === undefined
     : data.latitude !== null && data.longitude !== null, {
     message: 'Provide both coordinates or explicitly mark location unavailable', path: ['locationSource']
+  }).refine(data => !(data.latitude === 0 && data.longitude === 0), {
+    message: 'Default (0, 0) coordinates are not allowed; capture a real location or mark location unavailable',
+    path: ['latitude']
   });
 
 export const listReportsQuerySchema = z.object({
@@ -67,7 +70,8 @@ export const listReportsQuerySchema = z.object({
     .refine((val) => !isNaN(Date.parse(val)), { message: 'since must be a valid ISO 8601 timestamp' })
     .optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
-  cursor: z.string().uuid().optional()
+  cursor: z.string().uuid().optional(),
+  includeLocations: z.enum(['true', 'false']).optional()
 });
 
 export const createReportResponseSchema = z.object({

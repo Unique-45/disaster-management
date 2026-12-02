@@ -9,6 +9,7 @@ import MissingPersonExercises from '../../src/components/MissingPersonExercises'
 import AuthoritySignIn from '../../src/components/AuthoritySignIn';
 
 type Status = 'ASSIGNED' | 'ACKNOWLEDGED' | 'EN_ROUTE' | 'ON_SCENE' | 'COMPLETED' | 'UNABLE_TO_RESPOND' | 'CANCELLED';
+type TeamAvailability = 'AVAILABLE' | 'BUSY' | 'OFF_DUTY';
 type Assignment = {
   id: string;
   rescueTeam: { name: string };
@@ -25,15 +26,40 @@ type Detail = Assignment & {
     createdAt: string; receivedAt: string;
   };
 };
+type TeamProfile = {
+  id: string;
+  name: string;
+  teamType: string;
+  baseLocation?: string | null;
+  availability: TeamAvailability;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyMeters?: number | null;
+  locationUpdatedAt: string | null;
+};
 type TeamAssistance = { id: string; incidentId: string; status: string; request: { category: string; quantity: number | null } };
 type GroundEvidence = { id: string; type: string; description: string; observedAt: string };
 type Session = { token: string; user: { displayName: string | null; role: string } };
 
+class ApiCallError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 const nextActions: Partial<Record<Status, ReadonlyArray<{ status: Status; label: string }>>> = {
-  ASSIGNED: [{ status: 'ACKNOWLEDGED', label: 'Acknowledge assignment' }, { status: 'UNABLE_TO_RESPOND', label: 'Unable to respond' }],
-  ACKNOWLEDGED: [{ status: 'EN_ROUTE', label: 'Record en route' }, { status: 'UNABLE_TO_RESPOND', label: 'Unable to respond' }],
+  ASSIGNED: [
+    { status: 'ACKNOWLEDGED', label: 'Accept / Acknowledge assignment' },
+    { status: 'UNABLE_TO_RESPOND', label: 'Reject / Unable to respond' },
+  ],
+  ACKNOWLEDGED: [
+    { status: 'EN_ROUTE', label: 'Record en route' },
+    { status: 'UNABLE_TO_RESPOND', label: 'Unable to respond' },
+  ],
   EN_ROUTE: [{ status: 'ON_SCENE', label: 'Record arrival' }],
-  ON_SCENE: [{ status: 'COMPLETED', label: 'Recommend resolution' }]
+  ON_SCENE: [{ status: 'COMPLETED', label: 'Recommend resolution' }],
 };
 
 async function call<T>(path: string, token?: string, init?: RequestInit): Promise<T> {
@@ -43,7 +69,9 @@ async function call<T>(path: string, token?: string, init?: RequestInit): Promis
   if (token) headers.set('Authorization', `Bearer ${token}`);
   const response = await fetch(`/backend/api/v1${path}`, { ...init, headers, cache: 'no-store', signal: AbortSignal.timeout(10000) });
   const payload = await response.json().catch(() => null);
-  if (!response.ok || payload?.success !== true) throw new Error(payload?.error?.message ?? 'The service is unavailable.');
+  if (!response.ok || payload?.success !== true) {
+    throw new ApiCallError(payload?.error?.message ?? 'The service is unavailable.', response.status);
+  }
   return payload.data as T;
 }
 
@@ -54,7 +82,10 @@ export default function RescuePage() {
   const [session, setSession] = useState<Session | null>(null);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [assistance, setAssistance] = useState<TeamAssistance[]>([]);
-  const [assistanceError, setAssistanceError] = useState(false);
+  const [assistanceState, setAssistanceState] = useState<'ready' | 'disabled' | 'error'>('ready');
+  const [teamProfile, setTeamProfile] = useState<TeamProfile | null>(null);
+  const [streamConnected, setStreamConnected] = useState(false);
+  const [sharingGps, setSharingGps] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [evidence, setEvidence] = useState<GroundEvidence[]>([]);
   const [evidenceError, setEvidenceError] = useState(false);
@@ -63,34 +94,155 @@ export default function RescuePage() {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  useEffect(() => {
-    if (!session) return;
-    let active = true;
-    setBusy(true);
-    async function readAssignments() {
-      try {
-        const result = await call<{ items: Assignment[] }>('/rescue-assignments?limit=100', session!.token);
-        if (active) {
-          setAssignments(result.items);
-          setDetail(current => current && result.items.some(item => item.id === current.id) ? current : null);
-        }
-      } catch (failure) {
-        if (active) {
-          setAssignments([]);
-          setDetail(null);
-          setAssistance([]);
-          setAssistanceError(true);
-          setError((failure as Error).message);
-        }
+  const loadAssignmentsAndTeam = useCallback(async (token: string, activeRef: { current: boolean }) => {
+    try {
+      const result = await call<{ items: Assignment[] }>('/rescue-assignments?limit=100', token);
+      if (activeRef.current) {
+        setAssignments(result.items);
+        setDetail(current => current && result.items.some(item => item.id === current.id) ? current : null);
+      }
+    } catch (failure) {
+      if (activeRef.current) {
+        setAssignments([]);
+        setDetail(null);
+        setAssistance([]);
+        setError((failure as Error).message);
       }
     }
-    void readAssignments().finally(() => { if (active) setBusy(false); });
-    const timer = setInterval(readAssignments, 10_000);
+
+    try {
+      const profile = await call<TeamProfile>('/rescue-teams/me', token);
+      if (activeRef.current && profile?.id) {
+        setTeamProfile(profile);
+      }
+    } catch {
+      // Optional telemetry endpoint if team profile isn't returned in test stubs
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    const activeRef = { current: true };
+    setBusy(true);
+
+    void loadAssignmentsAndTeam(session.token, activeRef).finally(() => {
+      if (activeRef.current) setBusy(false);
+    });
+
+    const timer = setInterval(() => {
+      void loadAssignmentsAndTeam(session.token, activeRef);
+    }, 10_000);
+
     call<{ items: TeamAssistance[] }>('/community/team-assistance', session.token)
-      .then(result => { if (active) setAssistance(result.items); })
-      .catch(() => { if (active) setAssistanceError(true); });
-    return () => { active = false; clearInterval(timer); };
-  }, [session]);
+      .then(result => {
+        if (activeRef.current) {
+          setAssistance(result.items ?? []);
+          setAssistanceState('ready');
+        }
+      })
+      .catch((failure: unknown) => {
+        if (!activeRef.current) return;
+        const status = failure instanceof ApiCallError ? failure.status : 0;
+        if (status === 404 || status === 503) {
+          setAssistanceState('disabled');
+        } else {
+          setAssistanceState('error');
+        }
+      });
+
+    // Real-time SSE stream for instant assignment notifications
+    const streamController = new AbortController();
+    async function connectStream() {
+      try {
+        const res = await fetch('/backend/api/v1/realtime/stream', {
+          method: 'GET',
+          headers: {
+            Accept: 'text/event-stream',
+            Authorization: `Bearer ${session!.token}`,
+          },
+          signal: streamController.signal,
+        });
+        if (!res.ok || !res.body) return;
+        if (activeRef.current) setStreamConnected(true);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        while (activeRef.current) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          if (buffer.includes('\n\n')) {
+            const chunks = buffer.split('\n\n');
+            buffer = chunks.pop() ?? '';
+            if (chunks.some(c => c.includes('assignment.updated') || c.includes('incident.'))) {
+              void loadAssignmentsAndTeam(session!.token, activeRef);
+            }
+          }
+        }
+      } catch {
+        // Fallback polling continues on stream disconnect
+      } finally {
+        if (activeRef.current) setStreamConnected(false);
+      }
+    }
+    void connectStream();
+
+    return () => {
+      activeRef.current = false;
+      clearInterval(timer);
+      streamController.abort();
+    };
+  }, [session, loadAssignmentsAndTeam]);
+
+  // Watch and publish responder team GPS location when enabled
+  useEffect(() => {
+    if (!session || !sharingGps) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setError('Browser geolocation is unavailable on this device.');
+      setSharingGps(false);
+      return;
+    }
+
+    let cancelled = false;
+    const publishPosition = (pos: GeolocationPosition) => {
+      if (cancelled) return;
+      const { latitude, longitude, accuracy } = pos.coords;
+      if (Math.abs(latitude) < 1e-6 && Math.abs(longitude) < 1e-6) return;
+      void call<TeamProfile>('/rescue-teams/me/location', session.token, {
+        method: 'POST',
+        body: JSON.stringify({
+          latitude,
+          longitude,
+          ...(Number.isFinite(accuracy) ? { accuracyMeters: accuracy } : {}),
+        }),
+      })
+        .then(updated => {
+          if (!cancelled) {
+            setTeamProfile(updated);
+            setMessage('Live team GPS shared with Command Center.');
+          }
+        })
+        .catch((err: unknown) => {
+          if (!cancelled) setError(err instanceof Error ? err.message : 'Unable to share team GPS.');
+        });
+    };
+
+    const watchId = navigator.geolocation.watchPosition(
+      publishPosition,
+      (geoErr) => {
+        if (!cancelled) {
+          setError(`Location access unavailable: ${geoErr.message}`);
+          setSharingGps(false);
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 10_000 }
+    );
+
+    return () => {
+      cancelled = true;
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [session, sharingGps]);
 
   const detailIncidentId = detail?.incident.id;
   const loadIntelligence = useCallback(async () => {
@@ -132,9 +284,19 @@ export default function RescuePage() {
     const results = await call<{ items: Assignment[] }>('/rescue-assignments?limit=100', token);
     setAssignments(results.items);
     try {
+      const profile = await call<TeamProfile>('/rescue-teams/me', token);
+      if (profile?.id) setTeamProfile(profile);
+    } catch {
+      // Optional
+    }
+    try {
       setAssistance((await call<{ items: TeamAssistance[] }>('/community/team-assistance', token)).items);
-      setAssistanceError(false);
-    } catch { setAssistance([]); setAssistanceError(true); }
+      setAssistanceState('ready');
+    } catch (failure) {
+      setAssistance([]);
+      const status = failure instanceof ApiCallError ? failure.status : 0;
+      setAssistanceState(status === 404 || status === 503 ? 'disabled' : 'error');
+    }
     setDetail(id && results.items.some(item => item.id === id)
       ? await call<Detail>(`/rescue-assignments/${id}`, token) : null);
   }
@@ -148,14 +310,41 @@ export default function RescuePage() {
     finally { setBusy(false); }
   }
 
+  async function shareOneShotGps() {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setError('Browser geolocation is unavailable on this device.');
+      return;
+    }
+    await perform(async () => {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 10_000,
+          maximumAge: 10_000,
+        });
+      });
+      const updated = await call<TeamProfile>('/rescue-teams/me/location', token, {
+        method: 'POST',
+        body: JSON.stringify({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          ...(Number.isFinite(pos.coords.accuracy) ? { accuracyMeters: pos.coords.accuracy } : {}),
+        }),
+      });
+      setTeamProfile(updated);
+      setMessage('Team GPS location updated.');
+    });
+  }
+
   return <>
     <header className="rescue-header">
       <div><strong>ResQ-Safe 360</strong><p>Rescue Team Dashboard</p></div>
       <div className="header-actions">
         <span>{session.user.displayName ?? 'Responder'}</span>
         <button disabled={busy} onClick={() => perform(async () => {
+          setSharingGps(false);
           await call('/auth/logout', token, { method: 'POST' });
-          setAssignments([]); setAssistance([]); setDetail(null); setNotes(''); setSession(null);
+          setAssignments([]); setAssistance([]); setTeamProfile(null); setDetail(null); setNotes(''); setSession(null);
         })}>Sign out</button>
       </div>
     </header>
@@ -166,6 +355,51 @@ export default function RescuePage() {
       </div>
       {error && <p role="alert" className="rescue-error">{error}</p>}
       {message && <p role="status" className="rescue-message">{message}</p>}
+
+      <section className="team-telemetry-bar" aria-label="Team status and location telemetry">
+        <div>
+          <strong>{teamProfile?.name ?? 'Field Response Team'}</strong>
+          <div style={{ fontSize: '0.88rem', color: '#42576d', marginTop: '0.2rem' }}>
+            {teamProfile?.latitude != null && teamProfile?.longitude != null
+              ? `Last GPS: ${teamProfile.latitude.toFixed(5)}, ${teamProfile.longitude.toFixed(5)} (${teamProfile.locationUpdatedAt ? time(teamProfile.locationUpdatedAt) : 'now'})`
+              : 'Team live GPS not yet shared'}
+          </div>
+        </div>
+        <div className="telemetry-controls">
+          <span className={`telemetry-pill ${streamConnected ? 'live' : ''}`}>
+            {streamConnected ? 'Live Stream Connected' : 'Auto-Polling (10s)'}
+          </span>
+          <label htmlFor="team-availability" style={{ fontSize: '0.88rem', fontWeight: 600 }}>Availability</label>
+          <select
+            id="team-availability"
+            className="status-select"
+            disabled={busy || !teamProfile}
+            value={teamProfile?.availability ?? 'AVAILABLE'}
+            onChange={(event) => {
+              const nextStatus = event.target.value as TeamAvailability;
+              void perform(async () => {
+                const updated = await call<TeamProfile>('/rescue-teams/me/availability', token, {
+                  method: 'PATCH',
+                  body: JSON.stringify({ availability: nextStatus }),
+                });
+                setTeamProfile(updated);
+                setMessage(`Team availability set to ${nextStatus.replaceAll('_', ' ')}.`);
+              });
+            }}
+          >
+            <option value="AVAILABLE">AVAILABLE</option>
+            <option value="BUSY">BUSY</option>
+            <option value="OFF_DUTY">OFF DUTY</option>
+          </select>
+          <button type="button" disabled={busy} onClick={() => void shareOneShotGps()}>
+            Send GPS Ping
+          </button>
+          <button type="button" disabled={busy} onClick={() => setSharingGps(s => !s)}>
+            {sharingGps ? 'Stop Live GPS' : 'Start Live GPS'}
+          </button>
+        </div>
+      </section>
+
       <div className="rescue-grid">
         <section className="rescue-panel" aria-label="Assignments">
           {busy && assignments.length === 0 ? <p role="status">Loading assignments…</p>
@@ -231,7 +465,11 @@ export default function RescuePage() {
         <h2>Assistance linked to your assignments</h2>
         {assistance.length ? <ul>{assistance.map(item => <li key={item.id}>
           {label(item.request.category)} · {label(item.status)}{item.request.quantity ? ` · Quantity ${item.request.quantity}` : ''}
-        </li>)}</ul> : <p>{assistanceError ? 'Assistance data unavailable.' : 'No assistance matches are linked to active assignments.'}</p>}
+        </li>)}</ul> : <p>{assistanceState === 'error'
+          ? 'Assistance data unavailable.'
+          : assistanceState === 'disabled'
+          ? 'Community assistance feed is disabled in standard operational mode.'
+          : 'No assistance matches are linked to active assignments.'}</p>}
       </section>
       <details className="rescue-panel assistance-panel">
         <summary>Missing-person exercise</summary>

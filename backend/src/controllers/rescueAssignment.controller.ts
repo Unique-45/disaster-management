@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express';
+import { z } from 'zod';
 import { RescueAssignmentService } from '../services/rescueAssignment.service.js';
 import {
   createRescueTeamSchema,
@@ -184,6 +185,49 @@ export class RescueAssignmentController {
         data: result,
         requestId: res.locals.requestId
       });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  getMyTeam: RequestHandler = async (req, res, next) => {
+    try {
+      if (!req.user) throw new UnauthorizedError('Authentication required');
+      const team = await this.service.getMyTeam(req.user);
+      res.json({ success: true, data: team, requestId: res.locals.requestId });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateMyAvailability: RequestHandler = async (req, res, next) => {
+    try {
+      if (!req.user) throw new UnauthorizedError('Authentication required');
+      const parsed = z.object({ availability: z.enum(['AVAILABLE', 'BUSY', 'OFF_DUTY']) }).strict().safeParse(req.body);
+      if (!parsed.success) throw new ValidationError('Provide a valid availability state (AVAILABLE, BUSY, OFF_DUTY).');
+      const result = await this.service.updateMyAvailability(req.user, parsed.data.availability);
+      res.json({ success: true, data: result, requestId: res.locals.requestId });
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  updateMyLocation: RequestHandler = async (req, res, next) => {
+    try {
+      if (!req.user) throw new UnauthorizedError('Authentication required');
+      const parsed = z.object({
+        latitude: z.number().min(-90).max(90),
+        longitude: z.number().min(-180).max(180),
+        accuracyMeters: z.number().finite().nonnegative().optional()
+      }).strict().safeParse(req.body);
+      if (!parsed.success) throw new ValidationError('Provide valid latitude and longitude coordinates.');
+      const result = await this.service.updateMyLocation(
+        req.user,
+        parsed.data.latitude,
+        parsed.data.longitude,
+        parsed.data.accuracyMeters
+      );
+      res.json({ success: true, data: result, requestId: res.locals.requestId });
     } catch (error) {
       next(error);
     }

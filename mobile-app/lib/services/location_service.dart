@@ -24,6 +24,15 @@ enum LocationPermissionStatus {
 }
 
 abstract class LocationService {
+  static bool isValidCoordinate(double latitude, double longitude) {
+    if (!latitude.isFinite || !longitude.isFinite) return false;
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      return false;
+    }
+    if (latitude.abs() < 1e-6 && longitude.abs() < 1e-6) return false;
+    return true;
+  }
+
   Future<bool> isLocationServiceEnabled();
   Future<LocationPermissionStatus> checkPermission();
   Future<LocationPermissionStatus> requestPermission();
@@ -31,6 +40,7 @@ abstract class LocationService {
     Duration timeout = const Duration(seconds: 10),
   });
   Future<LocationSnapshot?> getLastKnownLocation();
+  Stream<LocationSnapshot> positionStream({int distanceFilterMeters = 25});
   Future<bool> openAppSettings();
   Future<bool> openLocationSettings();
 }
@@ -103,6 +113,13 @@ class DeviceLocationService implements LocationService {
         ),
       );
 
+      if (!LocationService.isValidCoordinate(
+        position.latitude,
+        position.longitude,
+      )) {
+        return null;
+      }
+
       final snapshot = LocationSnapshot(
         latitude: position.latitude,
         longitude: position.longitude,
@@ -126,7 +143,11 @@ class DeviceLocationService implements LocationService {
   Future<LocationSnapshot?> getLastKnownLocation() async {
     try {
       final position = await Geolocator.getLastKnownPosition();
-      if (position != null) {
+      if (position != null &&
+          LocationService.isValidCoordinate(
+            position.latitude,
+            position.longitude,
+          )) {
         return LocationSnapshot(
           latitude: position.latitude,
           longitude: position.longitude,
@@ -136,7 +157,11 @@ class DeviceLocationService implements LocationService {
           isCurrent: false, // Explicitly false per spec: last-known is never labeled current GPS
         );
       }
-      if (_cachedLastKnown != null) {
+      if (_cachedLastKnown != null &&
+          LocationService.isValidCoordinate(
+            _cachedLastKnown!.latitude,
+            _cachedLastKnown!.longitude,
+          )) {
         return LocationSnapshot(
           latitude: _cachedLastKnown!.latitude,
           longitude: _cachedLastKnown!.longitude,
@@ -151,6 +176,31 @@ class DeviceLocationService implements LocationService {
       debugPrint('DeviceLocationService: Error getting last known position: $e');
       return null;
     }
+  }
+
+  @override
+  Stream<LocationSnapshot> positionStream({int distanceFilterMeters = 25}) {
+    return Geolocator.getPositionStream(
+      locationSettings: LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: distanceFilterMeters,
+      ),
+    )
+        .where(
+          (pos) => LocationService.isValidCoordinate(pos.latitude, pos.longitude),
+        )
+        .map((pos) {
+          final snapshot = LocationSnapshot(
+            latitude: pos.latitude,
+            longitude: pos.longitude,
+            accuracyMeters: pos.accuracy,
+            capturedAt: pos.timestamp,
+            source: LocationSource.gps,
+            isCurrent: true,
+          );
+          _cachedLastKnown = snapshot;
+          return snapshot;
+        });
   }
 
   @override
@@ -274,6 +324,10 @@ class MockLocationService implements LocationService {
     }
     return null;
   }
+
+  @override
+  Stream<LocationSnapshot> positionStream({int distanceFilterMeters = 25}) =>
+      const Stream.empty();
 
   @override
   Future<bool> openAppSettings() async => true;

@@ -140,15 +140,45 @@ class HomeController extends ChangeNotifier {
 
   Future<LocationSnapshot?> prepareQuickSosLocation() async {
     final service = _locationService;
+    if (service == null) return null;
     try {
-      if (service == null ||
-          await service.checkPermission() != LocationPermissionStatus.granted) {
+      var perm = await service.checkPermission();
+      if (perm == LocationPermissionStatus.denied) {
+        perm = await service.requestPermission();
+      }
+      if (perm != LocationPermissionStatus.granted) {
         return null;
       }
-      return await service.getCurrentLocation().timeout(
-        const Duration(seconds: 3),
-      );
+      final current = await service
+          .getCurrentLocation(timeout: const Duration(seconds: 6))
+          .timeout(const Duration(seconds: 7), onTimeout: () => null);
+      if (current != null &&
+          LocationService.isValidCoordinate(
+            current.latitude,
+            current.longitude,
+          )) {
+        return current;
+      }
+      final fallback = await service.getLastKnownLocation();
+      if (fallback != null &&
+          LocationService.isValidCoordinate(
+            fallback.latitude,
+            fallback.longitude,
+          )) {
+        return fallback;
+      }
+      return null;
     } catch (_) {
+      try {
+        final fallback = await service.getLastKnownLocation();
+        if (fallback != null &&
+            LocationService.isValidCoordinate(
+              fallback.latitude,
+              fallback.longitude,
+            )) {
+          return fallback;
+        }
+      } catch (_) {}
       return null;
     }
   }

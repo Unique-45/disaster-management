@@ -7,6 +7,7 @@ import {
   RescueTeam,
   RescueAssignment,
   AuthSession,
+  LiveLocationsResponse,
 } from '../types';
 import { calculateIncidentFreshness } from './freshness';
 const BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, '') || '/backend/api';
@@ -85,9 +86,13 @@ export async function getIncidents(filters?: {
   severity?: string;
   type?: string;
   limit?: number;
+  includeLocations?: boolean;
 }): Promise<{ incidents: IncidentReport[]; isLive: boolean; error?: string }> {
   const query = new URLSearchParams();
-  if (filters?.limit) query.set('limit', filters.limit.toString());
+  query.set('limit', (filters?.limit ?? 100).toString());
+  if (filters?.includeLocations !== false) {
+    query.set('includeLocations', 'true');
+  }
   if (filters?.status && filters.status !== 'ALL') query.set('status', filters.status);
   if (filters?.severity && filters.severity !== 'ALL') query.set('severity', filters.severity);
   if (filters?.type && filters.type !== 'ALL') query.set('incidentType', filters.type);
@@ -328,14 +333,30 @@ export async function getRescueTeams(): Promise<{
   if (!result.error) {
     const items = extractCollectionItems<any>(result.data);
     if (items !== null) {
-      const teams: RescueTeam[] = items.map((raw: any) => ({
-        id: raw.id,
-        name: raw.name,
-        teamType: raw.teamType || 'GENERAL',
-        status: raw.status || (raw.isActive ? 'AVAILABLE' : 'OFFLINE'),
-        contactInfo: raw.contactInfo || null,
-        baseLocation: raw.baseLocation || null,
-      }));
+      const teams: RescueTeam[] = items.map((raw: any) => {
+        const availability = raw.availability as RescueTeam['availabilityStatus'] | undefined;
+        const derivedStatus: RescueTeam['status'] =
+          raw.status ??
+          (!raw.isActive
+            ? 'OFFLINE'
+            : availability === 'BUSY'
+            ? 'DISPATCHED'
+            : availability === 'OFF_DUTY'
+            ? 'OFF_DUTY'
+            : 'AVAILABLE');
+        return {
+          id: raw.id,
+          name: raw.name,
+          teamType: raw.teamType || 'GENERAL',
+          status: derivedStatus,
+          availabilityStatus: availability,
+          contactInfo: raw.contactInfo || null,
+          baseLocation: raw.baseLocation || null,
+          latitude: raw.latitude !== null && raw.latitude !== undefined ? Number(raw.latitude) : null,
+          longitude: raw.longitude !== null && raw.longitude !== undefined ? Number(raw.longitude) : null,
+          locationUpdatedAt: raw.locationUpdatedAt || null,
+        };
+      });
       return { teams, isLive: true };
     }
     return {
@@ -430,4 +451,120 @@ export async function signOut() {
   const result = await request('/v1/auth/logout', { method: 'POST' });
   if (!result.error) setCurrentSession(null);
   return result.error;
+}
+
+export async function getLiveLocations(): Promise<{
+  data: LiveLocationsResponse;
+  isLive: boolean;
+  error?: string;
+}> {
+  const result = await request<LiveLocationsResponse>('/v1/operations/live-locations');
+  if (!result.error && result.data) {
+    return {
+      data: {
+        rescueTeams: Array.isArray(result.data.rescueTeams) ? result.data.rescueTeams : [],
+        citizens: Array.isArray(result.data.citizens) ? result.data.citizens : [],
+      },
+      isLive: true,
+    };
+  }
+  return {
+    data: { rescueTeams: [], citizens: [] },
+    isLive: false,
+    error: result.error,
+  };
+}
+
+export type RealtimeEventMessage = {
+  type: string;
+  timestamp: string;
+  payload: Record<string, unknown>;
+};
+
+export function subscribeRealtimeStream(options: {
+  token: string;
+  onEvent: (event: RealtimeEventMessage) => void;
+  onConnectionChange?: (state: 'connected' | 'reconnecting' | 'disconnected') => void;
+}): () => void {
+  let active = true;
+  let controller: AbortController | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
+
+  async function connect() {
+    if (!active) return;
+    controller = new AbortController();
+    try {
+      const response = await fetch(`${BASE_URL}/v1/realtime/stream`, {
+        method: 'GET',
+        headers: {
+          Accept: 'text/event-stream',
+          Authorization: `Bearer ${options.token}`,
+        },
+        signal: controller.signal,
+      });
+
+      if (!response.ok || !response.body) {
+        throw new Error(`Stream HTTP ${response.status}`);
+      }
+
+      attempt = 0;
+      options.onConnectionChange?.('connected');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (active) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() ?? '';
+        for (const frame of frames) {
+          let eventType = 'message';
+          const dataLines: string[] = [];
+          for (const line of frame.split('\n')) {
+            if (line.startsWith('event:')) {
+              eventType = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trim());
+            }
+          }
+          if (dataLines.length === 0 || eventType === 'connected') continue;
+          try {
+            const parsed = JSON.parse(dataLines.join('\n')) as RealtimeEventMessage;
+            options.onEvent({
+              type: parsed.type || eventType,
+              timestamp: parsed.timestamp || new Date().toISOString(),
+              payload: parsed.payload ?? {},
+            });
+          } catch {
+            // Skip malformed SSE frames
+          }
+        }
+      }
+    } catch {
+      // Handled by reconnect backoff below unless aborted
+    }
+
+    if (!active) {
+      options.onConnectionChange?.('disconnected');
+      return;
+    }
+
+    attempt += 1;
+    options.onConnectionChange?.('reconnecting');
+    const delayMs = Math.min(30_000, 1500 * Math.pow(2, Math.min(attempt - 1, 4)));
+    retryTimer = setTimeout(() => {
+      void connect();
+    }, delayMs);
+  }
+
+  void connect();
+
+  return () => {
+    active = false;
+    if (retryTimer) clearTimeout(retryTimer);
+    controller?.abort();
+  };
 }

@@ -55,3 +55,51 @@ it('labels committed initial urgency and later advisory urgency on assigned item
   expect(await screen.findByText('Initial urgency · critical')).toBeTruthy();
   expect(await screen.findByText('Advisory urgency · high')).toBeTruthy();
 });
+
+it('handles disabled community assistance 404 without showing a false error and updates team availability', async () => {
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/auth/login')) {
+      return Response.json({ success: true, data: { token: 'synthetic', user: { role: 'RESPONDER', displayName: 'Alpha' } } });
+    }
+    if (url.endsWith('/community/team-assistance')) {
+      return Response.json({ success: false, error: { message: 'Not found' } }, { status: 404 });
+    }
+    if (url.endsWith('/rescue-teams/me') && init?.method !== 'PATCH') {
+      return Response.json({
+        success: true,
+        data: {
+          id: 'team-1',
+          name: 'NDRF Alpha',
+          teamType: 'GENERAL',
+          availability: 'AVAILABLE',
+          latitude: 28.6139,
+          longitude: 77.209,
+          locationUpdatedAt: '2026-12-02T00:00:00Z',
+        },
+      });
+    }
+    if (url.endsWith('/rescue-teams/me/availability') && init?.method === 'PATCH') {
+      return Response.json({
+        success: true,
+        data: {
+          id: 'team-1',
+          name: 'NDRF Alpha',
+          teamType: 'GENERAL',
+          availability: 'BUSY',
+          latitude: 28.6139,
+          longitude: 77.209,
+          locationUpdatedAt: '2026-12-02T00:00:00Z',
+        },
+      });
+    }
+    return Response.json({ success: true, data: { items: [] } });
+  });
+  vi.stubGlobal('fetch', fetch);
+  await submitLogin();
+  expect(await screen.findByText('Community assistance feed is disabled in standard operational mode.')).toBeTruthy();
+  expect(screen.queryByText('Assistance data unavailable.')).toBeNull();
+
+  const select = await screen.findByLabelText('Availability') as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: 'BUSY' } });
+  expect(await screen.findByText('Team availability set to BUSY.')).toBeTruthy();
+});

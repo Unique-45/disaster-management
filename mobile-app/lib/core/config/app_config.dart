@@ -14,11 +14,11 @@ class AppConfig {
   });
 
   /// Configurable default URL for local development:
-  /// Pass `--dart-define=BACKEND_URL=http://<IP>:3000/api`
-  /// For Android emulators pass http://10.0.2.2:3030/api explicitly.
+  /// Pass `--dart-define=BACKEND_URL=https://<host>/api` (or LAN `http://<IP>:3000/api` in debug).
+  /// For Android emulators pass `--dart-define=BACKEND_URL=http://10.0.2.2:3000/api` explicitly.
   static const String defaultDevelopmentBaseUrl = String.fromEnvironment(
     'BACKEND_URL',
-    defaultValue: 'http://127.0.0.1:3030/api',
+    defaultValue: 'http://127.0.0.1:3000/api',
   );
 
   /// Default configuration for local development and demos

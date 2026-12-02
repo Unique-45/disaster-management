@@ -3,12 +3,32 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import { Socket } from 'node:net';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { createApp } from '../src/app.js';
 import { checkDatabaseConnection, getPrismaClient } from '../src/db/client.js';
 import { loadConfig } from '../src/config/env.js';
 import { createReadinessCheck } from '../src/db/readiness.js';
+
+const isolatedFlags = [
+  'STAFF_JURISDICTION_STAGING',
+  'NEARBY_INBOX_ENABLED',
+  'GROUND_REPORTS_ENABLED',
+  'COMMUNICATION_ENABLED',
+  'RELIEF_EXERCISES_ENABLED',
+  'MISSING_PERSON_EXERCISES_ENABLED',
+  'AREA_EXERCISES_ENABLED',
+  'EMERGENCY_TRIAGE_ENABLED',
+  'RESQ_LOCAL_DEMO'
+] as const;
+const savedFlags = Object.fromEntries(isolatedFlags.map(k => [k, process.env[k]]));
+for (const k of isolatedFlags) delete process.env[k];
+after(() => {
+  for (const k of isolatedFlags) {
+    if (savedFlags[k] !== undefined) process.env[k] = savedFlags[k];
+    else delete process.env[k];
+  }
+});
 
 test('Database configuration loads default or configured DATABASE_URL in test mode', () => {
   const config = loadConfig({ NODE_ENV: 'test', PORT: '3000' });

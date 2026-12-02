@@ -103,23 +103,73 @@ class ApiClient {
     return send(_buildHeaders(replacement));
   }
 
+  /// Executes an HTTP request and maps transport and timeout failures to [AppException].
+  Future<http.Response> _sendRequest(
+    String path,
+    Duration timeout,
+    Future<http.Response> Function() send,
+  ) async {
+    try {
+      return await send();
+    } on async.TimeoutException catch (e) {
+      throw TimeoutException(
+        'Request to $path timed out after ${timeout.inSeconds} seconds',
+        cause: e,
+      );
+    } on HandshakeException catch (e) {
+      throw NetworkException(
+        'Secure TLS handshake failed for $baseUrl: ${e.message}',
+        code: 'NETWORK_ERROR',
+        cause: e,
+      );
+    } on TlsException catch (e) {
+      throw NetworkException(
+        'TLS connection failed for $baseUrl: ${e.message}',
+        code: 'NETWORK_ERROR',
+        cause: e,
+      );
+    } on HttpException catch (e) {
+      throw NetworkException(
+        'HTTP transport error for $baseUrl: ${e.message}',
+        code: 'NETWORK_ERROR',
+        cause: e,
+      );
+    } on SocketException catch (e) {
+      throw NetworkException(
+        'Unable to reach backend at $baseUrl. Check network connection.',
+        code: 'NETWORK_ERROR',
+        cause: e,
+      );
+    } on http.ClientException catch (e) {
+      throw NetworkException(
+        'HTTP client error: ${e.message}',
+        code: 'NETWORK_ERROR',
+        cause: e,
+      );
+    }
+  }
+
   Future<Map<String, dynamic>> citizenAuthPost(
     String path, {
     Map<String, dynamic>? body,
     required bool web,
     String? sessionId,
   }) async {
-    final response = await _client
-        .post(
-          _buildUri(path),
-          headers: {
-            ..._buildHeaders(path.endsWith('/session/end') ? _authToken : null),
-            if (web) 'X-ResQ-Session': 'web',
-            'X-ResQ-Session-Id': ?sessionId,
-          },
-          body: jsonEncode(body ?? <String, dynamic>{}),
-        )
-        .timeout(AppConstants.apiTimeout);
+    final response = await _sendRequest(
+      path,
+      AppConstants.apiTimeout,
+      () => _client
+          .post(
+            _buildUri(path),
+            headers: {
+              ..._buildHeaders(path.endsWith('/session/end') ? _authToken : null),
+              if (web) 'X-ResQ-Session': 'web',
+              'X-ResQ-Session-Id': ?sessionId,
+            },
+            body: jsonEncode(body ?? <String, dynamic>{}),
+          )
+          .timeout(AppConstants.apiTimeout),
+    );
     return _handleResponse(response);
   }
 
@@ -162,24 +212,14 @@ class ApiClient {
       );
     }
     final uri = _buildUri(path, queryParams);
-    try {
-      final response = await _authorized(
+    final response = await _sendRequest(
+      path,
+      timeout,
+      () => _authorized(
         (headers) => _client.get(uri, headers: headers).timeout(timeout),
-      );
-      return _handleResponse(response);
-    } on async.TimeoutException catch (e) {
-      throw TimeoutException(
-        'Request to $path timed out after ${timeout.inSeconds} seconds',
-        cause: e,
-      );
-    } on SocketException catch (e) {
-      throw NetworkException(
-        'Unable to reach backend at $baseUrl. Check network connection.',
-        cause: e,
-      );
-    } on http.ClientException catch (e) {
-      throw NetworkException('HTTP client error: ${e.message}', cause: e);
-    }
+      ),
+    );
+    return _handleResponse(response);
   }
 
   Future<Map<String, dynamic>> post(
@@ -225,8 +265,10 @@ class ApiClient {
       );
     }
     final uri = _buildUri(path);
-    try {
-      return await _authorized(
+    return _sendRequest(
+      path,
+      timeout,
+      () => _authorized(
         (headers) => _client
             .post(
               uri,
@@ -234,20 +276,8 @@ class ApiClient {
               body: body != null ? jsonEncode(body) : null,
             )
             .timeout(timeout),
-      );
-    } on async.TimeoutException catch (e) {
-      throw TimeoutException(
-        'Request to $path timed out after ${timeout.inSeconds} seconds',
-        cause: e,
-      );
-    } on SocketException catch (e) {
-      throw NetworkException(
-        'Unable to reach backend at $baseUrl. Check network connection.',
-        cause: e,
-      );
-    } on http.ClientException catch (e) {
-      throw NetworkException('HTTP client error: ${e.message}', cause: e);
-    }
+      ),
+    );
   }
 
   Future<Map<String, dynamic>> patch(
@@ -261,8 +291,10 @@ class ApiClient {
       );
     }
     final uri = _buildUri(path);
-    try {
-      final response = await _authorized(
+    final response = await _sendRequest(
+      path,
+      timeout,
+      () => _authorized(
         (headers) => _client
             .patch(
               uri,
@@ -270,21 +302,9 @@ class ApiClient {
               body: body != null ? jsonEncode(body) : null,
             )
             .timeout(timeout),
-      );
-      return _handleResponse(response);
-    } on async.TimeoutException catch (e) {
-      throw TimeoutException(
-        'Request to $path timed out after ${timeout.inSeconds} seconds',
-        cause: e,
-      );
-    } on SocketException catch (e) {
-      throw NetworkException(
-        'Unable to reach backend at $baseUrl. Check network connection.',
-        cause: e,
-      );
-    } on http.ClientException catch (e) {
-      throw NetworkException('HTTP client error: ${e.message}', cause: e);
-    }
+      ),
+    );
+    return _handleResponse(response);
   }
 
   Map<String, dynamic> _handleResponse(http.Response response) {

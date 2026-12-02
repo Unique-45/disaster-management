@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import {
   IncidentReport,
@@ -9,6 +9,8 @@ import {
   RescueTeam,
   RescueAssignment,
   UserRole,
+  LiveCitizenLocation,
+  LiveRescueTeamLocation,
 } from '../types';
 import {
   getIncidents,
@@ -17,6 +19,8 @@ import {
   getRoadClosures,
   getRescueTeams,
   getRescueAssignments,
+  getLiveLocations,
+  subscribeRealtimeStream,
   signIn,
   signOut,
   getCurrentSession,
@@ -161,6 +165,9 @@ export default function DashboardPage() {
   const [roadClosures, setRoadClosures] = useState<RoadClosure[]>([]);
   const [rescueTeams, setRescueTeams] = useState<RescueTeam[]>([]);
   const [rescueAssignments, setRescueAssignments] = useState<RescueAssignment[]>([]);
+  const [liveTeams, setLiveTeams] = useState<LiveRescueTeamLocation[]>([]);
+  const [liveCitizens, setLiveCitizens] = useState<LiveCitizenLocation[]>([]);
+  const [streamState, setStreamState] = useState<'connected' | 'reconnecting' | 'disconnected'>('disconnected');
 
   // UI state
   const [isLoading, setIsLoading] = useState(true);
@@ -197,11 +204,15 @@ export default function DashboardPage() {
 
   const detail = incidentDetail && incidentDetail.selection === selectedIncident ? incidentDetail.result : null;
 
-  // Filters state (§6 Page 2)
+  // Filters, sorting & pagination state (§6 Page 2)
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('ALL');
   const [filterSeverity, setFilterSeverity] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
+  const [sortBy, setSortBy] = useState<'createdAt' | 'severity' | 'status'>('createdAt');
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 20;
 
   // Load all dashboard data
   const loadDashboardData = useCallback(async () => {
@@ -209,13 +220,14 @@ export default function DashboardPage() {
     setErrorMessage(null);
 
     try {
-      const [incRes, weatherRes, roadRes, teamsRes, assignRes] =
+      const [incRes, weatherRes, roadRes, teamsRes, assignRes, liveLocRes] =
         await Promise.all([
-          getIncidents(),
+          getIncidents({ limit: 100, includeLocations: true }),
           getWeatherAlerts(),
           getRoadClosures(),
           getRescueTeams(),
           getRescueAssignments(),
+          getLiveLocations(),
         ]);
 
       setIncidents(incRes.incidents);
@@ -224,6 +236,10 @@ export default function DashboardPage() {
       setRoadClosures(roadRes.closures);
       setRescueTeams(teamsRes.teams);
       setRescueAssignments(assignRes.assignments);
+      if (liveLocRes.isLive) {
+        setLiveTeams(liveLocRes.data.rescueTeams);
+        setLiveCitizens(liveLocRes.data.citizens);
+      }
 
       setLiveStatus({
         incidents: incRes.isLive,
@@ -243,23 +259,107 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (session) void loadDashboardData();
+    if (!session) return;
+    void loadDashboardData();
+
+    const unsubscribe = subscribeRealtimeStream({
+      token: session.token,
+      onConnectionChange: setStreamState,
+      onEvent: (event) => {
+        if (event.type === 'location.rescue_team' || event.type === 'location.team') {
+          const p = event.payload as unknown as LiveRescueTeamLocation;
+          if (p?.teamId) {
+            setLiveTeams((prev) => {
+              const rest = prev.filter((item) => item.teamId !== p.teamId);
+              return [...rest, p];
+            });
+            setRescueTeams((prev) =>
+              prev.map((t) =>
+                t.id === p.teamId
+                  ? {
+                      ...t,
+                      availabilityStatus: p.availability,
+                      status:
+                        p.availability === 'BUSY'
+                          ? 'DISPATCHED'
+                          : p.availability === 'OFF_DUTY'
+                          ? 'OFF_DUTY'
+                          : 'AVAILABLE',
+                      latitude: p.latitude,
+                      longitude: p.longitude,
+                      locationUpdatedAt: p.locationUpdatedAt,
+                    }
+                  : t
+              )
+            );
+          }
+          return;
+        }
+        if (event.type === 'location.citizen') {
+          const p = event.payload as unknown as LiveCitizenLocation;
+          if (p?.userId && typeof p.latitude === 'number' && typeof p.longitude === 'number') {
+            setLiveCitizens((prev) => [
+              p,
+              ...prev.filter((item) => item.userId !== p.userId),
+            ]);
+          }
+          return;
+        }
+        void loadDashboardData();
+      },
+    });
+
+    const fallbackPoll = setInterval(() => {
+      void loadDashboardData();
+    }, 20_000);
+
+    return () => {
+      unsubscribe();
+      clearInterval(fallbackPoll);
+    };
   }, [session, loadDashboardData]);
 
   // Filtered incidents calculation
-  const filteredIncidents = incidents.filter((inc) => {
-    if (filterType !== 'ALL' && inc.incidentType !== filterType) return false;
-    if (filterSeverity !== 'ALL' && inc.severity !== filterSeverity) return false;
-    if (filterStatus !== 'ALL' && inc.status !== filterStatus) return false;
-    if (searchQuery.trim().length > 0) {
-      const q = searchQuery.toLowerCase();
-      const matchDesc = inc.description.toLowerCase().includes(q);
-      const matchId = inc.id.toLowerCase().includes(q);
-      const matchType = inc.incidentType.toLowerCase().includes(q);
-      if (!matchDesc && !matchId && !matchType) return false;
-    }
-    return true;
-  });
+  const filteredIncidents = useMemo(() => {
+    const severityRank: Record<string, number> = {
+      CRITICAL: 4,
+      HIGH: 3,
+      MEDIUM: 2,
+      LOW: 1,
+      UNKNOWN: 0,
+    };
+    const filtered = incidents.filter((inc) => {
+      if (filterType !== 'ALL' && inc.incidentType !== filterType) return false;
+      if (filterSeverity !== 'ALL' && inc.severity !== filterSeverity) return false;
+      if (filterStatus !== 'ALL' && inc.status !== filterStatus) return false;
+      if (searchQuery.trim().length > 0) {
+        const q = searchQuery.toLowerCase();
+        const matchDesc = inc.description.toLowerCase().includes(q);
+        const matchId = inc.id.toLowerCase().includes(q);
+        const matchType = inc.incidentType.toLowerCase().includes(q);
+        if (!matchDesc && !matchId && !matchType) return false;
+      }
+      return true;
+    });
+    return [...filtered].sort((a, b) => {
+      let cmp = 0;
+      if (sortBy === 'severity') {
+        cmp = (severityRank[a.severity] ?? 0) - (severityRank[b.severity] ?? 0);
+      } else if (sortBy === 'status') {
+        cmp = a.status.localeCompare(b.status);
+      } else {
+        cmp = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+      }
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+  }, [incidents, filterType, filterSeverity, filterStatus, searchQuery, sortBy, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredIncidents.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedIncidents = filteredIncidents.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize
+  );
 
   // Priority 1 KPIs
   const totalReports = incidents.length;
@@ -311,8 +411,39 @@ export default function DashboardPage() {
           '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
       }}
     >
+      <style>{`
+        .resq-mobile-menu-btn { display: none; }
+        .resq-sidebar-backdrop { display: none; }
+        @media (max-width: 960px) {
+          .resq-mobile-menu-btn { display: inline-flex !important; }
+          .resq-sidebar {
+            position: fixed !important;
+            left: 0;
+            top: 0;
+            bottom: 0;
+            transform: translateX(-100%);
+            transition: transform 0.2s ease;
+            z-index: 50 !important;
+          }
+          .resq-sidebar.open {
+            transform: translateX(0);
+          }
+          .resq-sidebar-backdrop.open {
+            display: block !important;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.45);
+            z-index: 45;
+          }
+        }
+      `}</style>
+      <div
+        className={`resq-sidebar-backdrop ${isSidebarOpen ? 'open' : ''}`}
+        onClick={() => setIsSidebarOpen(false)}
+      />
       {/* Clean White Vertical Sidebar */}
       <aside
+        className={`resq-sidebar ${isSidebarOpen ? 'open' : ''}`}
         style={{
           width: '260px',
           backgroundColor: '#FFFFFF',
@@ -322,6 +453,7 @@ export default function DashboardPage() {
           position: 'sticky',
           top: 0,
           height: '100vh',
+          overflowY: 'auto',
           zIndex: 30,
           boxShadow: '1px 0 3px rgba(0,0,0,0.02)',
         }}
@@ -401,7 +533,7 @@ export default function DashboardPage() {
 
           {/* 1. Overview */}
           <button
-            onClick={() => setActiveTab('overview')}
+            onClick={() => { setActiveTab('overview'); setIsSidebarOpen(false); }}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -425,7 +557,7 @@ export default function DashboardPage() {
 
           {/* 2. Incidents */}
           <button
-            onClick={() => setActiveTab('incidents')}
+            onClick={() => { setActiveTab('incidents'); setIsSidebarOpen(false); }}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -466,7 +598,7 @@ export default function DashboardPage() {
 
           {/* 3. Live Map */}
           <button
-            onClick={() => setActiveTab('map')}
+            onClick={() => { setActiveTab('map'); setIsSidebarOpen(false); }}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -490,7 +622,7 @@ export default function DashboardPage() {
 
           {/* 4. Rescue Teams */}
           <button
-            onClick={() => setActiveTab('teams')}
+            onClick={() => { setActiveTab('teams'); setIsSidebarOpen(false); }}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -514,7 +646,7 @@ export default function DashboardPage() {
 
           {/* 5. Weather & Roads */}
           <button
-            onClick={() => setActiveTab('weather_roads')}
+            onClick={() => { setActiveTab('weather_roads'); setIsSidebarOpen(false); }}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -537,7 +669,7 @@ export default function DashboardPage() {
           </button>
           {[...(currentUserRole === 'ADMIN' ? [['ground_reports', 'Ground reports'] as const, ['disaster_alerts', 'Disaster alerts'] as const, ['community', 'Assistance & rewards'] as const, ['relief', 'Relief & recovery'] as const, ['accounts', 'Account directory'] as const] : []),
             ['predictions', 'Risk predictions'] as const].map(([tab, label]) =>
-            <button key={tab} onClick={() => setActiveTab(tab)}
+            <button key={tab} onClick={() => { setActiveTab(tab); setIsSidebarOpen(false); }}
               style={{ textAlign: 'left', border: 0, padding: '10px 14px', borderRadius: 8, cursor: 'pointer',
                 background: activeTab === tab ? '#EFF6FF' : 'transparent', color: '#1E3A5F', fontWeight: 600 }}>
               {label}
@@ -630,6 +762,24 @@ export default function DashboardPage() {
         >
           {/* Breadcrumb & Context */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              className="resq-mobile-menu-btn"
+              aria-label="Toggle navigation menu"
+              onClick={() => setIsSidebarOpen((open) => !open)}
+              style={{
+                border: '1px solid #CBD5E1',
+                background: '#FFFFFF',
+                color: '#0F172A',
+                borderRadius: '6px',
+                padding: '6px 10px',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Menu
+            </button>
             <span style={{ fontSize: '13px', color: '#64748B' }}>
               Command Center
             </span>
@@ -694,6 +844,7 @@ export default function DashboardPage() {
                 : isNoneLive
                 ? 'Backend unavailable'
                 : `Sources available (${liveCount}/5)`}
+              {streamState === 'connected' ? ' · Live SSE' : streamState === 'reconnecting' ? ' · Reconnecting' : ''}
             </div>
 
             <span style={{ fontSize: 13, fontWeight: 700 }}>{session.user.displayName ?? currentUserRole} · {currentUserRole}</span>
@@ -1014,6 +1165,63 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              {/* SECTION 2B: Live Severity & Incident Type Breakdown */}
+              <div
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: '10px',
+                  border: '1px solid #E2E8F0',
+                  padding: '18px 20px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                  gap: '20px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Severity Distribution
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'] as const).map((sev) => {
+                      const count = incidents.filter((i) => i.severity === sev).length;
+                      const pct = incidents.length > 0 ? Math.round((count / incidents.length) * 100) : 0;
+                      const barColor =
+                        sev === 'CRITICAL' ? '#E53935' : sev === 'HIGH' ? '#EA580C' : sev === 'MEDIUM' ? '#D97706' : sev === 'LOW' ? '#2563EB' : '#64748B';
+                      return (
+                        <div key={sev} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px' }}>
+                          <span style={{ width: '72px', fontWeight: 600, color: '#334155' }}>{sev}</span>
+                          <div style={{ flex: 1, height: '8px', borderRadius: '999px', backgroundColor: '#F1F5F9', overflow: 'hidden' }}>
+                            <div style={{ width: `${pct}%`, height: '100%', backgroundColor: barColor }} />
+                          </div>
+                          <span style={{ width: '48px', textAlign: 'right', color: '#475569', fontFamily: 'monospace' }}>{count}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A', marginBottom: '10px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Incident Category Breakdown
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {(['FLOOD', 'FIRE', 'EARTHQUAKE', 'LANDSLIDE', 'ROAD_BLOCKAGE', 'MEDICAL', 'OTHER'] as const).map((kind) => {
+                      const count = incidents.filter((i) => i.incidentType === kind).length;
+                      const pct = incidents.length > 0 ? Math.round((count / incidents.length) * 100) : 0;
+                      return (
+                        <div key={kind} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px' }}>
+                          <span style={{ width: '110px', fontWeight: 600, color: '#334155' }}>{kind}</span>
+                          <div style={{ flex: 1, height: '8px', borderRadius: '999px', backgroundColor: '#F1F5F9', overflow: 'hidden' }}>
+                            <div style={{ width: `${pct}%`, height: '100%', backgroundColor: '#2563EB' }} />
+                          </div>
+                          <span style={{ width: '48px', textAlign: 'right', color: '#475569', fontFamily: 'monospace' }}>{count}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
               {/* SECTION 3: Two-Column Operational Layout */}
               <div
                 style={{
@@ -1271,6 +1479,8 @@ export default function DashboardPage() {
                 <DynamicMap
                   incidents={incidents}
                   roadClosures={roadClosures}
+                  rescueTeams={liveTeams}
+                  citizens={liveCitizens}
                   onSelectIncident={(inc) => setSelectedIncident(inc)}
                 />
               </div>
@@ -1349,7 +1559,10 @@ export default function DashboardPage() {
 
                 <select
                   value={filterType}
-                  onChange={(e) => setFilterType(e.target.value)}
+                  onChange={(e) => {
+                    setFilterType(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   style={{
                     padding: '9px 12px',
                     borderRadius: '6px',
@@ -1365,9 +1578,36 @@ export default function DashboardPage() {
                   <option value="FLOOD">FLOOD</option>
                   <option value="FIRE">FIRE</option>
                   <option value="EARTHQUAKE">EARTHQUAKE</option>
-                  <option value="BUILDING_COLLAPSE">BUILDING COLLAPSE</option>
+                  <option value="LANDSLIDE">LANDSLIDE</option>
                   <option value="ROAD_BLOCKAGE">ROAD BLOCKAGE</option>
+                  <option value="MEDICAL">MEDICAL</option>
                   <option value="OTHER">OTHER</option>
+                </select>
+
+                <select
+                  aria-label="Sort incidents"
+                  value={`${sortBy}:${sortDir}`}
+                  onChange={(e) => {
+                    const [by, dir] = e.target.value.split(':') as ['createdAt' | 'severity' | 'status', 'asc' | 'desc'];
+                    setSortBy(by);
+                    setSortDir(dir);
+                    setCurrentPage(1);
+                  }}
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '6px',
+                    border: '1px solid #CBD5E1',
+                    fontSize: '13px',
+                    background: '#FFFFFF',
+                    color: '#0F172A',
+                    cursor: 'pointer',
+                    outline: 'none',
+                  }}
+                >
+                  <option value="createdAt:desc">Newest First</option>
+                  <option value="createdAt:asc">Oldest First</option>
+                  <option value="severity:desc">Highest Severity</option>
+                  <option value="status:asc">Status (A-Z)</option>
                 </select>
 
                 <select
@@ -1492,7 +1732,7 @@ export default function DashboardPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredIncidents.map((inc) => (
+                        {paginatedIncidents.map((inc) => (
                           <tr
                             key={inc.id}
                             style={{
@@ -1606,6 +1846,54 @@ export default function DashboardPage() {
                     </table>
                   </div>
                 )}
+                {filteredIncidents.length > pageSize && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '12px 16px',
+                      borderTop: '1px solid #E2E8F0',
+                      backgroundColor: '#F8FAFC',
+                      fontSize: '12px',
+                      color: '#475569',
+                    }}
+                  >
+                    <span>
+                      Page {safePage} of {totalPages} ({filteredIncidents.length} incidents)
+                    </span>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
+                          cursor: safePage <= 1 ? 'default' : 'pointer',
+                        }}
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
+                          cursor: safePage >= totalPages ? 'default' : 'pointer',
+                        }}
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1613,7 +1901,7 @@ export default function DashboardPage() {
           {/* TAB 3: LIVE MAP PAGE */}
           {activeTab === 'map' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <h2
                     style={{
@@ -1631,29 +1919,21 @@ export default function DashboardPage() {
                       fontSize: '11px',
                       padding: '3px 10px',
                       borderRadius: '12px',
-                      background:
-                        liveStatus.incidents && liveStatus.roads
-                          ? '#DCFCE7'
-                          : '#FEF3C7',
-                      color:
-                        liveStatus.incidents && liveStatus.roads
-                          ? '#166534'
-                          : '#92400E',
-                      border: `1px solid ${
-                        liveStatus.incidents && liveStatus.roads
-                          ? '#BBF7D0'
-                          : '#FDE68A'
-                      }`,
+                      background: liveStatus.incidents ? '#DCFCE7' : '#FEF3C7',
+                      color: liveStatus.incidents ? '#166534' : '#92400E',
+                      border: `1px solid ${liveStatus.incidents ? '#BBF7D0' : '#FDE68A'}`,
                       fontWeight: 700,
                     }}
                   >
-                    {liveStatus.incidents && liveStatus.roads
-                      ? '● Live Spatial Layers'
-                      : '⚠️ Contains Demo Spatial Data'}
+                    {liveStatus.incidents
+                      ? streamState === 'connected'
+                        ? 'Live SSE Spatial Stream'
+                        : 'Live Spatial Layers'
+                      : 'Spatial Feed Unavailable'}
                   </span>
                 </div>
                 <div style={{ fontSize: '13px', color: '#64748B' }}>
-                  Mapping active verified/unverified incidents & recorded road closures
+                  Mapping incidents, rescue team GPS ({liveTeams.filter((t) => t.latitude != null).length}), citizen live locations ({liveCitizens.length}) & road closures
                 </div>
               </div>
 
@@ -1669,6 +1949,8 @@ export default function DashboardPage() {
                 <DynamicMap
                   incidents={incidents}
                   roadClosures={roadClosures}
+                  rescueTeams={liveTeams}
+                  citizens={liveCitizens}
                   onSelectIncident={(inc) => setSelectedIncident(inc)}
                 />
               </div>
@@ -1772,6 +2054,12 @@ export default function DashboardPage() {
                               Contact: {team.contactInfo}
                             </div>
                           )}
+                          {team.latitude != null && team.longitude != null && (
+                            <div style={{ fontSize: '11px', color: '#065F46', fontFamily: 'monospace', marginTop: '3px' }}>
+                              Live GPS: {team.latitude.toFixed(4)}, {team.longitude.toFixed(4)}
+                              {team.locationUpdatedAt ? ` (${new Date(team.locationUpdatedAt).toLocaleTimeString()})` : ''}
+                            </div>
+                          )}
                         </div>
                         <span
                           style={{
@@ -1832,8 +2120,8 @@ export default function DashboardPage() {
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <span style={{ fontWeight: 700, fontSize: '12px', color: '#0F172A', fontFamily: 'monospace' }}>
-                              Assignment ID: {assign.id.substring(0, 16)}...
+                            <span style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>
+                              {assign.team?.name || rescueTeams.find((t) => t.id === assign.teamId)?.name || assign.teamId}
                             </span>
                             <span
                               style={{
@@ -1850,7 +2138,7 @@ export default function DashboardPage() {
                             </span>
                           </div>
                           <div style={{ fontSize: '12px', color: '#475569', marginTop: '6px' }}>
-                            Incident: {assign.incidentId} | Team: {assign.teamId}
+                            Incident: {assign.incident ? `${assign.incident.incidentType} (${assign.incident.severity})` : assign.incidentId}
                           </div>
                           {assign.notes && (
                             <div style={{ fontSize: '12px', color: '#334155', marginTop: '4px', fontStyle: 'italic' }}>

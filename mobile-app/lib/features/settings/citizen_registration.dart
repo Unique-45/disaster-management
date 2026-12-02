@@ -28,14 +28,17 @@ class _CitizenRegistrationState extends State<CitizenRegistration> {
     super.dispose();
   }
 
+  static final _emailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+
   Future<void> submit(String action) async {
     if (busy) return;
+    final trimmedEmail = email.text.trim();
     if (action != 'verify-email' &&
-        (!email.text.trim().endsWith('@resq-demo.invalid') ||
+        (!_emailPattern.hasMatch(trimmedEmail) ||
             password.text.runes.length < 15)) {
       setState(
         () => message =
-            'Use an exercise email ending in @resq-demo.invalid and a password of at least 15 characters.',
+            'Enter a valid email address and a password of at least 15 characters.',
       );
       return;
     }
@@ -48,7 +51,7 @@ class _CitizenRegistrationState extends State<CitizenRegistration> {
         '/api/v1/auth/$action',
         body: action == 'verify-email'
             ? {'token': token.text.trim()}
-            : {'email': email.text.trim(), 'password': password.text},
+            : {'email': trimmedEmail, 'password': password.text},
       );
       if (!mounted) return;
       final data = result['data'];
@@ -63,8 +66,8 @@ class _CitizenRegistrationState extends State<CitizenRegistration> {
         verify = true;
         verified = action == 'verify-email';
         message = verified
-            ? 'Email verified. A demo administrator must activate your account before sign-in.'
-            : 'Request received. Ask the presenter for the verification token from the private exercise mailbox.';
+            ? 'Email verified. An administrator must activate your account before sign-in.'
+            : 'Registration request received. Enter your verification token to confirm your email.';
       });
     } on AppException catch (error) {
       if (mounted) setState(() => message = error.message);
@@ -82,7 +85,7 @@ class _CitizenRegistrationState extends State<CitizenRegistration> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Create exercise account')),
+    appBar: AppBar(title: const Text('Create citizen account')),
     body: ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -91,8 +94,8 @@ class _CitizenRegistrationState extends State<CitizenRegistration> {
             controller: email,
             keyboardType: TextInputType.emailAddress,
             decoration: const InputDecoration(
-              labelText: 'Exercise email',
-              hintText: 'name@resq-demo.invalid',
+              labelText: 'Email address',
+              hintText: 'citizen@example.com',
             ),
           ),
           TextField(

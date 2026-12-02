@@ -1,10 +1,18 @@
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mobile_app/core/theme/app_theme.dart';
 import 'package:mobile_app/data/remote/api_client.dart';
+import 'package:mobile_app/features/home/home_controller.dart';
 import 'package:mobile_app/features/settings/citizen_credential_store.dart';
 import 'package:mobile_app/features/settings/citizen_session.dart';
+import 'package:mobile_app/features/settings/settings_screen.dart';
+import 'package:mobile_app/mock/mock_alert_repository.dart';
+import 'package:mobile_app/mock/mock_emergency_repository.dart';
+import 'package:mobile_app/services/location_service.dart';
+import 'package:provider/provider.dart';
 
 class _TestStore implements CitizenCredentialStore {
   String? value;
@@ -153,6 +161,62 @@ void main() {
       expect(results.every((result) => result['success'] == true), isTrue);
       expect(calls, 2);
       workspace.dispose();
+      session.dispose();
+      auth.dispose();
+    },
+  );
+
+  testWidgets(
+    'ChangeNotifierProvider<CitizenSession>.value renders SettingsScreen and signs out cleanly',
+    (tester) async {
+      final store = _TestStore();
+      final auth = ApiClient(
+        baseUrl: base,
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('/login')) {
+            return response('access-1', refresh: 'refresh-1');
+          }
+          expect(request.url.path, endsWith('/session/end'));
+          return http.Response('{"success":true}', 200);
+        }),
+      );
+      final session = CitizenSession(auth, web: false, store: store);
+      await session.signIn('citizen@resq-demo.invalid', 'exercise-password');
+      expect(session.userId, user);
+
+      final homeController = HomeController(
+        emergencyRepository: MockEmergencyRepository(isSimulatedOnline: true),
+        alertRepository: MockAlertRepository(),
+        locationService: MockLocationService(),
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<CitizenSession>.value(value: session),
+            Provider<ApiClient>.value(value: auth),
+            ChangeNotifierProvider<HomeController>.value(value: homeController),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const SettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Citizen account'), findsOneWidget);
+      expect(find.text('citizen@resq-demo.invalid'), findsOneWidget);
+      expect(find.text('Sign out'), findsOneWidget);
+
+      await tester.tap(find.text('Sign out'));
+      await tester.pumpAndSettle();
+
+      expect(session.userId, isNull);
+      expect(store.value, isNull);
+
+      homeController.dispose();
       session.dispose();
       auth.dispose();
     },

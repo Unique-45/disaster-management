@@ -92,6 +92,12 @@ enum RescueTeamType {
   LOGISTICS
 }
 
+enum RescueTeamAvailability {
+  AVAILABLE
+  BUSY
+  OFF_DUTY
+}
+
 enum RescueAssignmentStatus {
   UNASSIGNED
   ASSIGNED
@@ -342,12 +348,18 @@ model AssistanceOffer {
 model RescueTeam {
   jurisdictionKey String? @db.VarChar(64)
   missingPersonExercises MissingPersonExercise[]
-  id        String         @id @default(uuid())
-  name      String         @unique
-  teamType  RescueTeamType
-  isActive  Boolean        @default(true)
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  id                     String                 @id @default(uuid())
+  name                   String                 @unique
+  teamType               RescueTeamType
+  isActive               Boolean                @default(true)
+  availability           RescueTeamAvailability @default(AVAILABLE)
+  lastLatitude           Float?
+  lastLongitude          Float?
+  locationAccuracyMeters Float?
+  locationUpdatedAt      DateTime?
+  availabilityUpdatedAt  DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
 
   assignments RescueAssignment[]
   members     User[]

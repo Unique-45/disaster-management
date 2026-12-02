@@ -5,6 +5,7 @@ import { deliverNearbyInbox, nearbyEnabled } from './services/nearbyEmergency.se
 import { processEmergencyTriage } from './services/emergencyTriage.service.js';
 import { groundAssessmentsEnabled, processGroundAssessments } from './services/groundAssessment.service.js';
 import { loadConfig } from './config/env.js';
+import { attachRealtimeWebSocket } from './services/realtime.service.js';
 
 import { demoMailbox } from './integrations/email/demoMailbox.js';
 
@@ -49,6 +50,7 @@ if (process.env.EMERGENCY_TRIAGE_ENABLED === 'true') {
   scheduleWorker('emergency_triage', () => processEmergencyTriage(getPrismaClient()));
 }
 
-app.listen(config.port, host, () => {
+const server = app.listen(config.port, host, () => {
   console.log(`Backend listening on http://${host}:${config.port}`);
 });
+attachRealtimeWebSocket(server);

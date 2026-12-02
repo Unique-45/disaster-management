@@ -1,4 +1,5 @@
 import { incidentScope } from '../services/jurisdiction.service.js';
+import { realtimeHub } from '../services/realtime.service.js';
 import { Router } from 'express';
 import type { IncidentStatus, NearbyResponse, Prisma, PrismaClient } from '@prisma/client';
 import { z } from 'zod';
@@ -62,6 +63,16 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
         expiresAt = IF(new_position.capturedAt >= nearby_positions.capturedAt, new_position.expiresAt, nearby_positions.expiresAt),
         capturedAt = GREATEST(new_position.capturedAt, nearby_positions.capturedAt)
     `;
+    realtimeHub.publish({
+      type: 'location.citizen',
+      payload: {
+        userId,
+        latitude: input.latitude,
+        longitude: input.longitude,
+        accuracyMeters: input.accuracyMeters,
+        capturedAt: input.capturedAt.toISOString()
+      }
+    });
     res.status(204).end();
   });
 

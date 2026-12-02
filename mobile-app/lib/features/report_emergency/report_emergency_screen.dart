@@ -6,6 +6,7 @@ import '../../core/widgets/status_badge.dart';
 import '../../data/remote/api_client.dart';
 import '../../models/emergency.dart';
 import '../../models/sync_state.dart';
+import '../../services/location_service.dart';
 import 'report_emergency_controller.dart';
 
 class ReportEmergencyScreen extends StatefulWidget {
@@ -520,6 +521,32 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                 ),
               ],
             ),
+            if (controller.lastPermissionStatus ==
+                    LocationPermissionStatus.servicesDisabled ||
+                controller.lastPermissionStatus ==
+                    LocationPermissionStatus.permanentlyDenied) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () {
+                    if (controller.lastPermissionStatus ==
+                        LocationPermissionStatus.servicesDisabled) {
+                      controller.openLocationSettings();
+                    } else {
+                      controller.openAppSettings();
+                    }
+                  },
+                  icon: const Icon(Icons.settings_outlined, size: 16),
+                  label: Text(
+                    controller.lastPermissionStatus ==
+                            LocationPermissionStatus.servicesDisabled
+                        ? 'Open Location Services'
+                        : 'Open App Permissions',
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -568,16 +595,21 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
             ),
             ElevatedButton(
               onPressed: () {
-                final lat = double.tryParse(_latController.text);
-                final lng = double.tryParse(_lngController.text);
+                final lat = double.tryParse(_latController.text.trim());
+                final lng = double.tryParse(_lngController.text.trim());
                 if (lat != null &&
                     lng != null &&
-                    lat >= -90 &&
-                    lat <= 90 &&
-                    lng >= -180 &&
-                    lng <= 180) {
+                    LocationService.isValidCoordinate(lat, lng)) {
                   controller.setManualCoordinates(lat, lng);
                   Navigator.pop(ctx);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Enter valid non-zero coordinates (Latitude -90..90, Longitude -180..180).',
+                      ),
+                    ),
+                  );
                 }
               },
               child: const Text('Save'),

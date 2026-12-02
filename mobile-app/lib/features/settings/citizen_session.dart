@@ -121,14 +121,29 @@ class CitizenSession extends ChangeNotifier {
     email = loginEmail ?? email;
   }
 
+  static bool _isPrivateLanHost(String host) {
+    final parts = host.split('.');
+    if (parts.length != 4) return false;
+    final octets = parts.map(int.tryParse).toList();
+    if (octets.any((octet) => octet == null || octet < 0 || octet > 255)) {
+      return false;
+    }
+    final a = octets[0]!;
+    final b = octets[1]!;
+    return a == 10 ||
+        (a == 172 && b >= 16 && b <= 31) ||
+        (a == 192 && b == 168);
+  }
+
   bool get _secureEndpoint {
-    final uri = Uri.parse(api.baseUrl);
+    final uri = Uri.tryParse(api.baseUrl);
+    if (uri == null || uri.host.isEmpty) return false;
     if (uri.scheme == 'https') return true;
     final loopback = ['localhost', '127.0.0.1', '::1'].contains(uri.host);
     if (web) return loopback && uri.scheme == 'http';
     return kDebugMode &&
         uri.scheme == 'http' &&
-        (loopback || uri.host == '10.0.2.2');
+        (loopback || uri.host == '10.0.2.2' || _isPrivateLanHost(uri.host));
   }
 
   Future<void> restore() async {
@@ -171,8 +186,10 @@ class CitizenSession extends ChangeNotifier {
       );
       await _accept(result, loginEmail: emailAddress.trim());
     } on AppException catch (failure) {
+      debugPrint('Citizen sign-in AppException: ${failure.message}');
       error = failure.message;
-    } catch (_) {
+    } catch (failure) {
+      debugPrint('Citizen sign-in unexpected error: $failure');
       error = 'Sign-in is unavailable. Try again when connected.';
     } finally {
       busy = false;
@@ -219,6 +236,7 @@ class CitizenSession extends ChangeNotifier {
       if ((restoring || offlineOnly) &&
           (failure is http.ClientException ||
               failure is async.TimeoutException ||
+              failure is TimeoutException ||
               failure is NetworkException && failure.code == 'NETWORK_ERROR')) {
         await _unlockLocalQueue();
       }

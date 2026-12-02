@@ -28,6 +28,7 @@ import { createDisasterAlertsRouter } from './routes/disasterAlerts.routes.js';
 import { createCurrentWeatherRouter } from './routes/currentWeather.routes.js';
 import { createWeatherRouter, weatherRouter } from './routes/weather.routes.js';
 import { createRoutingRouter, routingRouter } from './routes/routing.routes.js';
+import { createRealtimeRouter } from './routes/realtime.routes.js';
 
 import { IncidentService } from './services/incident.service.js';
 import type { RoadClosureService } from './services/roadClosure.service.js';
@@ -150,6 +151,7 @@ export function createApp(options?: AppOptions) {
   }
 
   app.use('/api/v1', createCurrentWeatherRouter(options?.forecastEnv));
+  app.use('/api/v1', createRealtimeRouter(prismaClient));
   app.use('/api/v1', createNearbyEmergencyRouter(prismaClient));
   app.use('/api/v1', createEmergencyIntelligenceRouter(prismaClient));
   app.use('/api/v1', createGroundReportsRouter(prismaClient));

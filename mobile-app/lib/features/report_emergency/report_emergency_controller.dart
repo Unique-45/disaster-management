@@ -35,6 +35,7 @@ class ReportEmergencyController extends ChangeNotifier {
 
   bool _isSubmitting = false;
   bool _isCapturingLocation = false;
+  LocationPermissionStatus? _lastPermissionStatus;
   String? _errorMessage;
   EmergencyReport? _submissionResult;
 
@@ -57,6 +58,7 @@ class ReportEmergencyController extends ChangeNotifier {
   String? get photoLocalPath => _photoLocalPath;
   bool get isSubmitting => _isSubmitting;
   bool get isCapturingLocation => _isCapturingLocation;
+  LocationPermissionStatus? get lastPermissionStatus => _lastPermissionStatus;
   String? get errorMessage => _errorMessage;
   EmergencyReport? get submissionResult => _submissionResult;
   bool get isManualLocation => _isManualLocation;
@@ -111,6 +113,13 @@ class ReportEmergencyController extends ChangeNotifier {
   }
 
   void setManualCoordinates(double lat, double lng) {
+    if (!LocationService.isValidCoordinate(lat, lng)) {
+      _errorMessage =
+          'Enter valid non-zero latitude (-90..90) and longitude (-180..180).';
+      notifyListeners();
+      return;
+    }
+    _errorMessage = null;
     _location = LocationSnapshot(
       latitude: lat,
       longitude: lng,
@@ -122,8 +131,11 @@ class ReportEmergencyController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Retrieves current GPS location after permission is granted.
-  /// If neither is available, user can still submit without location (§4.B).
+  Future<bool> openLocationSettings() => _locationService.openLocationSettings();
+  Future<bool> openAppSettings() => _locationService.openAppSettings();
+
+  /// Retrieves current GPS location after permission is granted, falling back to last known location.
+  /// If neither is available, user can still submit manually or without location (§4.B).
   Future<void> captureGpsLocation() async {
     _isCapturingLocation = true;
     _errorMessage = null;
@@ -131,18 +143,38 @@ class ReportEmergencyController extends ChangeNotifier {
 
     try {
       final perm = await _locationService.requestPermission();
+      _lastPermissionStatus = perm;
       if (perm == LocationPermissionStatus.granted) {
         final loc = await _locationService.getCurrentLocation();
-        _location = loc;
-        _isManualLocation = false;
-        if (loc == null) {
-          _errorMessage =
-              'GPS location is currently unavailable. You may enter coordinates manually or continue without coordinates.';
+        if (loc != null &&
+            LocationService.isValidCoordinate(loc.latitude, loc.longitude)) {
+          _location = loc;
+          _isManualLocation = false;
+        } else {
+          final lastKnown = await _locationService.getLastKnownLocation();
+          if (lastKnown != null &&
+              LocationService.isValidCoordinate(
+                lastKnown.latitude,
+                lastKnown.longitude,
+              )) {
+            _location = lastKnown;
+            _isManualLocation = false;
+            _errorMessage =
+                'Current GPS fix unavailable; attached last known coordinates (${lastKnown.ageDescription}).';
+          } else {
+            _location = null;
+            _isManualLocation = false;
+            _errorMessage =
+                'GPS location is currently unavailable. You may enter coordinates manually or continue without coordinates.';
+          }
         }
       } else {
         _location = null;
-        _errorMessage =
-            'Location permission was denied. You may enter coordinates manually or submit without coordinates.';
+        _errorMessage = perm == LocationPermissionStatus.servicesDisabled
+            ? 'Device GPS services are disabled. Enable Location Services or enter coordinates manually.'
+            : perm == LocationPermissionStatus.permanentlyDenied
+            ? 'Location permission is permanently denied. Open App Settings to enable GPS or enter coordinates manually.'
+            : 'Location permission was denied. You may enter coordinates manually or submit without coordinates.';
       }
     } catch (e) {
       _errorMessage =

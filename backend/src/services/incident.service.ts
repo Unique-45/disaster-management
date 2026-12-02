@@ -1,5 +1,6 @@
-import { exerciseJurisdiction, incidentScope, lockStaffGrant, staffRole } from './jurisdiction.service.js';
+import { exerciseJurisdiction, incidentScope, jurisdictionScope, lockStaffGrant, staffRole } from './jurisdiction.service.js';
 import { queueNotice, communicationEnabled } from '../services/communication.service.js';
+import { realtimeHub } from './realtime.service.js';
 import { Prisma, IncidentStatus, VerificationStatus, UserRole, type PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../db/client.js';
 import type { CreateReportInput, ListReportsQuery } from '../validators/incident.validator.js';
@@ -140,6 +141,7 @@ export class IncidentService {
         }) >= 10) {
           throw new AppError(429, 'RATE_LIMITED', 'Report limit reached. Keep the original draft and retry later.');
         }
+        const defaultJurisdiction = process.env.DEFAULT_INCIDENT_JURISDICTION_KEY?.trim() || null;
         const incident = await tx.incidentReport.create({
           data: {
             id: input.id,
@@ -156,6 +158,7 @@ export class IncidentService {
             locationCapturedAt: input.locationCapturedAt ? new Date(input.locationCapturedAt) : null,
             locationSource: input.locationSource ?? null,
             photoReference: input.photoReference ?? null,
+            ...(defaultJurisdiction ? { jurisdictionKey: defaultJurisdiction } : {}),
             status: IncidentStatus.RECEIVED,
             verificationStatus: VerificationStatus.UNVERIFIED
           }
@@ -179,10 +182,31 @@ export class IncidentService {
         await enqueueEmergencyTriage(tx, incident);
 
         return {
-          reportId: incident.id, incident_id: incident.id, clientSubmissionId: submissionId, committed: true as const,
-          status: incident.status, receivedAt: incident.receivedAt.toISOString(), duplicate: false
+          reportResult: {
+            reportId: incident.id, incident_id: incident.id, clientSubmissionId: submissionId, committed: true as const,
+            status: incident.status, receivedAt: incident.receivedAt.toISOString(), duplicate: false
+          },
+          jurisdictionKey: incident.jurisdictionKey ?? null,
+          incidentType: incident.incidentType,
+          severity: incident.severity,
+          reportKind: incident.reportKind ?? 'STANDARD'
         };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
+      if ('reportResult' in result) {
+        realtimeHub.publish({
+          type: 'incident.created',
+          jurisdictionKey: result.jurisdictionKey,
+          payload: {
+            id: result.reportResult.reportId,
+            incidentType: result.incidentType,
+            severity: result.severity,
+            reportKind: result.reportKind,
+            status: result.reportResult.status,
+            receivedAt: result.reportResult.receivedAt
+          }
+        });
+        return result.reportResult;
+      }
       return result;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -380,6 +404,18 @@ export class IncidentService {
       return updatedIncident;
     });
 
+    realtimeHub.publish({
+      type: 'incident.updated',
+      jurisdictionKey: updated.jurisdictionKey ?? incident.jurisdictionKey ?? null,
+      payload: {
+        id: updated.id,
+        status: updated.status,
+        previousStatus: currentStatus,
+        verificationStatus: updated.verificationStatus,
+        updatedAt: updated.updatedAt.toISOString()
+      }
+    });
+
     return {
       id: updated.id,
       status: updated.status,
@@ -510,9 +546,35 @@ export class IncidentService {
       nextCursor = records.at(-1)?.id ?? null;
     }
 
-    const items = records.map((record) => this.sanitizeReport(record, caller,
-      (Boolean(staffRole(caller)) && !exerciseJurisdiction()) ||
-      locationRetentionExpired(record.status, record.statusHistory?.[0]?.createdAt)));
+    let locationAllowedKeys: Set<string> | null = null;
+    if (query.includeLocations === 'true' && staffRole(caller) && !exerciseJurisdiction()) {
+      const locationScope = await jurisdictionScope(this.prisma, caller, 'LOCATION');
+      locationAllowedKeys = new Set(locationScope.jurisdictionKey?.in ?? []);
+    }
+
+    const disclosedIds: string[] = [];
+    const items = records.map((record) => {
+      const expired = locationRetentionExpired(record.status, record.statusHistory?.[0]?.createdAt);
+      const isStaff = Boolean(staffRole(caller));
+      let redact = (isStaff && !exerciseJurisdiction()) || expired;
+      if (isStaff && !exerciseJurisdiction() && query.includeLocations === 'true' && !expired && locationAllowedKeys) {
+        const key = (record as { jurisdictionKey?: string | null }).jurisdictionKey ?? null;
+        if (key && locationAllowedKeys.has(key)) {
+          redact = false;
+          if (record.latitude !== null && record.longitude !== null) {
+            disclosedIds.push(record.id);
+          }
+        }
+      }
+      return this.sanitizeReport(record, caller, redact);
+    });
+
+    if (caller && disclosedIds.length > 0 && typeof this.prisma.incidentLocationAccess?.createMany === 'function') {
+      await this.prisma.incidentLocationAccess.createMany({
+        data: disclosedIds.map(incidentId => ({ actorId: caller.id, incidentId }))
+      }).catch(() => {});
+    }
+
     return { items, nextCursor };
   }
 

@@ -4,8 +4,10 @@ export type IncidentType =
   | 'FLOOD'
   | 'FIRE'
   | 'EARTHQUAKE'
-  | 'BUILDING_COLLAPSE'
+  | 'LANDSLIDE'
   | 'ROAD_BLOCKAGE'
+  | 'MEDICAL'
+  | 'BUILDING_COLLAPSE'
   | 'SEVERE_WEATHER'
   | 'OTHER';
 
@@ -133,9 +135,39 @@ export interface RescueTeam {
   id: string;
   name: string;
   teamType: 'MEDICAL' | 'FIRE' | 'EVACUATION' | 'GENERAL' | 'HAZMAT';
-  status: 'AVAILABLE' | 'DISPATCHED' | 'RESTING' | 'OFFLINE';
+  status: 'AVAILABLE' | 'DISPATCHED' | 'RESTING' | 'OFFLINE' | 'BUSY' | 'OFF_DUTY';
+  availabilityStatus?: 'AVAILABLE' | 'BUSY' | 'OFF_DUTY';
   contactInfo?: string | null;
   baseLocation?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationUpdatedAt?: string | null;
+}
+
+export interface LiveCitizenLocation {
+  userId: string;
+  displayName?: string;
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number | null;
+  capturedAt: string;
+  expiresAt?: string;
+}
+
+export interface LiveRescueTeamLocation {
+  teamId: string;
+  teamName: string;
+  teamType: string;
+  availability: 'AVAILABLE' | 'BUSY' | 'OFF_DUTY';
+  latitude: number | null;
+  longitude: number | null;
+  accuracyMeters?: number | null;
+  locationUpdatedAt?: string | null;
+}
+
+export interface LiveLocationsResponse {
+  rescueTeams: LiveRescueTeamLocation[];
+  citizens: LiveCitizenLocation[];
 }
 
 export interface RescueAssignment {
