@@ -213,12 +213,17 @@ async function hasA4Constraints(db: Prisma.TransactionClient): Promise<boolean> 
     && checks.some(c => c.tableName === 'auth_abuse_buckets' && c.checkName === 'auth_abuse_buckets_events_check');
 }
 
+function fail(stage: string): false {
+  console.warn(JSON.stringify({ event: 'readiness_stage_failed', stage }));
+  return false;
+}
+
 async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean): Promise<boolean> {
   const [connection] = await db.$queryRaw<{ reachable: number | bigint }[]>`
     SELECT 1 AS reachable, set_config('statement_timeout', '1000ms', true)
   `;
   if (connection?.reachable !== 1 && connection?.reachable !== 1n) {
-    return false;
+    return fail('connection');
   }
 
   const migrations = await db.$queryRaw<MigrationRow[]>`
@@ -268,16 +273,16 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     || (process.env.GROUND_REPORTS_ENABLED === 'true' && !groundReportSchema)
     || (recognitionSchema && !communitySchema) || (loginLimitSchema && !recognitionSchema) || (process.env.RESQ_LOCAL_DEMO === 'true' && !loginLimitSchema)
     || (a4SchemaApplied && !credentialSchemaApplied) || (requireA4 && !a4SchemaApplied)) {
-    return false;
+    return fail('migrations_order');
   }
 
   const jurisdictionSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9x_staff_jurisdiction')];
   const telemetrySchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9y_rescue_team_telemetry')];
   if (telemetrySchema && !jurisdictionSchema) {
-    return false;
+    return fail('telemetry_without_jurisdiction');
   }
   if ((process.env.NODE_ENV === 'production' || process.env.STAFF_JURISDICTION_STAGING === 'true') && !jurisdictionSchema) {
-    return false;
+    return fail('production_missing_jurisdiction');
   }
 
   const columns = await db.$queryRaw<ColumnRow[]>`
@@ -304,7 +309,7 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     columnsByName.get('rescue_teams.locationAccuracyMeters')?.dataType !== 'double precision' ||
     columnsByName.get('rescue_teams.locationUpdatedAt')?.dataType !== 'timestamp without time zone' ||
     columnsByName.get('rescue_teams.availabilityUpdatedAt')?.dataType !== 'timestamp without time zone'
-  )) return false;
+  )) return fail('telemetry_columns');
   const hasRequiredColumns = Object.entries(requiredColumns).every(([table, fields]) =>
     Object.entries(fields).every(([field, type]) => {
       const column = columnsByName.get(`${table}.${field}`);
@@ -319,7 +324,7 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     columnsByName.get('ground_report_photos.sealedJpeg')?.dataType !== 'bytea' ||
     !columnsByName.has('ground_report_photos.derivativeSha256') ||
     !columnsByName.has('ground_report_reviews.useful')
-  )) return false;
+  )) return fail('ground_photo_columns');
   if (custodySchema && ['case_documents.envelope','case_delegations.expiresAt','case_custody_events.resourceId']
     .some(name => !columnsByName.has(name))) return false;
   if (reliefExerciseSchema && (!columnsByName.has('relief_exercise_stock.available') ||
@@ -349,7 +354,7 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     || columnsByName.get('incident_reports.clientSubmissionId')?.nullable !== 'NO'
     || columnsByName.get('incident_reports.photoReference')?.nullable !== 'YES'
     || columnsByName.get('incident_status_history.incidentId')?.nullable !== 'NO') {
-    return false;
+    return fail('required_columns');
   }
 
   if (credentialSchemaApplied) {
@@ -362,11 +367,11 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
       })
     );
     if (!hasCredentialColumns) {
-      return false;
+      return fail('credential_columns');
     }
   } else if (columns.some(column => Object.hasOwn(credentialColumns, column.tableName))) {
     // A partial or manually applied credential schema is not the initial state.
-    return false;
+    return fail('unexpected_credential_columns');
   }
 
   const lifecycle = columnsByName.get('users.accountLifecycleState');
@@ -383,9 +388,9 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
       || columnsByName.get('auth_abuse_buckets.events')?.nullable !== 'NO'
       || columnsByName.get('auth_abuse_buckets.expiresAt')?.dataType !== 'timestamp with time zone'
       || columnsByName.get('auth_abuse_buckets.expiresAt')?.nullable !== 'NO'
-      || !await hasA4Constraints(db)) return false;
+      || !await hasA4Constraints(db)) return fail('a4_schema_or_constraints');
   } else if (lifecycle || columns.some(column => column.tableName === 'auth_abuse_buckets')) {
-    return false;
+    return fail('unexpected_a4_columns');
   }
 
   // A composite or prefix index does not enforce uniqueness of the whole submission ID.
@@ -409,7 +414,7 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     LIMIT 1
   `;
   if (uniqueIndexes.length !== 1) {
-    return false;
+    return fail('incident_unique_index');
   }
 
   const historyForeignKeys = await db.$queryRaw<unknown[]>`
@@ -435,7 +440,9 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     HAVING bool_or(fk_att.attname = 'incidentId' AND ref_att.attname = 'id')
     LIMIT 1
   `;
-  return historyForeignKeys.length === 1 && (!credentialSchemaApplied || await hasCredentialConstraints(db));
+  if (historyForeignKeys.length !== 1) return fail('incident_history_fk');
+  if (credentialSchemaApplied && !await hasCredentialConstraints(db)) return fail('credential_constraints');
+  return true;
 }
 
 export function createReadinessCheck(
@@ -452,7 +459,15 @@ export function createReadinessCheck(
 
     const operation = Promise.resolve()
       .then(() => getClient().$transaction(db => inspectDatabase(db, requireA4), { maxWait: 500, timeout: 1_500 }))
-      .catch(() => false);
+      .catch((error: unknown) => {
+        const prismaError = error as { code?: string; meta?: { code?: string } } | null;
+        console.warn(JSON.stringify({
+          event: 'readiness_inspection_error',
+          code: prismaError?.code ?? 'UNKNOWN',
+          dbCode: prismaError?.meta?.code ?? null
+        }));
+        return false;
+      });
 
     let timer: ReturnType<typeof setTimeout>;
     const deadline = new Promise<boolean>(resolve => {
