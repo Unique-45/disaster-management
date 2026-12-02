@@ -15,8 +15,6 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 10000
       - key: DATABASE_URL
         fromDatabase:
           name: resq-safe-db
@@ -41,5 +39,3 @@ services:
         value: "5000"
       - key: WEATHER_STALE_THRESHOLD_HOURS
         value: "24"
-      - key: RESQ_CITIZEN_WEB_ORIGIN
-        sync: false
