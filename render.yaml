@@ -35,7 +35,15 @@ services:
         value: "false"
       - key: WEATHER_API_URL
         value: https://api.weather.gov
+      - key: WEATHER_ALERTS_ENABLED
+        value: "true"
       - key: WEATHER_TIMEOUT_MS
         value: "5000"
       - key: WEATHER_STALE_THRESHOLD_HOURS
         value: "24"
+      - key: FORECAST_PROVIDER
+        value: open-meteo
+      - key: FORECAST_API_URL
+        value: https://api.open-meteo.com/v1/forecast
+      - key: FORECAST_TIMEOUT_MS
+        value: "5000"

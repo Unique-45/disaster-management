@@ -36,6 +36,7 @@ import type { AssistanceService } from './services/assistance.service.js';
 import { RescueAssignmentService } from './services/rescueAssignment.service.js';
 import { SyncService } from './services/sync.service.js';
 import { WeatherService } from './services/weather.service.js';
+import { HttpWeatherProvider } from './integrations/weather/httpWeatherProvider.js';
 import { RoutingService } from './services/routing.service.js';
 
 export interface AppOptions {
@@ -159,6 +160,17 @@ export function createApp(options?: AppOptions) {
 
   if (options?.weatherService) {
     app.use('/api', createWeatherRouter(options.weatherService));
+  } else if (process.env.WEATHER_ALERTS_ENABLED === 'true') {
+    const providerUrl = process.env.WEATHER_API_URL?.trim();
+    const provider = providerUrl
+      ? new HttpWeatherProvider({
+          name: 'Official Meteorological Service',
+          baseUrl: providerUrl,
+          apiKey: process.env.WEATHER_API_KEY || undefined,
+          timeoutMs: Number(process.env.WEATHER_TIMEOUT_MS ?? 5000)
+        })
+      : undefined;
+    app.use('/api', createWeatherRouter(new WeatherService(provider, prismaClient), true));
   } else if (options?.prismaClient) {
     app.use('/api', createWeatherRouter(new WeatherService(undefined, options.prismaClient), false));
   } else {

@@ -12,21 +12,34 @@ const currentFields = z.object({
   temperature_2m: z.number().nullable(),
   relative_humidity_2m: z.number().min(0).max(100).nullable(),
   precipitation: z.number().min(0).nullable(),
+  rain: z.number().min(0).nullable().optional(),
   weather_code: z.number().int().nullable(),
-  wind_speed_10m: z.number().min(0).nullable()
+  wind_speed_10m: z.number().min(0).nullable(),
+  wind_gusts_10m: z.number().min(0).nullable().optional()
+});
+
+const hourlyFields = z.object({
+  time: z.array(z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/)).max(48),
+  temperature_2m: z.array(z.number().nullable()).max(48),
+  precipitation_probability: z.array(z.number().min(0).max(100).nullable()).max(48).optional(),
+  precipitation: z.array(z.number().min(0).nullable()).max(48).optional(),
+  weather_code: z.array(z.number().int().nullable()).max(48).optional(),
+  wind_speed_10m: z.array(z.number().min(0).nullable()).max(48).optional()
 });
 
 const providerResult = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   current: currentFields,
+  hourly: hourlyFields.optional(),
   daily: z.object({
     time: z.array(z.string().regex(/^\d{4}-\d\d-\d\d$/)).max(3),
     weather_code: z.array(z.number().int().nullable()).max(3),
     temperature_2m_max: z.array(z.number().nullable()).max(3),
     temperature_2m_min: z.array(z.number().nullable()).max(3),
-    precipitation_sum: z.array(z.number().min(0).nullable()).max(3)
-  }).refine(daily => Object.values(daily).every(days => days.length === daily.time.length))
+    precipitation_sum: z.array(z.number().min(0).nullable()).max(3),
+    precipitation_probability_max: z.array(z.number().min(0).max(100).nullable()).max(3).optional()
+  }).refine(daily => Object.values(daily).every(days => !days || days.length === daily.time.length))
 });
 
 const freshForMs = 10 * 60_000;
@@ -42,15 +55,27 @@ interface WeatherSample {
     temperatureC: number | null;
     humidityPercent: number | null;
     precipitationMm: number | null;
+    rainMm: number | null;
+    rainProbabilityPercent: number | null;
     weatherCode: number | null;
     windKmh: number | null;
+    windGustsKmh: number | null;
   };
+  hourly: {
+    time: string;
+    temperatureC: number | null;
+    rainProbabilityPercent: number | null;
+    precipitationMm: number | null;
+    weatherCode: number | null;
+    windKmh: number | null;
+  }[];
   forecast: {
     day: string;
     weatherCode: number | null;
     maxC: number | null;
     minC: number | null;
     precipitationMm: number | null;
+    rainProbabilityMaxPercent: number | null;
   }[];
 }
 
@@ -70,12 +95,28 @@ async function fetchWeather(url: URL, timeoutMs: number): Promise<WeatherSample>
     if (!result.success) {
       throw new AppError(502, 'INVALID_WEATHER_RESPONSE', 'The weather provider returned invalid data.');
     }
-    const { current, daily } = result.data;
+    const { current, hourly, daily } = result.data;
     const validAt = new Date(`${current.time}Z`);
     if (!Number.isFinite(validAt.getTime()) || validAt.toISOString().slice(0, 16) !== current.time ||
         validAt.getTime() > Date.now() + 15 * 60_000 || validAt.getTime() < Date.now() - 6 * 3600_000) {
       throw new AppError(502, 'INVALID_WEATHER_RESPONSE', 'The weather provider returned an invalid timestamp.');
     }
+
+    const currentHourPrefix = current.time.slice(0, 13);
+    const startIdx = hourly ? Math.max(0, hourly.time.findIndex(t => t.slice(0, 13) >= currentHourPrefix)) : 0;
+    const hourlyItems = hourly
+      ? hourly.time.slice(startIdx, startIdx + 24).map((time, offset) => {
+          const i = startIdx + offset;
+          return {
+            time: `${time}Z`,
+            temperatureC: hourly.temperature_2m[i] ?? null,
+            rainProbabilityPercent: hourly.precipitation_probability?.[i] ?? null,
+            precipitationMm: hourly.precipitation?.[i] ?? null,
+            weatherCode: hourly.weather_code?.[i] ?? null,
+            windKmh: hourly.wind_speed_10m?.[i] ?? null
+          };
+        })
+      : [];
 
     return {
       source: 'Open-Meteo',
@@ -87,15 +128,20 @@ async function fetchWeather(url: URL, timeoutMs: number): Promise<WeatherSample>
         temperatureC: current.temperature_2m,
         humidityPercent: current.relative_humidity_2m,
         precipitationMm: current.precipitation,
+        rainMm: current.rain ?? current.precipitation,
+        rainProbabilityPercent: hourlyItems[0]?.rainProbabilityPercent ?? null,
         weatherCode: current.weather_code,
-        windKmh: current.wind_speed_10m
+        windKmh: current.wind_speed_10m,
+        windGustsKmh: current.wind_gusts_10m ?? null
       },
+      hourly: hourlyItems,
       forecast: daily.time.map((day, index) => ({
         day,
         weatherCode: daily.weather_code[index],
         minC: daily.temperature_2m_min[index],
         maxC: daily.temperature_2m_max[index],
-        precipitationMm: daily.precipitation_sum[index]
+        precipitationMm: daily.precipitation_sum[index],
+        rainProbabilityMaxPercent: daily.precipitation_probability_max?.[index] ?? null
       }))
     };
   } catch (error) {
@@ -160,7 +206,8 @@ export function createCurrentWeatherRouter(env: NodeJS.ProcessEnv = process.env)
           precipitation_unit: 'mm',
           forecast_days: '3',
           current: Object.keys(currentFields.shape).filter(field => field !== 'time').join(','),
-          daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum',
+          hourly: 'temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m',
+          daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max',
           ...(env.FORECAST_API_KEY ? { apikey: env.FORECAST_API_KEY } : {})
         }).toString();
         lookup = fetchWeather(url, timeoutMs).then(sample => {
