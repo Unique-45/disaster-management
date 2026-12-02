@@ -47,7 +47,7 @@ export function communicationRouter(prisma?: PrismaClient) {
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const data = await db().$transaction(async tx => {
       // Keep registration and session revocation in a consistent lock order.
-      await tx.$queryRaw`SELECT id FROM auth_sessions WHERE id = ${sessionId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "auth_sessions" WHERE "id" = ${sessionId} FOR UPDATE`;
       const session = await tx.authSession.findFirst({
         where: { id: sessionId, userId: user.id, role: user.role, revokedAt: null, expiresAt: { gt: new Date() } },
         select: { id: true }

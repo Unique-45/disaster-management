@@ -126,7 +126,7 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       : [];
 
     const stored = prior ? { report: prior, duplicate: true } : await db().$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${reporterId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${reporterId} FOR UPDATE`;
       const existing = await tx.groundReport.findUnique({ where: key, omit: { imageJpeg: true } });
       if (existing) {
         if (!matches(existing.submissionDigest)) {
@@ -136,7 +136,7 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       }
       let responseToRevision: number | undefined;
       if (responseToId) {
-        await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${responseToId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "ground_reports" WHERE "id" = ${responseToId} FOR UPDATE`;
         const parent = await tx.groundReport.findFirst({
           where: { id: responseToId, reporterId, responseToId: null },
           select: { status: true, type: true, revision: true }
@@ -228,7 +228,7 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
     const id = parse(uuid, req.params.id);
     const expected = parse(z.object({generation:z.number().int().positive().optional(),submissionId:uuid.optional()}).strict(),req.body ?? {});
     const saved = await db().$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "ground_reports" WHERE "id" = ${id} FOR UPDATE`;
       const parent = await tx.groundReport.findUnique({where:{id},omit});
       if (!parent) throw new NotFoundError('Ground report was not found.');
       const target = await tx.groundReport.findFirst({where:{responseToId:id},orderBy:{responseToRevision:'desc'},omit}) ?? parent;
@@ -323,7 +323,7 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       throw new ValidationError('Only verified evidence can be linked to an incident.');
     }
     const saved = await db().$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "ground_reports" WHERE "id" = ${id} FOR UPDATE`;
       const source = await tx.groundReport.findUnique({
         where: { id }, select: { reporterId: true, responseToId: true, revision: true }
       });
@@ -335,8 +335,8 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       if (source.responseToId) throw new ConflictError('Review this evidence from the parent report.');
       if (source.revision !== input.revision) throw new ConflictError('The report was updated. Refresh and try again.');
       if (input.status === 'VERIFIED') {
-        const grants = await tx.$queryRaw<{id:string}[]>`SELECT id FROM users WHERE id = ${req.user!.id}
-          AND isActive = 1 AND role = 'ADMIN' AND demoGroundReviewer = 1 FOR SHARE`;
+        const grants = await tx.$queryRaw<{id:string}[]>`SELECT "id" FROM "users" WHERE "id" = ${req.user!.id}
+          AND "isActive" = true AND "role" = 'ADMIN'::"UserRole" AND "demoGroundReviewer" = true FOR SHARE`;
         if (!grants.length) throw new ForbiddenError('Ground report review permission is required.');
         const replacement = await tx.groundReport.findFirst({
           where: { responseToId: id, submittedPhotoCount: { gt: 0 } },

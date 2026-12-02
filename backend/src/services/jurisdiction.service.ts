@@ -45,10 +45,10 @@ export async function lockStaffGrant(
   const role = staffRole(user);
   if (!role || !jurisdiction) throw new NotFoundError();
   const current = await tx.$queryRaw<{ userId: string }[]>`
-    SELECT userId FROM staff_jurisdiction_grants
-    WHERE userId = ${user.id} AND role = ${role} AND jurisdictionKey = ${jurisdiction}
-      AND permission = ${permission} AND revokedAt IS NULL
-      AND validFrom <= UTC_TIMESTAMP(3) AND expiresAt > UTC_TIMESTAMP(3)
+    SELECT "userId" FROM "staff_jurisdiction_grants"
+    WHERE "userId" = ${user.id} AND "role" = ${role}::"JurisdictionStaffRole" AND "jurisdictionKey" = ${jurisdiction}
+      AND "permission" = ${permission}::"JurisdictionPermission" AND "revokedAt" IS NULL
+      AND "validFrom" <= NOW() AND "expiresAt" > NOW()
     FOR SHARE
   `;
   if (!current.length) {

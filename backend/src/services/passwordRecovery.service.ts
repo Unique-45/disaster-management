@@ -9,8 +9,8 @@ const digest = (token: string) => createHash('sha256').update(token).digest();
 async function lockEligibleCitizen(tx: Prisma.TransactionClient, userId: string) {
   // Serialize requests, consumption and credential changes with session issuance.
   const [user] = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM users WHERE id = ${userId} AND role = 'CITIZEN'
-      AND isActive = 1 AND accountLifecycleState IS NULL FOR UPDATE
+    SELECT "id" FROM "users" WHERE "id" = ${userId} AND "role" = 'CITIZEN'::"UserRole"
+      AND "isActive" = true AND "accountLifecycleState" IS NULL FOR UPDATE
   `;
   if (!user) return null;
   const credential = await tx.userCredential.findUnique({ where: { userId },
@@ -19,7 +19,7 @@ async function lockEligibleCitizen(tx: Prisma.TransactionClient, userId: string)
 }
 
 async function databaseTime(tx: Prisma.TransactionClient) {
-  const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT UTC_TIMESTAMP(3) AS now`;
+  const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT NOW() AS now`;
   return clock.now;
 }
 

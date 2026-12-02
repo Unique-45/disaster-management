@@ -1,5 +1,5 @@
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -131,9 +131,9 @@ enum AuthAbuseScope {
 
 model AuthAbuseBucket {
   scope     AuthAbuseScope
-  keyDigest Bytes          @db.Binary(32)
+  keyDigest Bytes         
   events    Json
-  expiresAt DateTime       @db.DateTime(3)
+  expiresAt DateTime       @db.Timestamptz(3)
 
   @@id([scope, keyDigest])
   @@index([expiresAt])
@@ -195,8 +195,8 @@ model AuthSession {
   userId    String
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   role      UserRole
-  expiresAt DateTime  @db.DateTime(3)
-  revokedAt DateTime? @db.DateTime(3)
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
   createdAt DateTime  @default(now())
 
   refreshTokens CitizenRefreshToken[]
@@ -209,11 +209,11 @@ model UserCredential {
   userId          String    @id @db.VarChar(191)
   user            User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   emailAddress    String    @db.VarChar(254)
-  emailLookupKey  Bytes     @unique @db.VarBinary(254)
+  emailLookupKey  Bytes     @unique
   passwordHash    String?   @db.VarChar(255)
-  emailVerifiedAt DateTime? @db.DateTime(3)
-  createdAt       DateTime  @default(now()) @db.DateTime(3)
-  updatedAt       DateTime  @updatedAt @db.DateTime(3)
+  emailVerifiedAt DateTime? @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
 
   verificationChallenge EmailVerificationChallenge?
   passwordRecovery CitizenPasswordRecovery?
@@ -224,8 +224,8 @@ model UserCredential {
 model EmailVerificationChallenge {
   userId      String         @id @db.VarChar(191)
   credential  UserCredential @relation(fields: [userId], references: [userId], onDelete: Cascade, onUpdate: Cascade)
-  tokenDigest Bytes          @unique @db.Binary(32)
-  expiresAt   DateTime       @db.DateTime(3)
+  tokenDigest Bytes          @unique
+  expiresAt   DateTime       @db.Timestamptz(3)
 
   @@map("email_verification_challenges")
 }
@@ -278,7 +278,7 @@ model IncidentFollowup {
   submissionId String         @db.VarChar(36)
   authorId     String
   message      String         @db.VarChar(1000)
-  receivedAt   DateTime       @default(now()) @db.DateTime(3)
+  receivedAt   DateTime       @default(now()) @db.Timestamptz(3)
   incident     IncidentReport @relation(fields: [incidentId], references: [id], onDelete: Cascade)
   author       User           @relation(fields: [authorId], references: [id], onDelete: Restrict)
 
@@ -489,7 +489,7 @@ model CommunityMatch {
 model CommunityMatchEvent {
   reviewerId String?
   reviewer User? @relation("communityEvidenceReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
-  protectedEvidence Bytes? @db.Blob
+  protectedEvidence Bytes?
   id        String          @id @default(uuid())
   matchId   String
   actorId   String
@@ -521,7 +521,7 @@ model CommunityReward {
   correction CommunityReward? @relation("rewardCorrection")
   policyChangeId Int?
   policyChange GroundRewardPolicyChange? @relation(fields:[policyChangeId],references:[id],onDelete:Restrict)
-  policyEffectiveAt DateTime? @db.DateTime(3)
+  policyEffectiveAt DateTime? @db.Timestamptz(3)
   userId     String
   reviewerId String
   citizenReason String?        @db.VarChar(500)
@@ -603,7 +603,7 @@ model GroundAssessmentRun {
   report GroundReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
   generation Int
   attempt Int
-  createdAt DateTime @default(now()) @db.DateTime(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   outcome String @db.VarChar(24)
   result Json?
   @@unique([reportId, generation, attempt])
@@ -629,7 +629,7 @@ model GroundReport {
   longitude            Float?
   locationAccuracyM    Float?
   locationCapturedAt   DateTime?
-  imageJpeg            Bytes?               @db.MediumBlob
+  imageJpeg            Bytes?              
   submittedPhotoCount  Int?
   responseToId         String?
   responseToRevision   Int?
@@ -669,8 +669,8 @@ model GroundReportPhoto {
   sourceHeight     Int
   sourceSha256     String       @db.Char(64)
   derivativeSha256 String       @db.Char(64)
-  sealedOriginal   Bytes?       @db.MediumBlob
-  sealedJpeg       Bytes        @db.MediumBlob
+  sealedOriginal   Bytes?      
+  sealedJpeg       Bytes       
   report           GroundReport @relation(fields: [reportId], references: [id], onDelete: Restrict)
 
   @@id([reportId, position])
@@ -687,8 +687,8 @@ model GroundRewardPolicyChange {
   termsRef String? @db.VarChar(191)
   reconciliationRef String? @db.VarChar(191)
   appealRef String? @db.VarChar(191)
-  effectiveAt DateTime @db.DateTime(3)
-  recordedAt DateTime @default(now()) @db.DateTime(3)
+  effectiveAt DateTime @db.Timestamptz(3)
+  recordedAt DateTime @default(now()) @db.Timestamptz(3)
   entries CommunityReward[]
   @@map("ground_reward_policy_changes")
 }
@@ -802,7 +802,7 @@ model CitizenActivation {
   userId      String   @id @db.VarChar(191)
   adminId     String   @db.VarChar(191)
   requestId   String   @db.VarChar(191)
-  activatedAt DateTime @default(now()) @db.DateTime(3)
+  activatedAt DateTime @default(now()) @db.Timestamptz(3)
   citizen     User     @relation("activatedCitizen", fields: [userId], references: [id], onDelete: Restrict)
   admin       User     @relation("activatingAdmin", fields: [adminId], references: [id], onDelete: Restrict)
 
@@ -811,8 +811,8 @@ model CitizenActivation {
 
 model CitizenPasswordRecovery {
   userId      String         @id @db.VarChar(191)
-  tokenDigest Bytes?         @unique @db.Binary(32)
-  expiresAt   DateTime?      @db.DateTime(3)
+  tokenDigest Bytes?         @unique
+  expiresAt   DateTime?      @db.Timestamptz(3)
   requests    Json
   credential  UserCredential @relation(fields: [userId], references: [userId], onDelete: Cascade, onUpdate: Cascade)
 
@@ -825,10 +825,10 @@ enum RefreshTransport {
 }
 
 model CitizenRefreshToken {
-  digest     Bytes            @id @db.Binary(32)
+  digest     Bytes            @id
   sessionId  String           @db.VarChar(191)
   transport  RefreshTransport
-  consumedAt DateTime?        @db.DateTime(3)
+  consumedAt DateTime?        @db.Timestamptz(3)
   session    AuthSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@index([sessionId])
@@ -839,7 +839,7 @@ model AreaRiskExercise {
   id           String   @id @default(uuid())
   assessedById String
   assessedBy   User     @relation(fields: [assessedById], references: [id], onDelete: Restrict)
-  createdAt    DateTime @default(now()) @db.DateTime(3)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
   result       Json
 
   @@index([createdAt, id])
@@ -855,7 +855,7 @@ model MissingPersonExercise {
   area       String   @db.VarChar(80)
   status     String   @default("SUBMITTED") @db.VarChar(32)
   revision   Int      @default(1)
-  createdAt  DateTime @default(now()) @db.DateTime(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
   reporter   User     @relation(fields: [reporterId], references: [id], onDelete: Restrict)
   team       RescueTeam? @relation(fields: [teamId], references: [id], onDelete: Restrict)
   events     MissingPersonExerciseEvent[]
@@ -866,13 +866,13 @@ model MissingPersonExercise {
 }
 
 model MissingPersonExerciseEvent {
-  protectedReference Bytes? @db.Blob
+  protectedReference Bytes?
   caseId             String
   revision           Int
   actorId            String
   action             String   @db.VarChar(32)
   exerciseReference  String   @db.VarChar(80)
-  createdAt          DateTime @default(now()) @db.DateTime(3)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
   record             MissingPersonExercise @relation(fields: [caseId], references: [id], onDelete: Restrict)
   actor              User @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
@@ -890,7 +890,7 @@ model ReliefExerciseStock {
   unit      String   @db.VarChar(80)
   total     Int
   available Int
-  countedAt DateTime @default(now()) @db.DateTime(3)
+  countedAt DateTime @default(now()) @db.Timestamptz(3)
   owner     User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   cases     ReliefExerciseCase[]
 
@@ -912,10 +912,10 @@ model ReliefExerciseCase {
   area      String   @db.VarChar(80)
   unit      String?  @db.VarChar(80)
   quantity  Int?
-  dueAt     DateTime? @db.DateTime(3)
+  dueAt     DateTime? @db.Timestamptz(3)
   status    String   @default("SUBMITTED") @db.VarChar(32)
   revision  Int      @default(1)
-  createdAt DateTime @default(now()) @db.DateTime(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   owner     User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   stock     ReliefExerciseStock? @relation(fields: [stockId], references: [id], onDelete: Restrict)
   events    ReliefExerciseEvent[]
@@ -931,7 +931,7 @@ model ReliefExerciseEvent {
   actorId   String
   action    String   @db.VarChar(32)
   reference String   @db.VarChar(80)
-  createdAt DateTime @default(now()) @db.DateTime(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
   exercise  ReliefExerciseCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
   actor     User @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
@@ -967,7 +967,7 @@ model CaseDocument {
   category String @db.VarChar(20)
   version Int
   digest String @db.Char(64)
-  envelope Bytes @db.Blob
+  envelope Bytes
   createdAt DateTime @default(now())
   @@unique([caseId, category, version])
   @@map("case_documents")
@@ -1064,9 +1064,9 @@ model StaffJurisdictionGrant {
   role JurisdictionStaffRole
   jurisdictionKey String @db.VarChar(64)
   permission JurisdictionPermission
-  validFrom DateTime @db.DateTime(3)
-  expiresAt DateTime @db.DateTime(3)
-  revokedAt DateTime? @db.DateTime(3)
+  validFrom DateTime @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
 
   @@id([userId, role, jurisdictionKey, permission])
   @@index([jurisdictionKey, permission], map: "staff_grant_scope_idx")
@@ -1077,7 +1077,7 @@ model IncidentLocationAccess {
   id String @id @default(uuid())
   actorId String
   incidentId String
-  accessedAt DateTime @default(now()) @db.DateTime(3)
+  accessedAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([actorId, accessedAt], map: "incident_location_actor_idx")
   @@index([incidentId, accessedAt], map: "incident_location_incident_idx")

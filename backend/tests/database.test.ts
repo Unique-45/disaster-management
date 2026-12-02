@@ -33,7 +33,7 @@ after(() => {
 test('Database configuration loads default or configured DATABASE_URL in test mode', () => {
   const config = loadConfig({ NODE_ENV: 'test', PORT: '3000' });
   assert.equal(typeof config.databaseUrl, 'string');
-  assert.match(config.databaseUrl, /^mysql:\/\//);
+  assert.match(config.databaseUrl, /^postgres(ql)?:\/\//);
 });
 
 test('Database configuration enforces DATABASE_URL in production mode', () => {
@@ -59,7 +59,7 @@ test('Prisma Client initializes with all 8 core models from DATABASE_SCHEMA.md',
 test('Background database failures are logged once without an HTTP request ID or raw details', async (t) => {
   const log = t.mock.method(console, 'error', () => {});
   const query = t.mock.fn(async () => {
-    throw new Error('mysql://test-user:private-password@private-host/db; sample@example.invalid; SELECT private_column');
+    throw new Error('postgresql://test-user:private-password@private-host/db; sample@example.invalid; SELECT private_column');
   });
   const prisma = { $queryRaw: query } as unknown as Pick<PrismaClient, '$queryRaw'>;
 
@@ -94,16 +94,29 @@ const a4Migration = migrationFixture('2_add_registration_state_and_auth_abuse');
 const appliedMigration = initialMigration.record;
 const migratedHistory = [appliedMigration, credentialMigration.record];
 
+function mapPgType(rawType: string): { dataType: string; udtName: string; characterLength: bigint | null } {
+  const varcharMatch = rawType.match(/^VARCHAR\((\d+)\)$/);
+  if (varcharMatch) return { dataType: 'character varying', udtName: 'varchar', characterLength: BigInt(varcharMatch[1]) };
+  if (rawType === 'TEXT') return { dataType: 'text', udtName: 'text', characterLength: null };
+  if (rawType === 'DOUBLE PRECISION') return { dataType: 'double precision', udtName: 'float8', characterLength: null };
+  if (rawType === 'INTEGER') return { dataType: 'integer', udtName: 'int4', characterLength: null };
+  if (rawType === 'BOOLEAN') return { dataType: 'boolean', udtName: 'bool', characterLength: null };
+  if (rawType === 'BYTEA') return { dataType: 'bytea', udtName: 'bytea', characterLength: null };
+  if (rawType === 'JSONB') return { dataType: 'jsonb', udtName: 'jsonb', characterLength: null };
+  if (rawType.startsWith('TIMESTAMPTZ(')) return { dataType: 'timestamp with time zone', udtName: 'timestamptz', characterLength: null };
+  if (rawType.startsWith('TIMESTAMP(')) return { dataType: 'timestamp without time zone', udtName: 'timestamp', characterLength: null };
+  const enumMatch = rawType.match(/^"([A-Za-z0-9_]+)"$/);
+  if (enumMatch) return { dataType: 'USER-DEFINED', udtName: enumMatch[1], characterLength: null };
+  return { dataType: rawType.toLowerCase(), udtName: rawType.toLowerCase(), characterLength: null };
+}
+
 function columnsFromMigration(sql: string) {
-  return [...sql.matchAll(/CREATE TABLE `(\w+)` \(\n([\s\S]*?)\n\)/g)]
-    .flatMap(([, tableName, definition]) => [...definition.matchAll(/^    `(\w+)` ([A-Z]+)(?:\((\d+)\))?[^\n]*/gm)]
-      .map(([line, columnName, type, length]) => ({
+  return [...sql.matchAll(/CREATE TABLE "(\w+)" \(\n([\s\S]*?)\n\);/g)]
+    .flatMap(([, tableName, definition]) => [...definition.matchAll(/^    "(\w+)" (DOUBLE PRECISION|[A-Z]+(?:\(\d+\))?|"[A-Za-z0-9_]+")[^\n]*/gm)]
+      .map(([line, columnName, rawType]) => ({
         tableName,
         columnName,
-        dataType: type.toLowerCase(),
-        columnType: length ? `${type.toLowerCase()}(${length})` : type.toLowerCase(),
-        characterLength: type === 'VARCHAR' ? BigInt(length) : null,
-        characterSet: type === 'VARCHAR' ? 'utf8mb4' : null,
+        ...mapPgType(rawType),
         nullable: line.includes('NOT NULL') ? 'NO' : 'YES'
       })));
 }
@@ -111,10 +124,10 @@ function columnsFromMigration(sql: string) {
 const schemaColumns = columnsFromMigration(initialMigration.sql);
 const migratedColumns = [...schemaColumns, ...columnsFromMigration(credentialMigration.sql)];
 const credentialIndexes = [
-  { tableName: 'user_credentials', columnName: 'userId', indexName: 'PRIMARY' },
-  { tableName: 'user_credentials', columnName: 'emailLookupKey', indexName: 'email_key' },
-  { tableName: 'email_verification_challenges', columnName: 'userId', indexName: 'PRIMARY' },
-  { tableName: 'email_verification_challenges', columnName: 'tokenDigest', indexName: 'digest_key' }
+  { tableName: 'user_credentials', columnName: 'userId', indexName: 'user_credentials_pkey', isPrimary: true },
+  { tableName: 'user_credentials', columnName: 'emailLookupKey', indexName: 'user_credentials_emailLookupKey_key', isPrimary: false },
+  { tableName: 'email_verification_challenges', columnName: 'userId', indexName: 'email_verification_challenges_pkey', isPrimary: true },
+  { tableName: 'email_verification_challenges', columnName: 'tokenDigest', indexName: 'email_verification_challenges_tokenDigest_key', isPrimary: false }
 ];
 const credentialForeignKeys = [
   { tableName: 'user_credentials', columnName: 'userId', referencedTable: 'users', referencedColumn: 'id', deleteRule: 'RESTRICT' },
@@ -129,30 +142,31 @@ function readinessFixture(overrides: Partial<Record<Probe, () => unknown[] | Pro
     connection: () => [{ reachable: 1n }],
     migrations: () => [appliedMigration],
     columns: () => schemaColumns,
-    unique: () => [{ INDEX_NAME: 'incident_reports_clientSubmissionId_key' }],
-    foreignKey: () => [{ CONSTRAINT_NAME: 'incident_status_history_incidentId_fkey' }],
+    unique: () => [{ indexName: 'incident_reports_clientSubmissionId_key' }],
+    foreignKey: () => [{ constraintName: 'incident_status_history_incidentId_fkey' }],
     credentialIndexes: () => credentialIndexes,
     credentialForeignKeys: () => credentialForeignKeys,
     a4Indexes: () => [
-      { indexName: 'PRIMARY', columnsInOrder: 'scope,keyDigest', nonUnique: 0 },
-      { indexName: 'expiry', columnsInOrder: 'expiresAt', nonUnique: 1 }
+      { indexName: 'auth_abuse_buckets_pkey', isPrimary: true, columnsInOrder: 'scope,keyDigest', nonUnique: false },
+      { indexName: 'auth_abuse_buckets_expiresAt_idx', isPrimary: false, columnsInOrder: 'expiresAt', nonUnique: true }
     ],
     a4Checks: () => [
       { tableName: 'users', checkName: 'users_account_lifecycle_check' },
+      { tableName: 'auth_abuse_buckets', checkName: 'auth_abuse_buckets_keyDigest_len_check' },
       { tableName: 'auth_abuse_buckets', checkName: 'auth_abuse_buckets_events_check' }
     ],
     ...overrides
   };
   const queryNames = [
-    ['AS reachable', 'connection'],
-    ['FROM _prisma_migrations', 'migrations'],
-    ['FROM INFORMATION_SCHEMA.COLUMNS', 'columns'],
-    ['MIN(COLUMN_NAME)', 'credentialIndexes'],
-    ['MIN(k.REFERENCED_TABLE_NAME)', 'credentialForeignKeys'],
-    ['AS columnsInOrder', 'a4Indexes'],
-    ['AS checkName', 'a4Checks'],
-    ['FROM INFORMATION_SCHEMA.STATISTICS', 'unique'],
-    ['FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE', 'foreignKey']
+    ["set_config('statement_timeout', '250ms', true)", 'connection'],
+    ['FROM "_prisma_migrations"', 'migrations'],
+    ['FROM information_schema.columns', 'columns'],
+    ['bool_or(ix.indisprimary)', 'credentialIndexes'],
+    ["cl.relname IN ('user_credentials'", 'credentialForeignKeys'],
+    ['AS "columnsInOrder"', 'a4Indexes'],
+    ['AS "checkName"', 'a4Checks'],
+    ["t.relname = 'incident_reports'", 'unique'],
+    ["cl.relname = 'incident_status_history'", 'foreignKey']
   ] as const;
   const prisma = {
     async $transaction(callback: (db: Prisma.TransactionClient) => Promise<boolean>, options: unknown) {
@@ -160,9 +174,8 @@ function readinessFixture(overrides: Partial<Record<Probe, () => unknown[] | Pro
       return callback({
         async $queryRaw(sql: TemplateStringsArray) {
           const query = sql.join('');
-          assert.match(query, /MAX_EXECUTION_TIME\(250\)/);
           const match = queryNames.find(([signature]) => query.includes(signature));
-          assert.ok(match, 'unexpected readiness query');
+          assert.ok(match, `unexpected readiness query: ${query.slice(0, 80)}`);
           const [, name] = match;
           calls.push(name);
           return responses[name]();
@@ -182,12 +195,15 @@ test('Readiness requires connectivity, the repository checksum, the schema and t
 const migrated = { migrations: () => migratedHistory, columns: () => migratedColumns };
 
 test('Readiness requires the exact A4 migration and abuse controls when A4 is requested', async () => {
-  const columns = [...migratedColumns, ...columnsFromMigration(a4Migration.sql).map(column => column.columnName === 'scope'
-    ? { ...column, columnType: "enum('REGISTRATION_SOURCE','VERIFICATION_MAILBOX')" } : column),
-    { tableName: 'users', columnName: 'accountLifecycleState', dataType: 'enum', nullable: 'YES',
-      columnType: "enum('PENDING_EMAIL_VERIFICATION','VERIFIED_AWAITING_ACTIVATION','ADMIN_DEACTIVATED')" }];
-  const a4 = { migrations: () => [...migratedHistory, a4Migration.record],
-    columns: () => columns.map(column => ({ ...column, engine: 'InnoDB' })) };
+  const columns = [
+    ...migratedColumns,
+    ...columnsFromMigration(a4Migration.sql),
+    { tableName: 'users', columnName: 'accountLifecycleState', dataType: 'USER-DEFINED', udtName: 'AccountLifecycleState', characterLength: null, nullable: 'YES' }
+  ];
+  const a4 = {
+    migrations: () => [...migratedHistory, a4Migration.record],
+    columns: () => columns
+  };
   const probe = (overrides: Parameters<typeof readinessFixture>[0]) =>
     createReadinessCheck(() => readinessFixture(overrides).prisma, undefined, true)();
   assert.equal(await probe(a4), true);
@@ -195,8 +211,11 @@ test('Readiness requires the exact A4 migration and abuse controls when A4 is re
   assert.equal(await probe({ ...a4, migrations: () => [...migratedHistory, { ...a4Migration.record, checksum: '0'.repeat(64) }] }), false);
   assert.equal(await probe({ ...a4, a4Indexes: () => [] }), false);
   assert.equal(await probe({ ...a4, a4Checks: () => [] }), false);
-  assert.equal(await probe({ ...a4, columns: () => a4.columns().map(column => column.tableName === 'auth_abuse_buckets'
-    ? { ...column, engine: 'MyISAM' } : column) }), false);
+  assert.equal(await probe({
+    ...a4,
+    columns: () => columns.map(column => column.tableName === 'auth_abuse_buckets' && column.columnName === 'events'
+      ? { ...column, dataType: 'text', udtName: 'text' } : column)
+  }), false);
 });
 
 test('Readiness accepts the credential migration and checks both credential table constraints', async () => {
@@ -212,7 +231,7 @@ const failureCases: {
 }[] = [
   {
     name: 'connection fails with a raw database error',
-    overrides: { connection: () => { throw new Error('mysql://synthetic:private@example.invalid'); } },
+    overrides: { connection: () => { throw new Error('postgresql://synthetic:private@example.invalid'); } },
     lastQuery: 'connection'
   },
   {
@@ -282,12 +301,6 @@ const failureCases: {
       column.columnName === 'photoReference' ? { ...column, characterLength: 190n } : column) },
     lastQuery: 'columns'
   },
-  {
-    name: 'photoReference cannot store supplementary Unicode code points',
-    overrides: { columns: () => schemaColumns.map(column =>
-      column.columnName === 'photoReference' ? { ...column, characterSet: 'utf8mb3' } : column) },
-    lastQuery: 'columns'
-  },
   { name: 'submission ID uniqueness is missing', overrides: { unique: () => [] }, lastQuery: 'unique' },
   { name: 'incident history foreign key is missing', overrides: { foreignKey: () => [] }, lastQuery: 'foreignKey' },
   {
@@ -300,9 +313,9 @@ const failureCases: {
     lastQuery: 'columns'
   },
   {
-    name: 'the migrated token digest is not fixed-width binary',
+    name: 'the migrated token digest is not binary bytea',
     overrides: { ...migrated, columns: () => migratedColumns.map(column =>
-      column.columnName === 'tokenDigest' ? { ...column, columnType: 'varbinary(32)' } : column) },
+      column.columnName === 'tokenDigest' ? { ...column, dataType: 'text', udtName: 'text' } : column) },
     lastQuery: 'columns'
   },
   {
@@ -319,7 +332,7 @@ const failureCases: {
   {
     name: 'the migrated challenge table lacks a userId primary key',
     overrides: { ...migrated, credentialIndexes: () => credentialIndexes.filter(index =>
-      index.tableName !== 'email_verification_challenges' || index.indexName !== 'PRIMARY') },
+      index.tableName !== 'email_verification_challenges' || !index.isPrimary) },
     lastQuery: 'credentialIndexes'
   },
   {

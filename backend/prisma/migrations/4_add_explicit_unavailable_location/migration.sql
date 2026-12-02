@@ -1,5 +1,6 @@
-ALTER TABLE `incident_reports`
-  MODIFY `latitude` DOUBLE NULL,
-  MODIFY `longitude` DOUBLE NULL,
-  MODIFY `locationSource` ENUM('GPS', 'USER_PIN', 'LAST_KNOWN', 'LOCATION_UNAVAILABLE') NULL,
-  ADD COLUMN `locationAccuracyMeters` DOUBLE NULL;
+ALTER TYPE "LocationSource" ADD VALUE IF NOT EXISTS 'LOCATION_UNAVAILABLE';
+
+ALTER TABLE "incident_reports"
+  ALTER COLUMN "latitude" DROP NOT NULL,
+  ALTER COLUMN "longitude" DROP NOT NULL,
+  ADD COLUMN "locationAccuracyMeters" DOUBLE PRECISION;

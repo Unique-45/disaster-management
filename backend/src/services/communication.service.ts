@@ -67,7 +67,7 @@ export async function processCommunication(db: PrismaClient, now = new Date()) {
   },
     orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }], take: 25, select: { id: true } });
   for (const { id } of candidates) await db.$transaction(async tx => {
-    await tx.$queryRaw`SELECT id FROM communication_events WHERE id = ${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "communication_events" WHERE "id" = ${id} FOR UPDATE`;
     const event = await tx.communicationEvent.findUnique({ where: { id }, include: { assignment: true, warning:true, sourceIncident: { select: { jurisdictionKey: true } } } });
     if (!event || event.processedAt) return;
     const team = event.assignment && active.some(s => s === event.assignment!.status) ? event.assignment.rescueTeamId : undefined;
@@ -119,8 +119,8 @@ export async function processPush(db: PrismaClient, provider: ExercisePushProvid
     take: 50, select: { id: true, bindingId: true } });
   for (const { id, bindingId } of jobs) await db.$transaction(async tx => {
     // Rotation and revocation acquire the binding before cancelling its attempts.
-    await tx.$queryRaw`SELECT id FROM push_bindings WHERE id = ${bindingId} FOR UPDATE`;
-    await tx.$queryRaw`SELECT id FROM push_attempts WHERE id = ${id} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "push_bindings" WHERE "id" = ${bindingId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "push_attempts" WHERE "id" = ${id} FOR UPDATE`;
     const job = await tx.pushAttempt.findUnique({ where: { id }, include: {
       binding: { include: { session: { include: { user: true } } } },
       notification: { include: { communication: true, event: { include: { incident: { select: { status: true } } } } } }

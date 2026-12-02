@@ -19,7 +19,7 @@ export async function rotateCitizenRefresh(db: PrismaClient, secret: string, tra
   if (!reference || (expectedSessionId && reference.sessionId !== expectedSessionId)) throw new UnauthorizedError('Session unavailable.');
   return db.$transaction(async tx => {
     const { sessionId } = reference;
-    const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM auth_sessions WHERE id = ${sessionId} FOR UPDATE`;
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "auth_sessions" WHERE "id" = ${sessionId} FOR UPDATE`;
     if (!locked) throw new UnauthorizedError('Session unavailable.');
     const now = new Date();
     const session = await tx.authSession.findFirst({
@@ -57,7 +57,7 @@ export async function endCitizenSession(db: PrismaClient, secret: string, transp
   const { sessionId } = reference;
   if (expectedSessionId && sessionId !== expectedSessionId) throw new UnauthorizedError('Session unavailable.');
   await db.$transaction(async tx => {
-    const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM auth_sessions WHERE id = ${sessionId} FOR UPDATE`;
+    const [locked] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "auth_sessions" WHERE "id" = ${sessionId} FOR UPDATE`;
     if (!locked) return;
     const token = await tx.citizenRefreshToken.findUnique({ where: { digest }, select: { consumedAt: true } });
     if (!token) return;

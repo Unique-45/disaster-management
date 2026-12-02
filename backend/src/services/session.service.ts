@@ -34,12 +34,12 @@ export async function login(prisma: PrismaClient, email: string, password: strin
   const digest = createHmac('sha256', loadConfig().jwtSecret).update('login-mailbox\0').update(mailbox).digest();
   const outcome = await prisma.$transaction(async tx => {
     await tx.$executeRaw`
-      INSERT INTO auth_abuse_buckets (scope, keyDigest, events, expiresAt)
-      VALUES ('LOGIN_MAILBOX', ${digest}, JSON_ARRAY(), UTC_TIMESTAMP(3))
-      ON DUPLICATE KEY UPDATE events = events
+      INSERT INTO "auth_abuse_buckets" ("scope", "keyDigest", "events", "expiresAt")
+      VALUES ('LOGIN_MAILBOX'::"AuthAbuseScope", ${digest}, '[]'::jsonb, NOW())
+      ON CONFLICT ("scope", "keyDigest") DO NOTHING
     `;
     const [bucket] = await tx.$queryRaw<{ events: number[] }[]>`
-      SELECT events FROM auth_abuse_buckets WHERE scope = 'LOGIN_MAILBOX' AND keyDigest = ${digest} FOR UPDATE
+      SELECT "events" FROM "auth_abuse_buckets" WHERE "scope" = 'LOGIN_MAILBOX'::"AuthAbuseScope" AND "keyDigest" = ${digest} FOR UPDATE
     `;
     const now = new Date();
     const failures = bucket.events.filter(time => time > now.getTime() - failureWindowMs);
@@ -48,7 +48,7 @@ export async function login(prisma: PrismaClient, email: string, password: strin
     const credential = await tx.userCredential.findUnique({ where: { emailLookupKey: mailbox } });
     const matches = await verifyPassword(password, credential?.passwordHash ?? dummyHash);
     if (credential && matches) {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${credential.userId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${credential.userId} FOR UPDATE`;
       const account = await tx.user.findUnique({
         where: { id: credential.userId },
         include: { credential: true, rescueTeam: { select: { isActive: true } } }
@@ -83,9 +83,9 @@ export async function login(prisma: PrismaClient, email: string, password: strin
     console.info(JSON.stringify({ event: 'credential_login_rejected', surface }));
     failures.push(now.getTime());
     await tx.$executeRaw`
-      UPDATE auth_abuse_buckets SET events = CAST(${JSON.stringify(failures)} AS JSON),
-        expiresAt = ${new Date(now.getTime() + failureWindowMs)}
-      WHERE scope = 'LOGIN_MAILBOX' AND keyDigest = ${digest}
+      UPDATE "auth_abuse_buckets" SET "events" = ${JSON.stringify(failures)}::jsonb,
+        "expiresAt" = ${new Date(now.getTime() + failureWindowMs)}
+      WHERE "scope" = 'LOGIN_MAILBOX'::"AuthAbuseScope" AND "keyDigest" = ${digest}
     `;
     return { error: new UnauthorizedError('Email or password could not be verified.') };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted, timeout: 15_000 });

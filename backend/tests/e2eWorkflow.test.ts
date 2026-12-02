@@ -97,7 +97,7 @@ function createStatefulE2EPrisma() {
   const tx: any = {
     $executeRaw: async (strings: TemplateStringsArray, ...values: any[]) => {
       const sql = strings.join(' ');
-      if (sql.includes('INSERT INTO nearby_positions')) {
+      if (sql.includes('INSERT INTO "nearby_positions"') || sql.includes('INSERT INTO nearby_positions')) {
         const [userId, latitude, longitude, accuracyMeters, capturedAt, expiresAt] = values;
         const existing = nearbyPositions.find(p => p.userId === userId);
         const row = {

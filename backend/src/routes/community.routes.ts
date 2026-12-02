@@ -50,7 +50,7 @@ function publicListing<T extends { incidentId: string | null }>(item: T, admin: 
 }
 
 function lockedMatch(client: Prisma.TransactionClient, id: string) {
-  return client.$queryRaw`SELECT id FROM community_matches WHERE id = ${id} FOR UPDATE`;
+  return client.$queryRaw`SELECT "id" FROM "community_matches" WHERE "id" = ${id} FOR UPDATE`;
 }
 
 function matchTransition(action: z.infer<typeof transitionInput>['action']) {
@@ -86,7 +86,7 @@ export function createCommunityRouter(prisma?: PrismaClient) {
     const { incidentId: ownerIncidentId, nearbyNotificationId, clientSubmissionId, ...input } = parse(listingInput, req.body);
     const ownerId = req.user!.id;
     const result = await db().$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${ownerId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${ownerId} FOR UPDATE`;
       const notification = nearbyNotificationId ? await tx.nearbyNotification.findFirst({
         where: { id: nearbyNotificationId, recipientId: ownerId },
         select: {
@@ -144,8 +144,8 @@ export function createCommunityRouter(prisma?: PrismaClient) {
     const dbClient = db();
     const result = await dbClient.$transaction(async tx => {
       const [first, second] = [input.requestId, input.offerId].sort();
-      await tx.$queryRaw`SELECT id FROM community_listings WHERE id = ${first} FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM community_listings WHERE id = ${second} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "community_listings" WHERE "id" = ${first} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "community_listings" WHERE "id" = ${second} FOR UPDATE`;
       const request = await tx.communityListing.findUnique({ where: { id: input.requestId } });
       const offer = await tx.communityListing.findUnique({ where: { id: input.offerId } });
       if (!request || !offer || request.kind !== 'REQUEST' || offer.kind !== 'OFFER' ||

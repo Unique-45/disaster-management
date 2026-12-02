@@ -215,7 +215,7 @@ export class RescueAssignmentService {
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${incidentId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "incident_reports" WHERE "id" = ${incidentId} FOR UPDATE`;
       const incident = await tx.incidentReport.findUnique({ where: { id: incidentId } });
       if (!incident) throw new NotFoundError('Incident not found.');
       await lockStaffGrant(tx, user, incident.jurisdictionKey, 'ASSIGN');
@@ -399,7 +399,7 @@ export class RescueAssignmentService {
       throw new ForbiddenError('Only the assigned team can record acknowledgement and field progress.');
     }
     const outcome = await this.prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${target.incidentId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "incident_reports" WHERE "id" = ${target.incidentId} FOR UPDATE`;
       const assignment = await tx.rescueAssignment.findFirst({
         where: { id, ...await this.assignmentScope(user) }, include: { incident: true }
       });

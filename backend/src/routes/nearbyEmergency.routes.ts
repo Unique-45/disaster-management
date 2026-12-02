@@ -53,15 +53,14 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
     const userId = req.user!.id;
     const expiresAt = new Date(Math.min(input.capturedAt.getTime(), now) + positionLeaseMs);
     await db().$executeRaw`
-      INSERT INTO nearby_positions (userId, latitude, longitude, accuracyMeters, capturedAt, expiresAt)
+      INSERT INTO "nearby_positions" ("userId", "latitude", "longitude", "accuracyMeters", "capturedAt", "expiresAt")
       VALUES (${userId}, ${input.latitude}, ${input.longitude}, ${input.accuracyMeters}, ${input.capturedAt}, ${expiresAt})
-      AS new_position
-      ON DUPLICATE KEY UPDATE
-        latitude = IF(new_position.capturedAt >= nearby_positions.capturedAt, new_position.latitude, nearby_positions.latitude),
-        longitude = IF(new_position.capturedAt >= nearby_positions.capturedAt, new_position.longitude, nearby_positions.longitude),
-        accuracyMeters = IF(new_position.capturedAt >= nearby_positions.capturedAt, new_position.accuracyMeters, nearby_positions.accuracyMeters),
-        expiresAt = IF(new_position.capturedAt >= nearby_positions.capturedAt, new_position.expiresAt, nearby_positions.expiresAt),
-        capturedAt = GREATEST(new_position.capturedAt, nearby_positions.capturedAt)
+      ON CONFLICT ("userId") DO UPDATE SET
+        "latitude" = CASE WHEN EXCLUDED."capturedAt" >= "nearby_positions"."capturedAt" THEN EXCLUDED."latitude" ELSE "nearby_positions"."latitude" END,
+        "longitude" = CASE WHEN EXCLUDED."capturedAt" >= "nearby_positions"."capturedAt" THEN EXCLUDED."longitude" ELSE "nearby_positions"."longitude" END,
+        "accuracyMeters" = CASE WHEN EXCLUDED."capturedAt" >= "nearby_positions"."capturedAt" THEN EXCLUDED."accuracyMeters" ELSE "nearby_positions"."accuracyMeters" END,
+        "expiresAt" = CASE WHEN EXCLUDED."capturedAt" >= "nearby_positions"."capturedAt" THEN EXCLUDED."expiresAt" ELSE "nearby_positions"."expiresAt" END,
+        "capturedAt" = GREATEST(EXCLUDED."capturedAt", "nearby_positions"."capturedAt")
     `;
     realtimeHub.publish({
       type: 'location.citizen',
@@ -130,7 +129,7 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
       });
       if (!own?.event || !own.incidentId) throw new NotFoundError('Notification was not found.');
       const [incident] = await tx.$queryRaw<{ status: IncidentStatus }[]>`
-        SELECT status FROM incident_reports WHERE id = ${own.incidentId} FOR UPDATE
+        SELECT "status" FROM "incident_reports" WHERE "id" = ${own.incidentId} FOR UPDATE
       `;
       const now = new Date();
       if (own.response === response) return { response, respondedAt: own.respondedAt };

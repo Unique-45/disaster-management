@@ -435,7 +435,7 @@ function mockChallengeConsumption(t: TestContext, {
     let pendingLifecycle: AccountLifecycleState | undefined;
     const tx = {
       $queryRaw: async (sql: TemplateStringsArray, id: string) => {
-        assert.match(sql.join(''), /FROM users WHERE id = .*FOR UPDATE/);
+        assert.match(sql.join(''), /FROM "?users"? WHERE "?id"? = .*FOR UPDATE/);
         assert.equal(id, userId);
         return [db.account];
       },
@@ -676,7 +676,7 @@ test('Auth: Production environment rejects weak or default JWT secret', () => {
     () => loadConfig({
       NODE_ENV: 'production',
       PORT: '3000',
-      DATABASE_URL: 'mysql://user:pass@localhost:3306/db',
+      DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
       JWT_SECRET: 'too-short'
     }),
     /JWT_SECRET must be at least 32 characters long in production mode/
@@ -686,7 +686,7 @@ test('Auth: Production environment rejects weak or default JWT secret', () => {
     () => loadConfig({
       NODE_ENV: 'production',
       PORT: '3000',
-      DATABASE_URL: 'mysql://user:pass@localhost:3306/db',
+      DATABASE_URL: 'postgresql://user:pass@localhost:5432/db',
       JWT_SECRET: 'dev-secret-key-disaster-management-2026'
     }),
     /cannot be a default development secret/

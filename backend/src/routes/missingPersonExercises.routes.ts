@@ -71,7 +71,7 @@ export function createMissingPersonExercisesRouter(prisma?: PrismaClient) {
     const user = req.user!;
     const id = parse(uuid, req.params.id);
     const item = await db().$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM missing_person_exercises WHERE id = ${id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "missing_person_exercises" WHERE "id" = ${id} FOR UPDATE`;
       const record = await tx.missingPersonExercise.findFirst({
         where: { AND: [scope(user), { id }] }, select: { ...publicFields, events: {
           select: { action: true, revision: true, createdAt: true, actorId: user.role === 'ADMIN',
@@ -100,7 +100,7 @@ export function createMissingPersonExercisesRouter(prisma?: PrismaClient) {
     const input = parse(intake, req.body);
     const reporterId = req.user!.id;
     const item = await db().$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${reporterId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${reporterId} FOR UPDATE`;
       const existing = await tx.missingPersonExercise.findFirst({
         where: { reporterId, id: input.id }, select: publicFields
       });

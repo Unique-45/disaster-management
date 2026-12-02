@@ -61,7 +61,7 @@ const dummyHash = `$argon2id$v=19$m=65536,t=3,p=4$${'A'.repeat(22)}$${'A'.repeat
 async function lockUserState(tx: Prisma.TransactionClient, userId: string) {
   // The historical schema has no lifecycle column. Preserve its existing A3 behavior.
   const [user] = await tx.$queryRaw<Array<{ accountLifecycleState?: AccountLifecycleState | null }>>`
-    SELECT * FROM users WHERE id = ${userId} FOR UPDATE
+    SELECT * FROM "users" WHERE "id" = ${userId} FOR UPDATE
   `;
   return user;
 }

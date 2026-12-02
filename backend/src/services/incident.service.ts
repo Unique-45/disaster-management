@@ -133,7 +133,7 @@ export class IncidentService {
     // 2. Insert new incident and audit history in a transaction
     try {
       const result = await this.prisma.$transaction(async (tx) => {
-        if (user) await tx.$queryRaw`SELECT id FROM users WHERE id = ${user.id} FOR UPDATE`;
+        if (user) await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${user.id} FOR UPDATE`;
         const existing = await tx.incidentReport.findUnique({ where: { clientSubmissionId: submissionId } });
         if (existing) return replay(existing);
         if (user && await tx.incidentReport.count({
@@ -222,8 +222,8 @@ export class IncidentService {
     if (user.role !== 'CITIZEN') throw new ForbiddenError();
     return this.prisma.$transaction(async tx => {
       const [incident] = await tx.$queryRaw<{ status: IncidentStatus }[]>`
-        SELECT status FROM incident_reports WHERE id = ${incidentId} AND reporterId = ${user.id}
-          AND reportKind = 'QUICK_SOS' FOR UPDATE`;
+        SELECT "status" FROM "incident_reports" WHERE "id" = ${incidentId} AND "reporterId" = ${user.id}
+          AND "reportKind" = 'QUICK_SOS'::"IncidentReportKind" FOR UPDATE`;
       if (!incident) throw new NotFoundError();
       const existing = await tx.incidentFollowup.findUnique({
         where: { incidentId_submissionId: { incidentId, submissionId } }
@@ -337,13 +337,13 @@ export class IncidentService {
       // Assignment updates use this same incident lock. Check the reviewed evidence after acquiring it.
       if (!exerciseJurisdiction()) {
         const [target] = await tx.$queryRaw<{ jurisdictionKey: string | null }[]>`
-          SELECT jurisdictionKey FROM incident_reports WHERE id = ${incident.id} FOR UPDATE
+          SELECT "jurisdictionKey" FROM "incident_reports" WHERE "id" = ${incident.id} FOR UPDATE
         `;
         await lockStaffGrant(tx, user, target?.jurisdictionKey ?? null, 'REVIEW');
       }
       let decisionReason = input.reason;
       if (input.recommendation) {
-        await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${incident.id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "incident_reports" WHERE "id" = ${incident.id} FOR UPDATE`;
         const [latest, previous] = await tx.rescueAssignment.findMany({
           where: { incidentId: incident.id }, orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }], take: 2
         });
@@ -489,7 +489,7 @@ export class IncidentService {
     if (caller && staffRole(caller) && !exerciseJurisdiction()) {
       return this.prisma.$transaction(async tx => {
         const [target] = await tx.$queryRaw<{ jurisdictionKey: string | null }[]>`
-          SELECT jurisdictionKey FROM incident_reports WHERE id = ${report.id} FOR SHARE
+          SELECT "jurisdictionKey" FROM "incident_reports" WHERE "id" = ${report.id} FOR SHARE
         `;
         await lockStaffGrant(tx, caller, target?.jurisdictionKey ?? null, 'READ');
         const location = await incidentScope(tx, caller, 'LOCATION');

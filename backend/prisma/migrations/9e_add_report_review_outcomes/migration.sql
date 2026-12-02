@@ -1,5 +1,5 @@
--- Append enum values to preserve existing ordinal values and history.
-ALTER TABLE ground_reports MODIFY status ENUM('RECEIVED','VERIFIED','REJECTED','NEEDS_MORE_INFORMATION','UNABLE_TO_VERIFY','CONFIRMED_FALSE') NOT NULL DEFAULT 'RECEIVED';
-ALTER TABLE ground_report_reviews MODIFY status ENUM('RECEIVED','VERIFIED','REJECTED','NEEDS_MORE_INFORMATION','UNABLE_TO_VERIFY','CONFIRMED_FALSE') NOT NULL,
-  ADD COLUMN citizenReason TEXT NULL;
-ALTER TABLE community_rewards ADD COLUMN citizenReason VARCHAR(500) NULL;
+ALTER TYPE "GroundReportStatus" ADD VALUE IF NOT EXISTS 'UNABLE_TO_VERIFY';
+ALTER TYPE "GroundReportStatus" ADD VALUE IF NOT EXISTS 'CONFIRMED_FALSE';
+
+ALTER TABLE "ground_report_reviews" ADD COLUMN "citizenReason" TEXT;
+ALTER TABLE "community_rewards" ADD COLUMN "citizenReason" VARCHAR(500);

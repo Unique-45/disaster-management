@@ -46,7 +46,15 @@ export class AuthAbuseService {
 
   async cleanup(prisma: Pick<PrismaClient, '$executeRaw'>): Promise<void> {
     // The predicate is evaluated again under the delete lock if another transaction refreshed the row.
-    await prisma.$executeRaw`DELETE FROM auth_abuse_buckets WHERE expiresAt <= UTC_TIMESTAMP(3) ORDER BY expiresAt LIMIT 32`;
+    await prisma.$executeRaw`
+      DELETE FROM "auth_abuse_buckets"
+      WHERE ctid IN (
+        SELECT ctid FROM "auth_abuse_buckets"
+        WHERE "expiresAt" <= NOW()
+        ORDER BY "expiresAt"
+        LIMIT 32
+      )
+    `;
   }
 
   private record(tx: Prisma.TransactionClient, scope: 'REGISTRATION_SOURCE', identity: string): Promise<boolean>;
@@ -55,21 +63,21 @@ export class AuthAbuseService {
     const digest = createHmac('sha256', this.key).update(scope).update('\0').update(identity).digest();
     // The unique-key upsert serializes first use as well as subsequent updates.
     await tx.$executeRaw`
-      INSERT INTO auth_abuse_buckets (scope, keyDigest, events, expiresAt)
-      VALUES (${scope}, ${digest}, JSON_ARRAY(), UTC_TIMESTAMP(3))
-      ON DUPLICATE KEY UPDATE events = events
+      INSERT INTO "auth_abuse_buckets" ("scope", "keyDigest", "events", "expiresAt")
+      VALUES (${scope}::"AuthAbuseScope", ${digest}, '[]'::jsonb, NOW())
+      ON CONFLICT ("scope", "keyDigest") DO NOTHING
     `;
     const [bucket] = await tx.$queryRaw<{ events: unknown; nowMs: bigint }[]>`
-      SELECT events, CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS SIGNED) AS nowMs
-      FROM auth_abuse_buckets WHERE scope = ${scope} AND keyDigest = ${digest} FOR UPDATE
+      SELECT "events", FLOOR(EXTRACT(EPOCH FROM NOW()) * 1000)::bigint AS "nowMs"
+      FROM "auth_abuse_buckets" WHERE "scope" = ${scope}::"AuthAbuseScope" AND "keyDigest" = ${digest} FOR UPDATE
     `;
     if (!bucket || !Array.isArray(bucket.events)) throw new Error('Missing authentication abuse bucket state');
     const nowMs = Number(bucket.nowMs);
     const decision = evaluateAbuseWindow(scope, bucket.events, nowMs);
     if (scope === 'VERIFICATION_MAILBOX' && !decision.allowed) return null;
     await tx.$executeRaw`
-      UPDATE auth_abuse_buckets SET events = CAST(${JSON.stringify(decision.events)} AS JSON), expiresAt = ${decision.expiresAt}
-      WHERE scope = ${scope} AND keyDigest = ${digest}
+      UPDATE "auth_abuse_buckets" SET "events" = ${JSON.stringify(decision.events)}::jsonb, "expiresAt" = ${decision.expiresAt}
+      WHERE "scope" = ${scope}::"AuthAbuseScope" AND "keyDigest" = ${digest}
     `;
     return scope === 'REGISTRATION_SOURCE' ? decision.allowed : new Date(nowMs);
   }

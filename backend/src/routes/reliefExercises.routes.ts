@@ -119,7 +119,7 @@ export function createReliefExercisesRouter(prisma?: PrismaClient) {
     const user = req.user!;
     const id = parse(uuid, req.params.id);
     const item = await db().$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM relief_exercise_cases WHERE id = ${id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "relief_exercise_cases" WHERE "id" = ${id} FOR UPDATE`;
       const reviewer = user.role === 'ADMIN' && Boolean(await tx.caseDelegation.count({
         where: activeGrant(id, 'REVIEWER', user.id)
       }));
@@ -144,7 +144,7 @@ export function createReliefExercisesRouter(prisma?: PrismaClient) {
     const details = input.kind === 'RELIEF' ? { category: input.category, unit: input.unit, quantity: input.quantity }
       : input.kind === 'RECOVERY' ? { incidentId: input.incidentId, dueAt: new Date(input.dueAt) } : {};
     const saved = await db().$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id = ${user.id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${user.id} FOR UPDATE`;
       const prior = await tx.reliefExerciseCase.findFirst({ where: { id, ownerId: user.id },
         select: { ...fields, incidentId: true } });
       if (prior) {
@@ -187,7 +187,7 @@ export function createReliefExercisesRouter(prisma?: PrismaClient) {
     if (user.role !== role) throw new ForbiddenError('This case action is unavailable for your role.');
     if ((input.action === 'RESERVE') !== Boolean(input.stockId)) throw new ValidationError('Provide stock only for reservation.');
     const saved = await db().$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM relief_exercise_cases WHERE id = ${id} FOR UPDATE`;
+      await tx.$queryRaw`SELECT "id" FROM "relief_exercise_cases" WHERE "id" = ${id} FOR UPDATE`;
       const current = await tx.reliefExerciseCase.findFirst({ where: { AND: [{ id }, scope(user)] } });
       if (!current) throw new NotFoundError('Exercise case not found.');
       if (current.revision !== input.revision || current.status !== from || current.kind !== kind) {

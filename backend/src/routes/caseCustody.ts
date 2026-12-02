@@ -63,7 +63,7 @@ export function caseCustodyRouter(db: () => PrismaClient) {
     const user = req.user!;
     try {
       return await db().$transaction(async tx => {
-        await tx.$queryRaw`SELECT id FROM relief_exercise_cases WHERE id = ${id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "id" FROM "relief_exercise_cases" WHERE "id" = ${id} FOR UPDATE`;
         const item = await tx.reliefExerciseCase.findUnique({ where: { id } });
         if (!item) throw new NotFoundError();
         return operation(tx, item, user);

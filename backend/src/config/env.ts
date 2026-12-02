@@ -45,7 +45,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('NODE_ENV must be development, test, or production');
   }
 
-  const databaseUrl = env.DATABASE_URL || 'mysql://root:password@localhost:3306/disaster_management';
+  const databaseUrl = env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/disaster_management';
 
   if (nodeEnv === 'production' && env.RESQ_LOCAL_DEMO === 'true') {
     throw new Error('RESQ_LOCAL_DEMO is unavailable in production.');

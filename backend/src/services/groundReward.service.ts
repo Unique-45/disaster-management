@@ -43,7 +43,7 @@ function eligibility(
 }
 
 export async function readGroundRewardPolicy(tx: Tx) {
-  const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT UTC_TIMESTAMP(3) AS now`;
+  const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT NOW() AS now`;
   const policy = await tx.groundRewardPolicyChange.findFirst({
     where: { effectiveAt: { lte: now } },
     orderBy: { id: 'desc' },
@@ -64,7 +64,7 @@ export async function groundReward(
   options: { owner?: boolean; decision?: Decision } = {}
 ) {
   const decision = options.decision;
-  if (decision) await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${id} FOR UPDATE`;
+  if (decision) await tx.$queryRaw`SELECT "id" FROM "ground_reports" WHERE "id" = ${id} FOR UPDATE`;
   const report = await tx.groundReport.findFirst({
     where: { id, responseToId: null, ...(options.owner && { reporterId: actorId }) },
     select: {
@@ -79,14 +79,14 @@ export async function groundReward(
   if (!report) throw new NotFoundError('Ground report unavailable.');
   if (decision) {
     // All ground-credit writers take the contributor lock before reading the UTC bucket.
-    await tx.$queryRaw`SELECT id FROM users WHERE id = ${report.reporterId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${report.reporterId} FOR UPDATE`;
     const grants = await tx.$queryRaw<
       { id: string }[]
-    >`SELECT id FROM users WHERE id = ${actorId} AND isActive = 1
-      AND role = 'ADMIN' AND demoGroundReviewer = 1 FOR SHARE`;
+    >`SELECT "id" FROM "users" WHERE "id" = ${actorId} AND "isActive" = true
+      AND "role" = 'ADMIN'::"UserRole" AND "demoGroundReviewer" = true FOR SHARE`;
     if (!grants.length || actorId === report.reporterId)
       throw new ForbiddenError('An independent authorized Admin is required.');
-    await tx.$queryRaw`SELECT id FROM ground_reward_policy_changes WHERE id = 1 FOR SHARE`;
+    await tx.$queryRaw`SELECT "id" FROM "ground_reward_policy_changes" WHERE "id" = 1 FOR SHARE`;
   }
   const { now, policy, enabled } = await readGroundRewardPolicy(tx);
   const review = await tx.groundReportReview.findUnique({
