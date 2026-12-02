@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 
 import '../../core/errors/app_exception.dart' show ServerException;
@@ -242,6 +245,18 @@ class _AlertsScreenState extends State<AlertsScreen> {
         }
       });
     } catch (error) {
+      // Fallback to direct Open-Meteo API if backend is unavailable or rate-limited
+      try {
+        final direct = await _fetchDirectOpenMeteo(point.$1, point.$2);
+        if (!mounted) return;
+        setState(() {
+          _weatherData = direct;
+          _weatherNotice = null;
+        });
+        return;
+      } catch (_) {
+        // Report original/weather failure below if direct fallback also fails
+      }
       if (!mounted) return;
       final message = switch (error) {
         ServerException(code: 'WEATHER_RATE_LIMIT') =>
@@ -258,6 +273,85 @@ class _AlertsScreenState extends State<AlertsScreen> {
     } finally {
       if (mounted) setState(() => _weatherLoading = false);
     }
+  }
+
+  Future<Map<String, dynamic>> _fetchDirectOpenMeteo(
+    double latitude,
+    double longitude,
+  ) async {
+    final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
+      'latitude': latitude.toStringAsFixed(2),
+      'longitude': longitude.toStringAsFixed(2),
+      'timezone': 'GMT',
+      'temperature_unit': 'celsius',
+      'wind_speed_unit': 'kmh',
+      'precipitation_unit': 'mm',
+      'forecast_days': '3',
+      'current':
+          'temperature_2m,relative_humidity_2m,precipitation,rain,weather_code,wind_speed_10m,wind_gusts_10m',
+      'hourly':
+          'temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m',
+      'daily':
+          'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max',
+    });
+    final res = await http.get(uri).timeout(const Duration(seconds: 8));
+    if (res.statusCode != 200) {
+      throw const FormatException('Open-Meteo unavailable');
+    }
+    final raw = jsonDecode(res.body) as Map<String, dynamic>;
+    final current = raw['current'] as Map<String, dynamic>;
+    final hourly = raw['hourly'] as Map<String, dynamic>?;
+    final daily = raw['daily'] as Map<String, dynamic>?;
+    final nowPrefix = (current['time'] ?? '').toString();
+    final hourTimes = (hourly?['time'] as List<dynamic>? ?? []).cast<String>();
+    final startIdx = hourTimes.indexWhere(
+      (t) => t.compareTo(nowPrefix.length >= 13 ? nowPrefix.substring(0, 13) : nowPrefix) >= 0,
+    );
+    final offset = startIdx < 0 ? 0 : startIdx;
+    final hourlyItems = <Map<String, dynamic>>[];
+    for (var i = offset; i < hourTimes.length && hourlyItems.length < 24; i++) {
+      hourlyItems.add({
+        'time': '${hourTimes[i]}Z',
+        'temperatureC': (hourly?['temperature_2m'] as List?)?[i],
+        'rainProbabilityPercent':
+            (hourly?['precipitation_probability'] as List?)?[i],
+        'precipitationMm': (hourly?['precipitation'] as List?)?[i],
+        'weatherCode': (hourly?['weather_code'] as List?)?[i],
+        'windKmh': (hourly?['wind_speed_10m'] as List?)?[i],
+      });
+    }
+    final dailyTimes = (daily?['time'] as List<dynamic>? ?? []).cast<String>();
+    final forecastItems = <Map<String, dynamic>>[];
+    for (var i = 0; i < dailyTimes.length; i++) {
+      forecastItems.add({
+        'day': dailyTimes[i],
+        'weatherCode': (daily?['weather_code'] as List?)?[i],
+        'minC': (daily?['temperature_2m_min'] as List?)?[i],
+        'maxC': (daily?['temperature_2m_max'] as List?)?[i],
+        'precipitationMm': (daily?['precipitation_sum'] as List?)?[i],
+        'rainProbabilityMaxPercent':
+            (daily?['precipitation_probability_max'] as List?)?[i],
+      });
+    }
+    return {
+      'source': 'Open-Meteo',
+      'retrievedAt': DateTime.now().toIso8601String(),
+      'state': 'CURRENT',
+      'current': {
+        'temperatureC': current['temperature_2m'],
+        'humidityPercent': current['relative_humidity_2m'],
+        'precipitationMm': current['precipitation'],
+        'rainMm': current['rain'] ?? current['precipitation'],
+        'rainProbabilityPercent': hourlyItems.isNotEmpty
+            ? hourlyItems.first['rainProbabilityPercent']
+            : null,
+        'weatherCode': current['weather_code'],
+        'windKmh': current['wind_speed_10m'],
+        'windGustsKmh': current['wind_gusts_10m'],
+      },
+      'hourly': hourlyItems,
+      'forecast': forecastItems,
+    };
   }
 
   @override
