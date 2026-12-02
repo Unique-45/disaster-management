@@ -400,7 +400,7 @@ export async function applyProvisionSpec(
     }
 
     return { provisionedUsers, responderLinks, directGrantCount, scopedIncidents, scopedTeams };
-  });
+  }, { maxWait: 10_000, timeout: 30_000 });
 }
 
 async function promptInteractiveSpec(prisma: PrismaClient, argv: string[]): Promise<ProvisionSpec> {
