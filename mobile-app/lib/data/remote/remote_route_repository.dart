@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
 import '../../core/constants/api_paths.dart';
 import '../../core/errors/app_exception.dart';
 import '../../models/route_result.dart';
@@ -102,6 +106,64 @@ class RemoteRouteRepository implements RouteRepository {
       );
     } on ValidationException {
       return _failure(RouteStatus.invalidRequest);
+    } catch (_) {
+      return _fetchOsrmFallback(
+        originLat: originLat,
+        originLng: originLng,
+        destLat: destLat,
+        destLng: destLng,
+      );
+    }
+  }
+
+  Future<RouteResult> _fetchOsrmFallback({
+    required double originLat,
+    required double originLng,
+    required double destLat,
+    required double destLng,
+  }) async {
+    try {
+      final uri = Uri.https(
+        'router.project-osrm.org',
+        '/route/v1/driving/$originLng,$originLat;$destLng,$destLat',
+        {'overview': 'full', 'geometries': 'geojson'},
+      );
+      final response = await http.get(uri).timeout(const Duration(seconds: 8));
+      if (response.statusCode != 200) {
+        return _failure(RouteStatus.serviceUnavailable);
+      }
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final routes = body['routes'] as List<dynamic>?;
+      if (body['code'] != 'Ok' || routes == null || routes.isEmpty) {
+        return _failure(RouteStatus.noRouteFound);
+      }
+      final route = routes.first as Map<String, dynamic>;
+      final geometry = route['geometry'] as Map<String, dynamic>?;
+      final rawCoords = geometry?['coordinates'] as List<dynamic>? ?? [];
+      final points = rawCoords
+          .whereType<List<dynamic>>()
+          .where((c) => c.length >= 2)
+          .map((c) => RoutePoint((c[1] as num).toDouble(), (c[0] as num).toDouble()))
+          .toList(growable: false);
+      if (points.length < 2) {
+        return _failure(RouteStatus.noRouteFound);
+      }
+      final distance = (route['distance'] as num?)?.round() ?? 0;
+      final duration = (route['duration'] as num?)?.round() ?? 0;
+      return RouteResult(
+        requestId: 'osrm-${DateTime.now().millisecondsSinceEpoch}',
+        status: RouteStatus.routeFound,
+        algorithm: 'OSRM Driving',
+        generatedAt: DateTime.now(),
+        dataFreshness: FreshnessState.unknown,
+        warnings: const [
+          'Suggested via OSRM. Road conditions and disaster closures are unverified.',
+        ],
+        distanceMeters: distance,
+        estimatedDurationSeconds: duration,
+        geometry: points,
+        blockedEdgesExcluded: false,
+      );
     } catch (_) {
       return _failure(RouteStatus.serviceUnavailable);
     }

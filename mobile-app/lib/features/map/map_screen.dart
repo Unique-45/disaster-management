@@ -6,9 +6,12 @@ import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/app_error_view.dart';
 import '../../core/widgets/freshness_badge.dart';
 import '../../core/widgets/loading_view.dart';
+import '../../core/widgets/status_badge.dart';
+import '../../models/emergency.dart';
 import '../../models/route_result.dart';
 import '../../services/location_service.dart';
 import 'map_controller.dart';
+import 'osm_map_view.dart';
 
 class MapScreen extends StatelessWidget {
   const MapScreen({super.key});
@@ -200,80 +203,146 @@ class MapScreen extends StatelessWidget {
     final hasCurrent = controller.hasCurrentGpsLocation;
     final hasLastKnown = controller.hasLastKnownLocation;
     final userLoc = controller.userLocation;
+    final mappedCount = controller.mappedHazardCount;
 
-    return Container(
-      height: 230,
-      decoration: BoxDecoration(
-        color: const Color(0xFFE8EAF6),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Stack(
-        children: [
-          Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.location_on,
-                  size: 40,
-                  color: hasCurrent
-                      ? const Color(0xFF1565C0)
-                      : (hasLastKnown
-                            ? Colors.deepOrange
-                            : AppColors.textSecondary),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        OsmMapView(
+          userLocation: userLoc,
+          hasCurrentGps: hasCurrent,
+          incidents: controller.incidents,
+          route: controller.currentRoute,
+          onIncidentTap: (incident) =>
+              _showHazardDetailsSheet(context, controller, incident),
+        ),
+        const SizedBox(height: 10),
+        _buildLocationStatusPill(controller),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                userLoc != null
+                    ? 'Map Centered: ${userLoc.latitude.toStringAsFixed(4)}, ${userLoc.longitude.toStringAsFixed(4)}'
+                    : 'Map Centered on Hazard Zone',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  userLoc != null
-                      ? 'Map Centered: ${userLoc.latitude.toStringAsFixed(4)}, ${userLoc.longitude.toStringAsFixed(4)}'
-                      : 'Map Centered on Hazard Zone',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  hasCurrent
-                      ? 'Centered on live device GPS coordinates'
-                      : (hasLastKnown
-                            ? 'Centered on last-known cached coordinates'
-                            : 'Awaiting device GPS fix'),
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: hasCurrent
-                        ? const Color(0xFF1565C0)
-                        : (hasLastKnown
-                              ? Colors.deepOrange
-                              : AppColors.textMuted),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${controller.incidents.length} Hazards Mapped Nearby',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                const Text(
-                  'OpenStreetMap Data • Leaflet / Tile terms compliant',
-                  style: TextStyle(fontSize: 10, color: AppColors.textMuted),
-                ),
-              ],
+              ),
             ),
+            Text(
+              mappedCount == 0
+                  ? 'No reported hazards nearby'
+                  : '$mappedCount Hazards Mapped Nearby',
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          hasCurrent
+              ? 'Centered on live device GPS coordinates'
+              : (hasLastKnown
+                    ? 'Centered on last-known cached coordinates'
+                    : 'Awaiting device GPS fix'),
+          style: TextStyle(
+            fontSize: 11,
+            color: hasCurrent
+                ? const Color(0xFF1565C0)
+                : (hasLastKnown ? Colors.deepOrange : AppColors.textMuted),
+            fontWeight: FontWeight.w500,
           ),
-          Positioned(
-            left: 12,
-            bottom: 12,
-            right: 12,
-            child: _buildLocationStatusPill(controller),
+        ),
+      ],
+    );
+  }
+
+  void _showHazardDetailsSheet(
+    BuildContext context,
+    MapController controller,
+    EmergencyReport incident,
+  ) {
+    final loc = incident.location;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      incident.type.label,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  StatusBadge.severity(incident.severity),
+                ],
+              ),
+              const SizedBox(height: 8),
+              StatusBadge.verification(incident.verificationStatus),
+              const SizedBox(height: 6),
+              Text(
+                'Status: ${incident.incidentStatus.label}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                incident.description,
+                style: const TextStyle(fontSize: 14, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              if (loc != null)
+                Text(
+                  'Location: ${loc.latitude.toStringAsFixed(4)}, ${loc.longitude.toStringAsFixed(4)} (${loc.source.name})',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              const SizedBox(height: 4),
+              Text(
+                'Reported: ${DateTimeUtils.formatForDisplay(incident.createdAt)}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (controller.routesEnabled &&
+                  controller.userLocation != null &&
+                  loc != null)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.directions),
+                    label: const Text('Route to this hazard'),
+                    onPressed: () {
+                      Navigator.pop(sheetContext);
+                      controller.routeToIncident(incident);
+                    },
+                  ),
+                ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -406,10 +475,28 @@ class MapScreen extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.my_location, size: 16),
-              label: const Text('Acquire GPS Coordinates'),
-              onPressed: controller.refreshLocation,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.my_location, size: 16),
+                  label: const Text('Acquire GPS Coordinates'),
+                  onPressed: controller.refreshLocation,
+                ),
+                ActionChip(
+                  label: const Text('New Delhi'),
+                  onPressed: () => controller.setManualLocation(28.6139, 77.2090),
+                ),
+                ActionChip(
+                  label: const Text('Mumbai'),
+                  onPressed: () => controller.setManualLocation(19.0760, 72.8777),
+                ),
+                ActionChip(
+                  label: const Text('Bengaluru'),
+                  onPressed: () => controller.setManualLocation(12.9716, 77.5946),
+                ),
+              ],
             ),
           ],
         ),

@@ -185,7 +185,8 @@ export function createApp(options?: AppOptions) {
     app.use('/api', routingRouter);
   }
 
-  if (process.env.RESQ_LOCAL_DEMO === 'true' && process.env.NODE_ENV !== 'production') {
+  if (process.env.COMMUNITY_ENABLED === 'true' ||
+      (process.env.RESQ_LOCAL_DEMO === 'true' && process.env.NODE_ENV !== 'production')) {
     app.use('/api/v1/community', createCommunityRouter(prismaClient));
   }
 

@@ -27,6 +27,8 @@ services:
         value: LOCAL_DEV
       - key: NEARBY_INBOX_ENABLED
         value: "true"
+      - key: COMMUNITY_ENABLED
+        value: "true"
       - key: A4_PUBLIC_REGISTRATION_ENABLED
         value: "false"
       - key: GROUND_REPORTS_ENABLED

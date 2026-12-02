@@ -292,7 +292,7 @@ Widget buildCitizenApp(
         create: (_) => MapController(
           emergencyRepository: emergencyRepo,
           routeRepository: routeRepo,
-          routesEnabled: config.useMockRepositories,
+          routesEnabled: true,
           locationService: locationService,
         ),
       ),

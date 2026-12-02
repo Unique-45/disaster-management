@@ -292,4 +292,60 @@ class MapController extends ChangeNotifier {
   Future<void> recalculateRoute() async {
     await refreshLocation();
   }
+
+  int get mappedHazardCount =>
+      _incidents.where((incident) => incident.location != null).length;
+
+  Future<void> setManualLocation(double latitude, double longitude) async {
+    _userLocation = LocationSnapshot(
+      latitude: latitude,
+      longitude: longitude,
+      capturedAt: DateTime.now(),
+      source: LocationSource.manual,
+      isCurrent: false,
+    );
+    _locationStatusMessage =
+        'Using manually selected location (${latitude.toStringAsFixed(4)}, ${longitude.toStringAsFixed(4)}).';
+    if (routesEnabled && _incidents.isNotEmpty) {
+      EmergencyReport? target;
+      for (final incident in _incidents) {
+        if (incident.location != null) {
+          target = incident;
+          break;
+        }
+      }
+      if (target != null && target.location != null) {
+        _setRoute(
+          await _routeRepo.getRoute(
+            originLat: latitude,
+            originLng: longitude,
+            destLat: target.location!.latitude,
+            destLng: target.location!.longitude,
+          ),
+        );
+      }
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> routeToIncident(EmergencyReport target) async {
+    if (!routesEnabled || _userLocation == null || target.location == null) {
+      return;
+    }
+    _isRefreshingLocation = true;
+    notifyListeners();
+    try {
+      _setRoute(
+        await _routeRepo.getRoute(
+          originLat: _userLocation!.latitude,
+          originLng: _userLocation!.longitude,
+          destLat: target.location!.latitude,
+          destLng: target.location!.longitude,
+        ),
+      );
+    } finally {
+      _isRefreshingLocation = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
 }
