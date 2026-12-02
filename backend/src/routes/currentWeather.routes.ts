@@ -19,12 +19,12 @@ const currentFields = z.object({
 });
 
 const hourlyFields = z.object({
-  time: z.array(z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/)).max(48),
-  temperature_2m: z.array(z.number().nullable()).max(48),
-  precipitation_probability: z.array(z.number().min(0).max(100).nullable()).max(48).optional(),
-  precipitation: z.array(z.number().min(0).nullable()).max(48).optional(),
-  weather_code: z.array(z.number().int().nullable()).max(48).optional(),
-  wind_speed_10m: z.array(z.number().min(0).nullable()).max(48).optional()
+  time: z.array(z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d$/)).max(96),
+  temperature_2m: z.array(z.number().nullable()).max(96),
+  precipitation_probability: z.array(z.number().min(0).max(100).nullable()).max(96).optional(),
+  precipitation: z.array(z.number().min(0).max(1000).nullable()).max(96).optional(),
+  weather_code: z.array(z.number().int().nullable()).max(96).optional(),
+  wind_speed_10m: z.array(z.number().min(0).nullable()).max(96).optional()
 });
 
 const providerResult = z.object({
