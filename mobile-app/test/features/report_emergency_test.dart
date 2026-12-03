@@ -41,6 +41,33 @@ void main() {
     });
 
     test(
+      'last-known location stays out of the report until explicitly confirmed',
+      () async {
+        final candidate = LocationSnapshot(
+          latitude: 12.3,
+          longitude: 45.6,
+          accuracyMeters: 18,
+          capturedAt: DateTime.utc(2026, 12, 1),
+          source: LocationSource.lastKnown,
+          isCurrent: false,
+        );
+        mockLocationService.setLastKnownLocation(candidate);
+        final loaded = await controller.loadLastKnownLocation();
+        expect(loaded, isNotNull);
+        expect(controller.location, isNull);
+        controller.confirmLastKnownLocation(loaded!);
+        expect(controller.location?.source, LocationSource.lastKnown);
+        expect(controller.location?.capturedAt, candidate.capturedAt);
+        expect(
+          LocationSnapshot.fromJson(controller.location!.toJson()).isCurrent,
+          isFalse,
+        );
+        controller.clearLocation();
+        expect(controller.location, isNull);
+      },
+    );
+
+    test(
       'Successfully submits online report and receives server acknowledgement',
       () async {
         controller.setType(EmergencyType.flood);

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/citizen_page.dart';
+import '../../core/widgets/citizen_scaffold.dart';
 import '../../core/errors/app_exception.dart';
 import '../../data/remote/api_client.dart';
 
@@ -35,7 +37,7 @@ class _CitizenRegistrationState extends State<CitizenRegistration> {
             password.text.runes.length < 15)) {
       setState(
         () => message =
-            'Use an exercise email ending in @resq-demo.invalid and a password of at least 15 characters.',
+            'Use your assigned exercise email and a password of at least 15 characters.',
       );
       return;
     }
@@ -63,7 +65,7 @@ class _CitizenRegistrationState extends State<CitizenRegistration> {
         verify = true;
         verified = action == 'verify-email';
         message = verified
-            ? 'Email verified. A demo administrator must activate your account before sign-in.'
+            ? 'Email verified. An administrator must activate your exercise account before sign-in.'
             : 'Request received. Ask the presenter for the verification token from the private exercise mailbox.';
       });
     } on AppException catch (error) {
@@ -81,19 +83,15 @@ class _CitizenRegistrationState extends State<CitizenRegistration> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Create exercise account')),
-    body: ListView(
-      padding: const EdgeInsets.all(24),
+  Widget build(BuildContext context) => CitizenScaffold(
+    appBar: CitizenAppBar(title: const Text('Create exercise account')),
+    body: CitizenPage(
       children: [
         if (!verify) ...[
           TextField(
             controller: email,
             keyboardType: TextInputType.emailAddress,
-            decoration: const InputDecoration(
-              labelText: 'Exercise email',
-              hintText: 'name@resq-demo.invalid',
-            ),
+            decoration: const InputDecoration(labelText: 'Exercise email'),
           ),
           TextField(
             controller: password,

@@ -7,7 +7,12 @@ import '../../data/remote/remote_emergency_repository.dart';
 import '../../data/repositories/emergency_repository.dart';
 import '../../core/errors/app_exception.dart';
 import '../report_emergency/ground_reports_screen.dart';
+import '../report_emergency/ground_penalty_notice.dart';
+import '../settings/private_cases_screen.dart';
+import '../polls/community_polls_screen.dart';
+import '../assistance/operational_relief_screen.dart';
 
+import '../../core/widgets/citizen_scaffold.dart';
 class CommunicationInbox extends StatefulWidget {
   const CommunicationInbox({super.key});
   @override
@@ -111,14 +116,129 @@ class _CommunicationInboxState extends State<CommunicationInbox> {
     }
   }
 
+  Future<void> openRecord(String noticeId) async {
+    try {
+      final api = context.read<ApiClient>();
+      final reply = await api.get('$path/$noticeId/destination');
+      final target = reply['data'] as Map;
+      final id = target['id'] as String;
+      if (!RegExp(r'^[a-fA-F0-9-]{36}$').hasMatch(id)) {
+        throw const FormatException('Invalid destination');
+      }
+      if (!mounted) return;
+      await acknowledge(noticeId, 'open');
+      if (!mounted) return;
+      switch (target['kind']) {
+        case 'RELIEF':
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => OperationalReliefScreen(recordId: id),
+            ),
+          );
+        case 'POLL':
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => CommunityPollsScreen(pollId: id),
+            ),
+          );
+        case 'CASE':
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PrivateCasesScreen(
+                compensation: target['caseKind'] == 'COMPENSATION',
+                initialCaseId: id,
+              ),
+            ),
+          );
+        case 'INCIDENT':
+          await Navigator.pushNamed(
+            context,
+            '/incident_details',
+            arguments: id,
+          );
+        case 'PENALTY':
+          await showDialog<void>(
+            context: context,
+            builder: (_) => GroundPenaltyNotice(api: api, reportId: id),
+          );
+        case 'GROUND_REPORT':
+          final data =
+              (await api.get('/api/v1/ground-reports/$id'))['data'] as Map;
+          if (data['id'] != id) {
+            throw const FormatException('Unexpected report');
+          }
+          await showLinkedRecord('Ground report', [
+            data['type'],
+            data['description'],
+            data['status'],
+            data['assessmentState'],
+          ]);
+        case 'COMMUNITY_MATCH' || 'COMMUNITY_REQUEST':
+          final collection = target['kind'] == 'COMMUNITY_MATCH'
+              ? 'matches'
+              : 'listings';
+          final data =
+              (await api.get(
+                    '/api/v1/community/$collection/$id/history',
+                  ))['data']
+                  as Map;
+          await showLinkedRecord(
+            'Assistance history',
+            (data['items'] as List).map(
+              (row) => '${row['status']} · ${row['createdAt']}',
+            ),
+          );
+        default:
+          throw const FormatException('Unsupported destination');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => status =
+              'The linked record is unavailable or outside your current access.',
+        );
+      }
+    }
+  }
+
+  Future<void> showLinkedRecord(String title, Iterable<Object?> lines) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(
+          child: Text(lines.whereType<String>().join('\n')),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Communication inbox')),
+  Widget build(BuildContext context) => CitizenScaffold(
+    appBar: CitizenAppBar(
+      title: const Text('Communication inbox'),
+      actions: [
+        IconButton(
+          tooltip: 'Refresh inbox',
+          icon: const Icon(Icons.refresh_rounded),
+          onPressed: busy ? null : refresh,
+        ),
+      ],
+    ),
     body: ListView(
-      padding: const EdgeInsets.all(16),
+      padding: CitizenScaffold.pageInsets,
       children: [
         Text(status),
-        OutlinedButton(onPressed: refresh, child: const Text('Refresh inbox')),
         if (items.isEmpty && status == 'Connected')
           const Text('No notifications yet.'),
         for (final item in items)
@@ -129,7 +249,11 @@ class _CommunicationInboxState extends State<CommunicationInbox> {
             ),
             subtitle: Text("${item['state']} · ${item['eventAt']}"),
             onTap: status == 'Connected'
-                ? () => acknowledge(item['id'], 'open')
+                ? () =>
+                      item['hasDestination'] == true &&
+                          item['state'] != 'EXPIRED'
+                      ? openRecord(item['id'])
+                      : acknowledge(item['id'], 'open')
                 : null,
             trailing:
                 status == 'Connected' &&

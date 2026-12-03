@@ -25,7 +25,7 @@ async function main() {
     update: {},
     create: {
       id: '00000000-0000-0000-0000-000000000001',
-      displayName: 'Demo System Admin',
+      displayName: 'Exercise System Admin',
       role: UserRole.ADMIN,
       isActive: true
     }
@@ -36,7 +36,7 @@ async function main() {
     update: {},
     create: {
       id: '00000000-0000-0000-0000-000000000002',
-      displayName: 'Demo Emergency Operator',
+      displayName: 'Exercise Emergency Operator',
       role: UserRole.OPERATOR,
       isActive: true
     }
@@ -47,7 +47,7 @@ async function main() {
     update: {},
     create: {
       id: '00000000-0000-0000-0000-000000000003',
-      displayName: 'Demo Field Responder',
+      displayName: 'Exercise Field Responder',
       role: UserRole.RESPONDER,
       isActive: true
     }
@@ -58,7 +58,7 @@ async function main() {
     update: {},
     create: {
       id: '00000000-0000-0000-0000-000000000004',
-      displayName: 'Demo Citizen Reporter',
+      displayName: 'Exercise Citizen Reporter',
       role: UserRole.CITIZEN,
       isActive: true
     }

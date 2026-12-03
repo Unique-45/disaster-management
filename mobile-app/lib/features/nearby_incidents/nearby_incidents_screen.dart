@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/widgets/citizen_scaffold.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/app_error_view.dart';
@@ -15,8 +16,8 @@ class NearbyIncidentsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<NearbyIncidentsController>();
 
-    return Scaffold(
-      appBar: AppBar(
+    return CitizenScaffold(
+      appBar: CitizenAppBar(
         title: const Text('Nearby Incidents'),
         actions: [
           IconButton(
@@ -71,7 +72,7 @@ class NearbyIncidentsScreen extends StatelessWidget {
                 : RefreshIndicator(
                     onRefresh: controller.loadIncidents,
                     child: ListView.separated(
-                      padding: const EdgeInsets.all(16),
+                      padding: CitizenScaffold.pageInsets,
                       itemCount: controller.incidents.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 12),
                       itemBuilder: (context, index) {

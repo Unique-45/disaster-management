@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'ground_penalty_notice.dart';
+import 'ground_report_photos.dart';
 import 'dart:convert';
-import 'dart:ui' as ui;
 
+import '../../core/widgets/citizen_scaffold.dart';
+import '../../core/widgets/browser_photo_capture.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -15,6 +19,7 @@ import '../../data/remote/remote_emergency_repository.dart';
 import '../../data/repositories/emergency_repository.dart';
 import '../../models/location_snapshot.dart';
 import '../../services/location_service.dart';
+import '../../services/photo_service.dart';
 
 class GroundReportsScreen extends StatefulWidget {
   const GroundReportsScreen({super.key, this.rejectedSubmission});
@@ -46,11 +51,14 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
   DateTime? _observedAt;
   final _images = <Uint8List>[];
   bool _uploading = false;
+  String? _locationNotice;
   Map<String, dynamic>? _pending;
   List<dynamic>? _reports;
   String? _message;
   String? _loadError;
   bool _busy = false;
+  Timer? _historyRefresh;
+  int _historyRequest = 0;
 
   @override
   void initState() {
@@ -81,6 +89,14 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
       }
     }
     _load();
+    _historyRefresh = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (mounted &&
+          !_busy &&
+          ModalRoute.isCurrentOf(context) != false &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(_load());
+      }
+    });
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       _recoverImage();
     }
@@ -88,11 +104,13 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
 
   @override
   void dispose() {
+    _historyRefresh?.cancel();
     _description.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    final request = ++_historyRequest;
     try {
       final result = await context.read<ApiClient>().get(
         '/api/v1/ground-reports',
@@ -101,14 +119,14 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
       if (result['success'] != true || items is! List) {
         throw const FormatException('Invalid ground report list');
       }
-      if (mounted) {
+      if (mounted && request == _historyRequest) {
         setState(() {
           _reports = items;
           _loadError = null;
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && request == _historyRequest) {
         setState(() => _loadError = 'Ground report history is unavailable.');
       }
     }
@@ -133,57 +151,12 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
   }
 
   Future<void> _readImage(XFile file) async {
-    if (await file.length() > 600000) {
+    final bytes = await readReportPhoto(file);
+    if (_images.fold<int>(bytes.length, (sum, image) => sum + image.length) >
+        3000000) {
       throw const FormatException(
-        'Choose a photograph no larger than 600,000 bytes.',
+        'Photographs must fit within the 3,000,000-byte total.',
       );
-    }
-    final bytes = await file.readAsBytes();
-    final jpeg =
-        bytes.length >= 3 &&
-        bytes[0] == 255 &&
-        bytes[1] == 216 &&
-        bytes[2] == 255;
-    final png =
-        bytes.length >= 8 &&
-        listEquals(bytes.sublist(0, 8), const [
-          137,
-          80,
-          78,
-          71,
-          13,
-          10,
-          26,
-          10,
-        ]);
-    if (!jpeg && !png) {
-      throw const FormatException('Choose a JPEG or PNG image.');
-    }
-    if (bytes.length > 600000 ||
-        _images.fold<int>(bytes.length, (sum, image) => sum + image.length) >
-            3000000) {
-      throw const FormatException(
-        'Photographs must fit within the 3,000,000-byte total and 600,000-byte per-photo limits.',
-      );
-    }
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    try {
-      final descriptor = await ui.ImageDescriptor.encoded(buffer);
-      try {
-        if (descriptor.width * descriptor.height > 12000000) {
-          throw const FormatException(
-            'Choose a photograph with at most 12,000,000 pixels.',
-          );
-        }
-      } finally {
-        descriptor.dispose();
-      }
-    } on FormatException {
-      rethrow;
-    } catch (_) {
-      throw const FormatException('The photograph cannot be read.');
-    } finally {
-      buffer.dispose();
     }
     if (mounted && _images.length < 5) {
       setState(() => _images.add(bytes));
@@ -200,6 +173,8 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
       final List<XFile> files;
       if (source == ImageSource.gallery && remaining > 1) {
         files = await _picker.pickMultiImage(requestFullMetadata: false);
+      } else if (kIsWeb && source == ImageSource.camera) {
+        files = [?(await openBrowserCamera(context))];
       } else {
         final file = await _picker.pickImage(
           source: source,
@@ -259,10 +234,11 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
   }
 
   Future<void> _locate() async {
+    if (_busy) return;
     final service = context.read<LocationService>();
     setState(() {
       _busy = true;
-      _message = null;
+      _locationNotice = null;
     });
     try {
       var permission = await service.checkPermission();
@@ -270,25 +246,92 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
           permission == LocationPermissionStatus.unavailable) {
         permission = await service.requestPermission();
       }
-      final fix = permission == LocationPermissionStatus.granted
-          ? await service.getCurrentLocation(
-              timeout: const Duration(seconds: 6),
-            )
-          : null;
       if (!mounted) return;
+      if (permission != LocationPermissionStatus.granted) {
+        setState(
+          () => _locationNotice = switch (permission) {
+            LocationPermissionStatus.denied ||
+            LocationPermissionStatus.permanentlyDenied =>
+              kIsWeb
+                  ? 'Allow location in your browser’s site settings, then try again.'
+                  : 'Allow location in your device settings, then try again.',
+            LocationPermissionStatus.servicesDisabled =>
+              'Turn on device location, then try again.',
+            LocationPermissionStatus.timeout =>
+              'The location request timed out. Try again or submit without location.',
+            _ =>
+              'Device location is unavailable. You can submit without location.',
+          },
+        );
+        return;
+      }
+      final fix = await service.getCurrentLocation(
+        timeout: const Duration(seconds: 15),
+      );
+      if (!mounted) return;
+      final age = fix == null
+          ? null
+          : DateTime.now().difference(fix.capturedAt);
       setState(() {
-        _location = fix?.isCurrent == true ? fix : null;
-        if (_location == null) {
-          _message =
-              'Current location is unavailable. You can submit with location unavailable.';
+        if (fix != null &&
+            fix.isCurrent &&
+            fix.source == LocationSource.gps &&
+            age != null &&
+            age >= const Duration(seconds: -5) &&
+            age <= const Duration(minutes: 2) &&
+            (fix.accuracyMeters ?? 0) <= 10000) {
+          _location = fix;
+        } else {
+          _locationNotice =
+              'No current device location was returned. Try again or submit without location.';
         }
       });
     } catch (_) {
-      if (mounted) setState(() => _message = 'Location capture failed.');
+      if (mounted) {
+        setState(
+          () => _locationNotice =
+              'Location capture failed. Try again or submit without location.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  void _showPhotos(String id) {
+    final api = context.read<ApiClient>();
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => GroundReportPhotos(api: api, id: id),
+      ),
+    );
+  }
+
+  Widget _section(String title, IconData icon, List<Widget> children) => Card(
+    margin: EdgeInsets.zero,
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+            ],
+          ),
+          for (final child in children) ...[const SizedBox(height: 12), child],
+        ],
+      ),
+    ),
+  );
 
   Future<void> _submit() async {
     if (_busy || !(_form.currentState?.validate() ?? false)) return;
@@ -347,6 +390,7 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
           _description.clear();
           _observedAt = null;
           _location = null;
+          _locationNotice = null;
           _images.clear();
         });
         if (received) await _load();
@@ -359,12 +403,14 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
       if (!mounted) return;
       if (RemoteEmergencyRepository.groundReceiptMatches(result, payload)) {
         setState(() {
-          _message = 'Ground report received. Review status appears below.';
+          _message =
+              'Ground report received. View saved photographs in Your ground reports.';
           _pending = null;
           _responseTo = null;
           _description.clear();
           _observedAt = null;
           _location = null;
+          _locationNotice = null;
           _images.clear();
         });
         await _load();
@@ -446,6 +492,18 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
         content: Text(detail),
         actions: [
           TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              final api = context.read<ApiClient>();
+              showDialog<void>(
+                context: context,
+                builder: (_) => GroundPenaltyNotice(api: api, reportId: id),
+              );
+            },
+            child: const Text('Penalty and appeal'),
+          ),
+
+          TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
           ),
@@ -463,6 +521,14 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
     _ => 'Pending verification',
   };
 
+  String? _modelAdvisory(Object? label) => switch (label) {
+    'CORRECT' => 'Model advisory · Evidence appears consistent.',
+    'FAKE' =>
+      'Model advisory · Evidence may be inconsistent. A reviewer makes the decision.',
+    'UNCERTAIN' => 'Model advisory · Evidence is uncertain.',
+    _ => null,
+  };
+
   String _assessmentStatus(Object? status) => switch (status) {
     'PROCESSING' => 'Advisory assessment in progress',
     'FAILED' => 'Advisory assessment temporarily unavailable',
@@ -473,8 +539,8 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final canEdit = !_busy && _pending == null;
-    return Scaffold(
-      appBar: AppBar(
+    return CitizenScaffold(
+      appBar: CitizenAppBar(
         title: const Text('Ground reports'),
         actions: [
           IconButton(
@@ -487,142 +553,193 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
       body: Form(
         key: _form,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: CitizenScaffold.pageInsets,
           children: [
-            const Text(
-              'Share an observation for human review. Use the emergency report or SOS action when you need emergency assistance.',
+            const Card(
+              margin: EdgeInsets.zero,
+              color: Color(0xFFE6F0FF),
+              child: ListTile(
+                leading: Icon(Icons.assignment_outlined),
+                title: Text('Report what you observed'),
+                subtitle: Text(
+                  'Observations go to human review. Use Emergency or SOS if you need immediate assistance.',
+                ),
+              ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
+            _section('Observation', Icons.notes_rounded, [
+              DropdownButtonFormField<String>(
+                key: ValueKey(_responseTo),
+                initialValue: _category,
+                decoration: const InputDecoration(
+                  labelText: 'Disaster category',
+                ),
+                items: [
+                  for (final item in categories)
+                    DropdownMenuItem(
+                      value: item,
+                      child: Text(item.replaceAll('_', ' ')),
+                    ),
+                ],
+                onChanged: canEdit && _responseTo == null
+                    ? (value) => setState(() => _category = value!)
+                    : null,
+              ),
+              TextFormField(
+                controller: _description,
+                enabled: canEdit,
+                decoration: const InputDecoration(
+                  labelText: 'What did you observe?',
+                ),
+                maxLines: 4,
+                maxLength: 2000,
+                buildCounter:
+                    (
+                      context, {
+                      required currentLength,
+                      required isFocused,
+                      required maxLength,
+                    }) => Text(
+                      '${2000 - _description.text.runes.length} characters remaining',
+                    ),
+                validator: (value) => (value?.runes.length ?? 0) > 2000
+                    ? 'Enter at most 2000 characters.'
+                    : (value?.trim().runes.length ?? 0) < 10
+                    ? 'Enter at least 10 characters.'
+                    : null,
+              ),
+            ]),
+            const SizedBox(height: 14),
+            _section('Time and location', Icons.location_on_outlined, [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  _observedAt == null
+                      ? 'Observation time unavailable'
+                      : 'Observed ${DateTimeUtils.formatForDisplay(_observedAt)}',
+                ),
+                onTap: canEdit ? _chooseObservationTime : null,
+                trailing: _observedAt == null
+                    ? TextButton(
+                        onPressed: canEdit ? _chooseObservationTime : null,
+                        child: const Text('Set time'),
+                      )
+                    : IconButton(
+                        tooltip: 'Remove observation time',
+                        onPressed: canEdit
+                            ? () => setState(() => _observedAt = null)
+                            : null,
+                        icon: const Icon(Icons.close),
+                      ),
+              ),
+              if (_location case final fix?)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('GPS location captured'),
+                  subtitle: Text(
+                    '${fix.latitude.toStringAsFixed(5)}, ${fix.longitude.toStringAsFixed(5)} · ${DateTimeUtils.formatForDisplay(fix.capturedAt)}',
+                  ),
+                  trailing: IconButton(
+                    onPressed: canEdit
+                        ? () => setState(() => _location = null)
+                        : null,
+                    icon: const Icon(Icons.close),
+                    tooltip: 'Remove captured location',
+                  ),
+                )
+              else
+                const Text('Location unavailable'),
+              if (_locationNotice case final message?)
+                Semantics(liveRegion: true, child: Text(message)),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: OutlinedButton.icon(
+                  onPressed: canEdit ? _locate : null,
+                  icon: const Icon(Icons.my_location_rounded),
+                  label: Text(
+                    _location == null
+                        ? 'Use current location'
+                        : 'Update location',
+                  ),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 14),
+            _section('Photo evidence', Icons.photo_library_outlined, [
+              Text(
+                '${_images.length}/5 photographs · ${_uploading ? 'Uploading' : 'Draft'}',
+              ),
+              const Text(
+                'Selected photos stay in this draft until you submit. Saved previews appear in your report history.',
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed:
+                        canEdit &&
+                            _images.length < 5 &&
+                            (kIsWeb ||
+                                [
+                                  TargetPlatform.android,
+                                  TargetPlatform.iOS,
+                                ].contains(defaultTargetPlatform))
+                        ? () => _pick(ImageSource.camera)
+                        : null,
+                    icon: const Icon(Icons.photo_camera_outlined),
+                    label: const Text('Take photo'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: canEdit && _images.length < 5
+                        ? () => _pick(ImageSource.gallery)
+                        : null,
+                    icon: const Icon(Icons.image_outlined),
+                    label: const Text('Choose photographs'),
+                  ),
+                ],
+              ),
+              if (_images.length == 5)
+                const Text(
+                  'Photo limit reached. Remove a photograph to select another.',
+                ),
+              if (_responseTo != null)
+                const Text(
+                  'Leave photos empty for a text-only clarification, or select the complete replacement set.',
+                ),
+              for (final (index, image) in _images.indexed)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Image.memory(
+                    image,
+                    width: 58,
+                    height: 50,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
+                  ),
+                  title: Text('Photograph ${index + 1}'),
+                  subtitle: Text(photoSizeInMb(image.length)),
+                  onTap: () => showDialog<void>(
+                    context: context,
+                    builder: (context) => Dialog(
+                      child: InteractiveViewer(child: Image.memory(image)),
+                    ),
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Remove photograph ${index + 1}',
+                    onPressed: canEdit
+                        ? () => setState(() => _images.removeAt(index))
+                        : null,
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 14),
             if (kIsWeb)
               const Text(
                 'Web submissions need a connection. Keep this page open until you receive a receipt.',
               ),
-            DropdownButtonFormField<String>(
-              key: ValueKey(_responseTo),
-              initialValue: _category,
-              decoration: const InputDecoration(labelText: 'Disaster category'),
-              items: [
-                for (final item in categories)
-                  DropdownMenuItem(
-                    value: item,
-                    child: Text(item.replaceAll('_', ' ')),
-                  ),
-              ],
-              onChanged: canEdit && _responseTo == null
-                  ? (value) => setState(() => _category = value!)
-                  : null,
-            ),
-            TextFormField(
-              controller: _description,
-              enabled: canEdit,
-              decoration: const InputDecoration(
-                labelText: 'What did you observe?',
-              ),
-              maxLines: 4,
-              maxLength: 2000,
-              buildCounter:
-                  (
-                    context, {
-                    required currentLength,
-                    required isFocused,
-                    required maxLength,
-                  }) => Text(
-                    '${2000 - _description.text.runes.length} characters remaining',
-                  ),
-              validator: (value) => (value?.runes.length ?? 0) > 2000
-                  ? 'Enter at most 2000 characters.'
-                  : (value?.trim().runes.length ?? 0) < 10
-                  ? 'Enter at least 10 characters.'
-                  : null,
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed:
-                      canEdit &&
-                          _images.length < 5 &&
-                          !kIsWeb &&
-                          [
-                            TargetPlatform.android,
-                            TargetPlatform.iOS,
-                          ].contains(defaultTargetPlatform)
-                      ? () => _pick(ImageSource.camera)
-                      : null,
-                  child: const Text('Take photo'),
-                ),
-                OutlinedButton(
-                  onPressed: canEdit && _images.length < 5
-                      ? () => _pick(ImageSource.gallery)
-                      : null,
-                  child: const Text('Choose photographs'),
-                ),
-                OutlinedButton(
-                  onPressed: canEdit ? _locate : null,
-                  child: const Text('Use current location'),
-                ),
-              ],
-            ),
-            ListTile(
-              title: Text(
-                _observedAt == null
-                    ? 'Observation time unavailable'
-                    : 'Observed ${MaterialLocalizations.of(context).formatMediumDate(_observedAt!)} · ${TimeOfDay.fromDateTime(_observedAt!).format(context)}',
-              ),
-              onTap: canEdit ? _chooseObservationTime : null,
-              trailing: _observedAt == null
-                  ? TextButton(
-                      onPressed: canEdit ? _chooseObservationTime : null,
-                      child: const Text('Set time'),
-                    )
-                  : IconButton(
-                      tooltip: 'Remove observation time',
-                      onPressed: canEdit
-                          ? () => setState(() => _observedAt = null)
-                          : null,
-                      icon: const Icon(Icons.close),
-                    ),
-            ),
-            Text(
-              _location == null
-                  ? 'Location unavailable'
-                  : 'GPS location captured',
-            ),
-            Text(
-              '${_images.length}/5 photographs · ${_uploading ? 'Uploading' : 'Draft'}',
-            ),
-            if (_images.length == 5)
-              const Text(
-                'Photo limit reached. Remove a photograph to select another.',
-              ),
-            if (_responseTo != null)
-              const Text(
-                'Leave photos empty for a text-only clarification, or select the complete replacement set.',
-              ),
-            for (final (index, image) in _images.indexed)
-              ListTile(
-                leading: Image.memory(
-                  image,
-                  width: 48,
-                  height: 48,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const Icon(Icons.broken_image),
-                ),
-                title: Text('Photograph ${index + 1}'),
-                onTap: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => Dialog(
-                    child: InteractiveViewer(child: Image.memory(image)),
-                  ),
-                ),
-                trailing: IconButton(
-                  tooltip: 'Remove photograph ${index + 1}',
-                  onPressed: canEdit
-                      ? () => setState(() => _images.removeAt(index))
-                      : null,
-                  icon: const Icon(Icons.close),
-                ),
-              ),
+            const SizedBox(height: 8),
             if (_responseTo != null)
               ListTile(
                 title: const Text('Responding to an evidence request'),
@@ -657,46 +774,69 @@ class _GroundReportsScreenState extends State<GroundReportsScreen> {
               const Text('No ground reports submitted.'),
             for (final report in _reports ?? const [])
               if (report is Map)
-                ListTile(
-                  title: Text(
-                    report['description']?.toString() ?? 'Ground report',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing:
-                      report['status'] == 'NEEDS_MORE_INFORMATION' &&
-                          report['id'] is String &&
-                          report['revision'] is int &&
-                          categories.contains(report['type'])
-                      ? TextButton(
-                          onPressed: _busy || _pending != null
-                              ? null
-                              : () {
-                                  setState(() {
-                                    _responseTo = report['id'] as String;
-                                    _responseRevision =
-                                        report['revision'] as int;
-                                    _category = report['type'] as String;
-                                  });
-                                  final target =
-                                      _reportFormAnchor.currentContext;
-                                  if (target != null) {
-                                    Scrollable.ensureVisible(target);
-                                  }
-                                },
-                          child: const Text('Add evidence'),
-                        )
-                      : null,
-                  onTap: () => _showReward(report['id'] as String),
-                  subtitle: Text(
-                    [
-                      '${_reviewStatus(report['status'])} · ${_assessmentStatus(report['assessmentState'])} · ${DateTimeUtils.formatForDisplay(DateTime.tryParse(report['createdAt']?.toString() ?? ''))}',
-                      if (report['reviews'] case [
-                        final Map review,
-                      ] when review['citizenReason'] is String)
-                        review['citizenReason'] as String,
-                      'Report ${report['id']} · View reward status',
-                    ].join('\n'),
+                Card(
+                  margin: const EdgeInsets.only(top: 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        title: Text(
+                          report['description']?.toString() ?? 'Ground report',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing:
+                            report['status'] == 'NEEDS_MORE_INFORMATION' &&
+                                report['id'] is String &&
+                                report['revision'] is int &&
+                                categories.contains(report['type'])
+                            ? TextButton(
+                                onPressed: _busy || _pending != null
+                                    ? null
+                                    : () {
+                                        setState(() {
+                                          _responseTo = report['id'] as String;
+                                          _responseRevision =
+                                              report['revision'] as int;
+                                          _category = report['type'] as String;
+                                        });
+                                        final target =
+                                            _reportFormAnchor.currentContext;
+                                        if (target != null) {
+                                          Scrollable.ensureVisible(target);
+                                        }
+                                      },
+                                child: const Text('Add evidence'),
+                              )
+                            : null,
+                        onTap: () => _showReward(report['id'] as String),
+                        subtitle: Text(
+                          [
+                            [
+                              '${_reviewStatus(report['status'])} · ${_assessmentStatus(report['assessmentState'])} · ${DateTimeUtils.formatForDisplay(DateTime.tryParse(report['createdAt']?.toString() ?? ''))}',
+                              ?_modelAdvisory(report['advisory']),
+                            ].join('\n'),
+                            if (report['reviews'] case [
+                              final Map review,
+                            ] when review['citizenReason'] is String)
+                              review['citizenReason'] as String,
+                            'Report ${report['id']} · View reward status',
+                          ].join('\n'),
+                        ),
+                      ),
+                      if (report['id'] case final String id)
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                            child: TextButton.icon(
+                              onPressed: () => _showPhotos(id),
+                              icon: const Icon(Icons.photo_outlined),
+                              label: const Text('View saved photographs'),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
           ],

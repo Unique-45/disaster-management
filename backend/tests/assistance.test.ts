@@ -10,20 +10,23 @@ function createMockAssistancePrisma() {
   const incidents = [
     {
       id: '10000000-0000-0000-0000-000000000001',
-      reporterId: '00000000-0000-0000-0000-000000000003' // Citizen Jane
+      reporterId: '00000000-0000-0000-0000-000000000003', status: 'RECEIVED'
     }
   ];
 
   const offers: any[] = [];
 
   const mockPrisma: any = {
+    $transaction: async (run: any) => run(mockPrisma),
+    $queryRaw: async () => [],
+    assistanceOfferEvent: { create: async ({ data }: any) => data },
     incidentReport: {
-      findUnique: async ({ where }: any) => {
+      findFirst: async ({ where }: any) => {
         return incidents.find(i => i.id === where.id) || null;
       }
     },
     assistanceOffer: {
-      create: async ({ data }: any) => {
+      createMany: async ({ data }: any) => {
         const item = {
           id: data.id || `offer-${Date.now()}`,
           incidentId: data.incidentId,
@@ -41,8 +44,9 @@ function createMockAssistancePrisma() {
           }
         };
         offers.push(item);
-        return item;
+        return { count: 1 };
       },
+      findUniqueOrThrow: async ({ where }: any) => offers.find(o => o.id === where.id),
       findUnique: async ({ where }: any) => {
         const offer = offers.find(o => o.id === where.id);
         if (!offer) return null;
@@ -77,8 +81,8 @@ test('Assistance Offers: Submit offer of help (POST /api/assistance-offers)', as
 
   const payload = {
     incidentId: '10000000-0000-0000-0000-000000000001',
-    assistanceType: 'FIRST_AID',
-    message: 'Certified paramedic with trauma kit available.'
+    assistanceType: 'FOOD_WATER',
+    message: 'Drinking water available at a safe location.'
   };
 
   const response = await request(app)
@@ -86,9 +90,12 @@ test('Assistance Offers: Submit offer of help (POST /api/assistance-offers)', as
     .set('Authorization', `Bearer ${volunteerToken}`)
     .send(payload);
 
+  await request(app).post('/api/assistance-offers')
+    .set('Authorization', `Bearer ${volunteerToken}`)
+    .send({ ...payload, assistanceType: 'FIRST_AID' }).expect(400);
   assert.equal(response.status, 201);
   assert.equal(response.body.success, true);
-  assert.equal(response.body.data.assistanceType, 'FIRST_AID');
+  assert.equal(response.body.data.assistanceType, 'FOOD_WATER');
   assert.equal(response.body.data.status, 'OFFERED');
 });
 
@@ -120,8 +127,8 @@ test('Assistance Offers: Offerer can cancel own offer (OFFERED -> CANCELLED)', a
 
   const offer = await service.createOffer('10000000-0000-0000-0000-000000000001', {
     id: '80000000-0000-0000-0000-000000000001',
-    assistanceType: AssistanceType.TRANSPORT,
-    message: 'Have 4x4 vehicle'
+    assistanceType: AssistanceType.FOOD_WATER,
+    message: 'Clean drinking water'
   }, volunteer);
 
   const response = await request(app)
@@ -138,9 +145,9 @@ test('Assistance Offers: Invalid transition (OFFERED -> COMPLETED) returns 400 V
   const service = new AssistanceService(mockPrisma);
   const app = createApp({ assistanceService: service });
 
-  const operatorToken = generateToken({
-    id: '00000000-0000-0000-0000-000000000002',
-    role: UserRole.OPERATOR
+  const volunteerToken = generateToken({
+    id: '00000000-0000-0000-0000-000000000005',
+    role: UserRole.CITIZEN
   });
 
   const offer = await service.createOffer('10000000-0000-0000-0000-000000000001', {
@@ -150,7 +157,7 @@ test('Assistance Offers: Invalid transition (OFFERED -> COMPLETED) returns 400 V
 
   const response = await request(app)
     .patch(`/api/assistance-offers/${offer.id}/status`)
-    .set('Authorization', `Bearer ${operatorToken}`)
+    .set('Authorization', `Bearer ${volunteerToken}`)
     .send({ status: 'COMPLETED' });
 
   assert.equal(response.status, 400);

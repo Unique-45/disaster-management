@@ -1,22 +1,166 @@
+import 'dart:async';
+
+import '../../core/widgets/citizen_scaffold.dart';
+import '../../core/widgets/browser_photo_capture.dart';
+import '../../services/photo_service.dart' show photoSizeInMb;
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../data/local/protected_report_store.dart';
 import '../../data/remote/api_client.dart';
 import '../../models/emergency.dart';
 import '../../models/sync_state.dart';
+import '../home/home_controller.dart';
+import '../home/widgets/sos_button.dart';
+import '../settings/offline_relay_screen.dart';
 import 'report_emergency_controller.dart';
+import 'report_pin_picker.dart';
 
 class ReportEmergencyScreen extends StatefulWidget {
-  const ReportEmergencyScreen({super.key});
+  const ReportEmergencyScreen({
+    super.key,
+    this.sosElapsed,
+    this.freshDraft = false,
+  });
+
+  final bool freshDraft;
+
+  final Duration Function()? sosElapsed;
 
   @override
   State<ReportEmergencyScreen> createState() => _ReportEmergencyScreenState();
 }
 
-class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
+class _ReportEmergencyScreenState extends State<ReportEmergencyScreen>
+    with WidgetsBindingObserver {
+  static const _sosWindow = Duration(seconds: 5);
+  Timer? _sosTimer;
+  QuickSosPreparation? _sosPreparation;
+  bool _sosArmed = false;
+  bool _quickConfirmed = false;
+  int _sosSeconds = 5;
+
+  bool get _canConfirmSos =>
+      mounted &&
+      _sosArmed &&
+      widget.sosElapsed!() < _sosWindow &&
+      (ModalRoute.of(context)?.isCurrent ?? false);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.freshDraft) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.read<ReportEmergencyController>().reset();
+      });
+    }
+    if (widget.sosElapsed == null) return;
+    WidgetsBinding.instance.addObserver(this);
+    _sosArmed = true;
+    final home = context.read<HomeController>();
+    _sosPreparation = home.prepareQuickSos(
+      DateTime.now(),
+      () => _canConfirmSos,
+    );
+    _sosTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+      if (!_canConfirmSos) {
+        _disarmSos();
+        return;
+      }
+      final preparation = _sosPreparation!;
+      final warning = preparation.warning;
+      context.read<ReportEmergencyController>().prefillSos(
+        location: preparation.location,
+        type: warning?.type,
+        severity: warning?.severity,
+      );
+      final remaining = _sosWindow - widget.sosElapsed!();
+      final seconds = (remaining.inMilliseconds / 1000).ceil().clamp(1, 5);
+      if (_sosSeconds != seconds) setState(() => _sosSeconds = seconds);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _disarmSos();
+  }
+
+  void _disarmSos() {
+    _sosTimer?.cancel();
+    if (!_sosArmed) return;
+    setState(() => _sosArmed = false);
+  }
+
+  void _confirmSos() {
+    final form = context.read<ReportEmergencyController>();
+    if (!_canConfirmSos || form.isSubmitting || _quickConfirmed) {
+      _disarmSos();
+      return;
+    }
+    _disarmSos();
+    setState(() => _quickConfirmed = true);
+    unawaited(
+      context.read<HomeController>().triggerQuickSos(prepared: _sosPreparation),
+    );
+  }
+
+  Widget _sosFeedback(HomeController home) {
+    final canRelay = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final store = canRelay ? context.read<ProtectedReportStore?>() : null;
+    final api = canRelay ? context.read<ApiClient?>() : null;
+    final waitingForServer = switch (home.lastQuickSosReport?.syncState) {
+      SyncState.pending ||
+      SyncState.retryRequired ||
+      SyncState.localOnly => true,
+      _ => false,
+    };
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (home.isSubmittingQuickSos) const CircularProgressIndicator(),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                home.isSubmittingQuickSos
+                    ? 'Submitting Quick SOS…'
+                    : home.quickSosMessage ??
+                          'Quick SOS server delivery is unconfirmed.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+            if (!home.isSubmittingQuickSos &&
+                waitingForServer &&
+                store != null &&
+                api != null)
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => OfflineRelayScreen(store: store, api: api),
+                  ),
+                ),
+                icon: const Icon(Icons.bluetooth_outlined),
+                label: const Text('Open offline SOS relay'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pushNamed(context, '/my_reports'),
+              child: const Text('My Reports'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   final _formKey = GlobalKey<FormState>();
+  final _submissionFeedback = GlobalKey();
   final _descController = TextEditingController();
   final _latController = TextEditingController();
   final _lngController = TextEditingController();
@@ -26,6 +170,8 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
 
   @override
   void dispose() {
+    _sosTimer?.cancel();
+    if (widget.sosElapsed != null) WidgetsBinding.instance.removeObserver(this);
     _descController.dispose();
     _latController.dispose();
     _lngController.dispose();
@@ -40,27 +186,70 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
     final result = controller.submissionResult;
     final rejected = result?.syncState == SyncState.failedPermanently;
     if (rejected) _submittedFields ??= _reportFields(controller);
-    final feedback = controller.errorMessage ?? (rejected
-        ? 'The server rejected this report. Review and correct the details before submitting again.'
-        : null);
-    final canSubmit = !controller.isSubmitting &&
+    final feedback =
+        controller.errorMessage ??
+        (rejected
+            ? 'The server rejected this report. Review and correct the details before submitting again.'
+            : null);
+    final canSubmit =
+        !controller.isSubmitting &&
+        !controller.isPickingPhoto &&
         (!rejected || _reportFields(controller) != _submittedFields);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Report Emergency')),
-      body: result != null && !rejected
+    return CitizenScaffold(
+      appBar: CitizenAppBar(
+        title: const Text('Report Emergency'),
+        bottom: _sosArmed
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(74),
+                child: Column(
+                  children: [
+                    Semantics(
+                      liveRegion: true,
+                      child: Text('Preparing Quick SOS · $_sosSeconds s'),
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        SosButton(
+                          compact: true,
+                          onTap: _confirmSos,
+                          caption: 'SOS · Confirm now',
+                        ),
+                        TextButton(
+                          onPressed: _disarmSos,
+                          child: const Text('Cancel SOS'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              )
+            : null,
+      ),
+      body: _quickConfirmed
+          ? _sosFeedback(context.watch<HomeController>())
+          : result != null && !rejected
           ? _buildSuccessView(context, controller)
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(16.0),
+              padding: CitizenScaffold.pageInsets,
               child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildDisclaimers(),
+                    if (_sosPreparation?.warning case final warning?)
+                      Text(
+                        'Area advisory from ${warning.source}: ${warning.title}. '
+                        'Review the suggested category and severity.',
+                      ),
+                    if (_sosPreparation?.weather case final weather?)
+                      Text('Advisory weather: $weather'),
                     const SizedBox(height: 16),
 
-                    if (feedback != null) ...[
+                    if (feedback != null && _submittedFields == null) ...[
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -246,16 +435,38 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                     _buildLocationSection(controller),
                     const SizedBox(height: 20),
 
-                    if (context.read<ApiClient?>() == null) ...[
-                      const Text(
-                        '6. Photo (Simulation)',
-                        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    Text(
+                      context.read<ApiClient?>() == null
+                          ? '6. Photo (Simulation)'
+                          : '6. Optional photo',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
                       ),
-                      const SizedBox(height: 8),
-                      _buildPhotoSection(controller),
-                    ],
+                    ),
+                    const SizedBox(height: 8),
+                    _buildPhotoSection(controller),
                     const SizedBox(height: 32),
 
+                    if (kIsWeb && context.read<ApiClient?>() != null) ...[
+                      const Text(
+                        'An internet connection is required to submit this report.',
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (feedback != null && _submittedFields != null) ...[
+                      Semantics(
+                        key: _submissionFeedback,
+                        liveRegion: true,
+                        child: Text(
+                          feedback,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     // Submit Button (§4.E)
                     SizedBox(
                       width: double.infinity,
@@ -483,47 +694,123 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                     size: 20,
                   ),
                   SizedBox(width: 8),
-                  Text(
-                    'No location attached yet',
-                    style: TextStyle(
-                      color: AppColors.textSecondary,
-                      fontSize: 13,
+                  Flexible(
+                    child: Text(
+                      'No location attached yet',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 10),
             ],
-            Row(
+            Wrap(
+              spacing: 8,
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: controller.isCapturingLocation
-                        ? null
-                        : () => controller.captureGpsLocation(),
-                    icon: controller.isCapturingLocation
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.my_location, size: 16),
-                    label: const Text('Capture GPS Location'),
-                  ),
+                OutlinedButton.icon(
+                  onPressed: controller.isCapturingLocation
+                      ? null
+                      : () => controller.captureGpsLocation(),
+                  icon: controller.isCapturingLocation
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.my_location, size: 16),
+                  label: const Text('Capture GPS Location'),
                 ),
-                const SizedBox(width: 8),
                 TextButton(
-                  onPressed: () {
-                    _showManualLocationDialog(context, controller);
-                  },
+                  onPressed: controller.isCapturingLocation
+                      ? null
+                      : () => _showManualLocationDialog(context, controller),
                   child: const Text('Manual Coordinates'),
                 ),
+              ],
+            ),
+            Wrap(
+              children: [
+                if (ReportPinPicker.configuredTiles case final tiles?)
+                  TextButton(
+                    onPressed: controller.isCapturingLocation
+                        ? null
+                        : () async {
+                            final pin =
+                                await showDialog<
+                                  ({double latitude, double longitude})
+                                >(
+                                  context: context,
+                                  builder: (_) => ReportPinPicker(
+                                    tiles: tiles,
+                                    initial: controller.location,
+                                  ),
+                                );
+                            if (context.mounted && pin != null) {
+                              controller.setManualCoordinates(
+                                pin.latitude,
+                                pin.longitude,
+                              );
+                            }
+                          },
+                    child: const Text('Choose map pin'),
+                  )
+                else
+                  const Text(
+                    'Map unavailable. You can enter coordinates manually.',
+                  ),
+                TextButton(
+                  onPressed: controller.isCapturingLocation
+                      ? null
+                      : () => _confirmLastKnown(context, controller),
+                  child: const Text('Use last-known location'),
+                ),
+                if (loc != null)
+                  TextButton(
+                    onPressed: controller.isCapturingLocation
+                        ? null
+                        : controller.clearLocation,
+                    child: const Text('Remove location'),
+                  ),
               ],
             ),
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _confirmLastKnown(
+    BuildContext context,
+    ReportEmergencyController controller,
+  ) async {
+    final location = await controller.loadLastKnownLocation();
+    if (!context.mounted || location == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Confirm last-known location'),
+        content: Text(
+          '${location.latitude.toStringAsFixed(5)}, ${location.longitude.toStringAsFixed(5)}'
+          '\nCaptured ${location.ageDescription}. This may differ from your current location.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Use this location'),
+          ),
+        ],
+      ),
+    );
+    if (context.mounted && confirmed == true) {
+      controller.confirmLastKnownLocation(location);
+    }
   }
 
   void _showManualLocationDialog(
@@ -589,38 +876,78 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
   }
 
   Widget _buildPhotoSection(ReportEmergencyController controller) {
-    if (controller.photoLocalPath != null) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              const Icon(Icons.image, color: AppColors.primary, size: 28),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                  'Photo attached (stored locally on phone)',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                ),
+    final bytes = controller.photoBytes;
+    final simulated = context.read<ApiClient?>() == null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (bytes != null) ...[
+          GestureDetector(
+            onTap: () => showDialog<void>(
+              context: context,
+              builder: (context) =>
+                  Dialog(child: InteractiveViewer(child: Image.memory(bytes))),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.memory(
+                bytes,
+                width: double.infinity,
+                height: 230,
+                fit: BoxFit.contain,
+                semanticLabel: 'Selected emergency photograph',
+                errorBuilder: (_, _, _) =>
+                    const Text('Photo preview unavailable.'),
               ),
-              IconButton(
-                icon: const Icon(
-                  Icons.delete_outline,
-                  color: AppColors.primary,
-                ),
-                tooltip: 'Remove photo',
-                onPressed: () => controller.removePhoto(),
-              ),
-            ],
+            ),
           ),
+          const SizedBox(height: 6),
+          Text('Attachment size · ${photoSizeInMb(bytes.length)}'),
+        ],
+        if (!simulated)
+          const Text(
+            'JPEG or PNG · Choose a photo up to 10 MB. Larger photos are resized for upload.',
+          ),
+        if (controller.photoLocalPath != null && simulated)
+          const Text('Simulated selection'),
+        if (controller.photoError case final error?)
+          Text(
+            error,
+            style: const TextStyle(color: AppColors.severityCritical),
+          ),
+        Wrap(
+          spacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: controller.isPickingPhoto
+                  ? null
+                  : () => controller.attachPhoto(),
+              icon: const Icon(Icons.image_outlined),
+              label: Text(bytes == null ? 'Choose photo' : 'Replace photo'),
+            ),
+            if (!simulated)
+              OutlinedButton.icon(
+                onPressed: controller.isPickingPhoto
+                    ? null
+                    : () => controller.attachPhoto(
+                        source: ImageSource.camera,
+                        capture: kIsWeb
+                            ? () => captureBrowserPhoto(context)
+                            : null,
+                      ),
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const Text('Take photo'),
+              ),
+            if (bytes != null || controller.photoLocalPath != null)
+              TextButton(
+                onPressed: controller.isPickingPhoto
+                    ? null
+                    : controller.removePhoto,
+                child: const Text('Remove photo'),
+              ),
+          ],
         ),
-      );
-    }
-
-    return OutlinedButton.icon(
-      onPressed: () => controller.attachPhoto(),
-      icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-      label: const Text('Attach Photo (Optional)'),
+      ],
     );
   }
 
@@ -635,12 +962,25 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
     controller.location?.latitude,
     controller.location?.longitude,
     controller.location?.source,
+    controller.photoBytes,
   );
 
   void _submit(ReportEmergencyController controller) async {
     if (_formKey.currentState?.validate() ?? false) {
-      _submittedFields = _reportFields(controller);
-      await controller.submitReport();
+      FocusScope.of(context).unfocus();
+      _disarmSos();
+      setState(() => _submittedFields = _reportFields(controller));
+      final recorded = await controller.submitReport();
+      if (!mounted) return;
+      if (!recorded ||
+          controller.submissionResult?.syncState ==
+              SyncState.failedPermanently) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_submissionFeedback.currentContext case final feedback?) {
+            unawaited(Scrollable.ensureVisible(feedback, alignment: 0.65));
+          }
+        });
+      }
     }
   }
 
@@ -652,7 +992,7 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
     final isAck = result.syncState == SyncState.serverAcknowledged;
 
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
         child: Card(
           child: Padding(
@@ -692,14 +1032,26 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     StatusBadge.syncState(result.syncState),
-                    const SizedBox(width: 8),
                     StatusBadge.verification(result.verificationStatus),
                   ],
                 ),
+                if (result.photo case final photo?) ...[
+                  const SizedBox(height: 12),
+                  Text(photo.label),
+                  if (isAck && photo.canRetry)
+                    TextButton(
+                      onPressed: controller.isSubmitting
+                          ? null
+                          : controller.retryPhoto,
+                      child: const Text('Retry photo upload'),
+                    ),
+                ],
                 const SizedBox(height: 24),
                 ElevatedButton(
                   onPressed: () {
@@ -711,6 +1063,7 @@ class _ReportEmergencyScreenState extends State<ReportEmergencyScreen> {
                 const SizedBox(height: 8),
                 TextButton(
                   onPressed: () {
+                    setState(() => _submittedFields = null);
                     controller.reset();
                     _descController.clear();
                     _affectedPeopleController.clear();

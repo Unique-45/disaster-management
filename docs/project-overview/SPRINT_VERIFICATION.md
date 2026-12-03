@@ -46,10 +46,10 @@ node backend/scripts/demo-check.mjs "$(dirname "$DEMO_ENV")"
 (cd backend && npm run build && npm test)
 (cd dashboard && npm test)
 (cd mobile-app && flutter analyze --no-pub && flutter test --no-pub)
-(cd resq_ai_demo && python3 -B -m unittest -v test_faculty && python3 -B evaluate_saved.py)
+(cd resq_ai_demo && python3 -B -m unittest -v test_all)
 ```
 
-The launcher runs Express using `node dist/server.js`, the dashboards using `next start` in the Admin and Rescue project directories, Flutter Web using Python’s static HTTP server, and the private adapter using `python3 -B -m uvicorn faculty_api:app`. Use the launcher to supply the shared key, exact database socket, allowed citizen origin, build-time proxy destinations and per-service loopback bindings.
+The launcher runs Express using `node dist/server.js`, the dashboards using `next start` in the Admin and Rescue project directories, Flutter Web using Python’s static HTTP server, and the private adapter using `python3 -B -m uvicorn private_api:app`. Use the launcher to supply the shared key, exact database socket, allowed citizen origin, build-time proxy destinations and per-service loopback bindings.
 
 ## Pending full-platform requirements
 

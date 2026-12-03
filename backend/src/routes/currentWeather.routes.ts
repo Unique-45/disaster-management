@@ -29,7 +29,10 @@ const providerResult = z.object({
   }).refine(daily => Object.values(daily).every(days => days.length === daily.time.length))
 });
 
-const freshForMs = 10 * 60_000;
+const cacheForMs = 10 * 60_000;
+// Open-Meteo publishes current fields in 15-minute steps.
+const currentForMs = 30 * 60_000;
+const usableForMs = 6 * 3600_000;
 const keepForMs = 3 * 3600_000;
 
 interface WeatherSample {
@@ -73,7 +76,7 @@ async function fetchWeather(url: URL, timeoutMs: number): Promise<WeatherSample>
     const { current, daily } = result.data;
     const validAt = new Date(`${current.time}Z`);
     if (!Number.isFinite(validAt.getTime()) || validAt.toISOString().slice(0, 16) !== current.time ||
-        validAt.getTime() > Date.now() + 15 * 60_000 || validAt.getTime() < Date.now() - 6 * 3600_000) {
+        validAt.getTime() > Date.now() + 15 * 60_000 || validAt.getTime() < Date.now() - usableForMs) {
       throw new AppError(502, 'INVALID_WEATHER_RESPONSE', 'The weather provider returned an invalid timestamp.');
     }
 
@@ -138,8 +141,8 @@ export function createCurrentWeatherRouter(env: NodeJS.ProcessEnv = process.env)
     const key = `${latitude},${longitude}`;
     const saved = cache.get(key);
     const age = Date.now() - (saved?.savedAt ?? 0);
-    if (saved && age < freshForMs && Date.now() - Date.parse(saved.sample.current.validAt) < 6 * 3600_000) {
-      const state = Date.now() - Date.parse(saved.sample.current.validAt) < freshForMs ? 'CURRENT' : 'STALE';
+    if (saved && age < cacheForMs && Date.now() - Date.parse(saved.sample.current.validAt) < usableForMs) {
+      const state = Date.now() - Date.parse(saved.sample.current.validAt) < currentForMs ? 'CURRENT' : 'STALE';
       res.json({ success: true, data: { ...saved.sample, state }, requestId: res.locals.requestId });
       return;
     }
@@ -181,9 +184,9 @@ export function createCurrentWeatherRouter(env: NodeJS.ProcessEnv = process.env)
       }
 
       const sample = await lookup;
-      res.json({ success: true, data: { ...sample, state: Date.now() - Date.parse(sample.current.validAt) < freshForMs ? 'CURRENT' : 'STALE' }, requestId: res.locals.requestId });
+      res.json({ success: true, data: { ...sample, state: Date.now() - Date.parse(sample.current.validAt) < currentForMs ? 'CURRENT' : 'STALE' }, requestId: res.locals.requestId });
     } catch (error) {
-      if (!saved || age >= keepForMs || Date.now() - Date.parse(saved.sample.current.validAt) >= 6 * 3600_000 || !(error instanceof AppError)) throw error;
+      if (!saved || age >= keepForMs || Date.now() - Date.parse(saved.sample.current.validAt) >= usableForMs || !(error instanceof AppError)) throw error;
       res.json({ success: true, data: { ...saved.sample, state: 'STALE', failureCode: error.code }, requestId: res.locals.requestId });
     }
   });

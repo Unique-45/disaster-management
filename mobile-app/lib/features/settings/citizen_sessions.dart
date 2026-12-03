@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/citizen_scaffold.dart';
 import '../../core/errors/app_exception.dart';
 import '../../data/remote/api_client.dart';
 
@@ -78,10 +79,19 @@ class _CitizenSessionsState extends State<CitizenSessions> {
   @override
   Widget build(BuildContext context) {
     final format = MaterialLocalizations.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Active sessions')),
+    return CitizenScaffold(
+      appBar: CitizenAppBar(
+        title: const Text('Active sessions'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh sessions',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: busy ? null : refresh,
+          ),
+        ],
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(24),
+        padding: CitizenScaffold.pageInsets,
         children: [
           if (busy) const LinearProgressIndicator(),
           for (final session in sessions ?? <_CitizenSessionInfo>[])
@@ -102,10 +112,6 @@ class _CitizenSessionsState extends State<CitizenSessions> {
           if (sessions?.isEmpty == true) const Text('No active sessions.'),
           if (message.isNotEmpty)
             Semantics(liveRegion: true, child: Text(message)),
-          OutlinedButton(
-            onPressed: busy ? null : () => refresh(),
-            child: const Text('Refresh sessions'),
-          ),
         ],
       ),
     );

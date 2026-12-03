@@ -6,6 +6,7 @@ import styles from './CommunityDesk.module.css';
 
 type Account = {
   activationMailbox?: string | null; id: string; displayName: string | null; role: string; isActive: boolean;
+  activationAllowed?: boolean; maskedMailbox?: string;
   emailVerified: boolean; lifecycleState: string | null; teamName: string | null;
 };
 
@@ -29,13 +30,14 @@ export function AccountDirectory() {
       {error && <p role="alert" className={styles.error}>{error}</p>}
       {!loading && !error && items.length === 0 && <p>No accounts found.</p>}
       <div className={styles.rows}>{items.map(user => <article key={user.id}>
-        <div><strong>{user.displayName ?? 'Unnamed account'}</strong><p>{user.role}{user.teamName ? ` · ${user.teamName}` : ''}</p></div>
+        <div><strong>{user.displayName ?? user.maskedMailbox?.replace(/@resq-demo\.invalid$/i, ' (exercise mailbox)') ?? 'Unnamed account'}</strong><p>{user.role}{user.teamName ? ` · ${user.teamName}` : ''}</p></div>
         <div>{user.isActive ? 'Active' : 'Inactive'} · {user.emailVerified ? 'Verified email' : 'Email unverified'}</div>
-        {user.activationMailbox && <button onClick={async () => {
+        {(user.activationMailbox || user.activationAllowed) && <button onClick={async () => {
+          if (user.activationAllowed && !window.confirm('Activate this verified citizen account?')) return;
           const result = await request(`/v1/operations/accounts/${user.id}/activate`, { method: 'POST' });
           if (result.error) setError(result.error);
           else setRevision(value => value + 1);
-        }}>Activate {user.activationMailbox}</button>}
+        }}>Activate {user.activationMailbox?.replace(/@resq-demo\.invalid$/i, ' (exercise mailbox)') ?? 'verified citizen'}</button>}
       </article>)}</div>
     </div>
   </section>;

@@ -7,6 +7,7 @@ type Model = {name:string; version:string; sha256:string|null; prompts?:string};
 type Assessment = {
   schemaVersion?: string; submissionId?:string; photoSetId?:string; evidenceRevision?:number;
   intelligence?:{declaredCategory:string;version:string;mentions:string[]};
+  classification?: 'CORRECT' | 'FAKE' | 'UNCERTAIN'; classificationVersion?: string;
   generatedAt:string; label:string; score:number|null; model:Model; indicators:string[];
   textObservations?:string[]; consistency?:string; explanation?:string; imageModel?:Model;
   combinedObservations?:{condition:string; mentionedInText:boolean; photoPositions:number[]}[]; duplicateIndicators?:string[]; limitations?:string[]; trainingData:string;
@@ -26,6 +27,7 @@ function Findings({run}: {run:Run}) {
   if (!result) return <p>Inference did not finish. Human review remains available.</p>;
   return <>
     <p>Model result time {new Date(result.generatedAt).toLocaleString()} · {result.schemaVersion ?? 'Historical text assessment'}</p>
+    {result.classification && <p>Advisory classification · {result.classification.toLowerCase()} · {result.classificationVersion}</p>}
     <p>Text classification · {result.label} {result.score != null && ` · Text score ${result.score}`}</p>
     <p>{result.indicators?.join(' · ')} · Training data {result.trainingData}</p>
     {result.intelligence && <p>Declared {result.intelligence.declaredCategory} · {result.intelligence.version} · {result.intelligence.mentions.join(', ') || 'No supported mentions'}</p>}

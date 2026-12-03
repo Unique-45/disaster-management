@@ -4,7 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import { createCurrentWeatherRouter } from '../src/routes/currentWeather.routes.js';
 
-test('forecast provider exposes the rounded requested cell and rejects old observations', async () => {
+test('forecast provider exposes the rounded requested cell and distinguishes current, stale and expired model data', async () => {
   const fetchOriginal = globalThis.fetch;
   const app = express();
   app.use(express.json());
@@ -26,10 +26,13 @@ test('forecast provider exposes the rounded requested cell and rejects old obser
   };
   try {
     const forecast = await request(app).post('/weather/current').send({ latitude: 19.076, longitude: 72.878 }).expect(200);
-    assert.equal(forecast.body.data.state, 'STALE');
+    assert.equal(forecast.body.data.state, 'CURRENT');
     assert.equal(forecast.body.data.current.precipitationMm, null);
     assert.equal(forecast.body.data.requestedCell.latitude, 19.08);
     assert.equal(forecast.body.data.providerGrid.latitude, 19.1);
+    age = 45 * 60_000;
+    const stale = await request(app).post('/weather/current').send({ latitude: 19.076, longitude: 72.89 }).expect(200);
+    assert.equal(stale.body.data.state, 'STALE');
     age = 7 * 3600_000;
     await request(app).post('/weather/current').send({ latitude: 19.076, longitude: 72.901 }).expect(502);
   } finally {

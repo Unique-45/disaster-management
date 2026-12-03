@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import RescuePage from './page';
+import EmergencyIntelligence from '../../src/components/EmergencyIntelligence';
 
 afterEach(() => {
   cleanup();
@@ -54,4 +55,66 @@ it('labels committed initial urgency and later advisory urgency on assigned item
   await submitLogin();
   expect(await screen.findByText('Initial urgency · critical')).toBeTruthy();
   expect(await screen.findByText('Advisory urgency · high')).toBeTruthy();
+});
+
+it('shows the assigned-team recommendation and labels the conventional route fallback', async () => {
+  const runRoute = vi.fn(async () => ({ chosen: 'a_star' as const, policyVersion: 'tabular-q-route-v2',
+    reason: 'RL did not find a valid route', rlRoute: null, baseline: { found: true, path: ['station', 'hospital'] } }));
+  render(<EmergencyIntelligence load={async () => ({
+    triage: null, areaAlerts: null, areaEvidence: null, routeExerciseAvailable: true,
+    assignedRecommendation: { mode: 'SIMULATED', assessedAt: new Date().toISOString(),
+      validUntil: new Date(Date.now() + 60_000).toISOString(), etaSeconds: 90,
+      reasons: ['Current readiness matches'] }
+  })} runRoute={runRoute} />);
+  expect(await screen.findByText('Advisory recommendation for your assigned team')).toBeTruthy();
+  expect(screen.getByText('Current readiness matches')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Calculate training route' }));
+  expect(await screen.findByText(/Simulation · tabular-q-route-v2 · A\* fallback/)).toBeTruthy();
+  expect(runRoute).toHaveBeenCalledWith([]);
+});
+
+it('acknowledges a dispatched case and records progress and a separate recommendation', async () => {
+  let status = 'DISPATCHED';
+  const updates: string[] = [];
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const ok = (data: unknown) => Response.json({ success: true, data });
+    if (url.endsWith('/auth/login')) return ok({ token: 'synthetic', user: { role: 'RESPONDER' } });
+    const item = { id: 'assignment', rescueTeam: { name: 'Fixture response', teamType: 'EVACUATION' }, status,
+      incidentType: 'FLOOD', severity: 'HIGH',
+      assignedAt: '2026-12-02T00:00:00Z', notes: null };
+    if (url.endsWith('/assignment/status')) {
+      const input = JSON.parse(String(init.body));
+      status = input.status;
+      updates.push(status);
+      if (status === 'COMPLETED') expect(input.notes).toBe('Fixture field evidence');
+      return ok({ status });
+    }
+    if (url.includes('/rescue-assignments?')) return ok({ items: status === 'COMPLETED' ? [] : [item] });
+    if (url.endsWith('/rescue-assignments/assignment')) return ok({ ...item, incident: {
+      id: 'incident', incidentType: 'FLOOD', severity: 'HIGH', description: 'Fixture emergency',
+      status: 'ASSIGNED', latitude: null, longitude: null, locationSource: null,
+      createdAt: item.assignedAt, receivedAt: item.assignedAt,
+    }});
+    if (url.endsWith('/emergency-intelligence/incident')) return ok({ routeExerciseAvailable: true });
+    return ok({ items: [] });
+  });
+  vi.stubGlobal('fetch', fetch);
+  await submitLogin();
+  fireEvent.click(await screen.findByRole('button', { name: /Flood incident.*Fixture response/ }));
+  expect(await screen.findByText('Acknowledge when your team has received the dispatch and can respond.')).toBeTruthy();
+  const progress = screen.getByRole('list', { name: 'Response progress' });
+  expect(within(progress).getByText('Dispatched').closest('li')?.getAttribute('aria-current')).toBe('step');
+  expect(await screen.findByRole('button', { name: 'Use device location and request route' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Calculate training route' })).toBeNull();
+  expect(fetch.mock.calls.some(([url]) => url.includes('route-exercise'))).toBe(false);
+  fireEvent.click(await screen.findByRole('button', { name: 'Acknowledge assignment' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Record en route' }));
+  expect((await screen.findByText('Record arrival once your team reaches the incident.'))).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', { name: 'Record arrival' }));
+  const recommendation = await screen.findByRole('button', { name: 'Recommend resolution' });
+  expect((recommendation as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText(/Observed field evidence/), { target: { value: 'Fixture field evidence' } });
+  fireEvent.click(recommendation);
+  expect(await screen.findByText('Recommendation recorded for Operator review.')).toBeTruthy();
+  expect(updates).toEqual(['ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE', 'COMPLETED']);
 });

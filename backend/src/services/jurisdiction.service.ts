@@ -8,18 +8,18 @@ export function staffRole(user?: AuthUser) {
   return user?.role === 'ADMIN' || user?.role === 'OPERATOR' ? user.role : undefined;
 }
 
-export const activeAssignments = ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] as const;
+export const activeAssignments = ['ASSIGNED', 'DISPATCHED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] as const;
 
 export function activeGrant(now: Date): Prisma.StaffJurisdictionGrantWhereInput {
   return { revokedAt: null, validFrom: { lte: now }, expiresAt: { gt: now } };
 }
 
 export async function jurisdictionScope(
-  db: PrismaClient | Prisma.TransactionClient, user: AuthUser | undefined, permission: JurisdictionPermission
+  db: PrismaClient | Prisma.TransactionClient, user: AuthUser | undefined, permission: JurisdictionPermission, allowExercise = true
 ): Promise<{ jurisdictionKey?: { in: string[] } }> {
   const role = staffRole(user);
   if (!role || !user) return { jurisdictionKey: { in: [] } };
-  if (exerciseJurisdiction()) return {};
+  if (allowExercise && exerciseJurisdiction()) return {};
   const grants = await db.staffJurisdictionGrant.findMany({
     where: { userId: user.id, role, permission, ...activeGrant(new Date()) },
     select: { jurisdictionKey: true }
@@ -39,9 +39,9 @@ export async function incidentScope(
 }
 
 export async function lockStaffGrant(
-  tx: Prisma.TransactionClient, user: AuthUser, jurisdiction: string | null, permission: JurisdictionPermission
+  tx: Prisma.TransactionClient, user: AuthUser, jurisdiction: string | null, permission: JurisdictionPermission, allowExercise = true
 ) {
-  if (exerciseJurisdiction()) return;
+  if (allowExercise && exerciseJurisdiction()) return;
   const role = staffRole(user);
   if (!role || !jurisdiction) throw new NotFoundError();
   const current = await tx.$queryRaw<{ userId: string }[]>`

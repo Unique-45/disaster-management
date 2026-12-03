@@ -44,6 +44,7 @@ class _NearbyPresenceState extends State<NearbyPresence> {
     }
     final location = context.read<LocationService>();
     final api = context.read<ApiClient>();
+    if (api.authToken == null) return;
     _sending = true;
     try {
       final allowed =
@@ -54,12 +55,14 @@ class _NearbyPresenceState extends State<NearbyPresence> {
               timeout: const Duration(seconds: 6),
             )
           : null;
-      if (!mounted) return;
+      if (!mounted || WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) return;
       final accuracy = fix?.accuracyMeters;
       if (fix != null &&
           fix.isCurrent &&
           fix.source == LocationSource.gps &&
           accuracy != null &&
+          accuracy.isFinite &&
+          accuracy >= 0 &&
           accuracy <= 100) {
         await api.post(
           '/api/v1/nearby/position',

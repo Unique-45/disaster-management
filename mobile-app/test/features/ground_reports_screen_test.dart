@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mobile_app/data/remote/api_client.dart';
 import 'package:mobile_app/features/report_emergency/ground_reports_screen.dart';
+import 'package:mobile_app/services/location_service.dart';
+import 'package:mobile_app/models/location_snapshot.dart';
 import 'package:provider/provider.dart';
 
 void main() {
@@ -13,6 +15,7 @@ void main() {
     WidgetTester tester, {
     Map<String, dynamic>? draft,
     Map<String, dynamic>? reward,
+    LocationService? location,
   }) async {
     final api = ApiClient(
       baseUrl: 'https://fixture.invalid/api',
@@ -23,6 +26,17 @@ void main() {
             'success': true,
             'data': request.url.path.endsWith('/reward')
                 ? reward
+                : request.url.path.endsWith('/photos')
+                ? {
+                    'items': [
+                      {'position': 1},
+                    ],
+                  }
+                : request.url.path.endsWith('/photos/1')
+                ? {
+                    'jpegBase64':
+                        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC',
+                  }
                 : {
                     'items': [
                       if (reward != null)
@@ -42,8 +56,12 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(900, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      Provider.value(
-        value: api,
+      MultiProvider(
+        providers: [
+          Provider<ApiClient>.value(value: api),
+          if (location != null)
+            Provider<LocationService>.value(value: location),
+        ],
         child: MaterialApp(
           home: GroundReportsScreen(rejectedSubmission: draft),
         ),
@@ -91,6 +109,45 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'capture shows current GPS and a timeout preserves an earlier fix',
+    (tester) async {
+      final location = MockLocationService()
+        ..setMockLocation(
+          LocationSnapshot(
+            latitude: 19.076,
+            longitude: 72.878,
+            capturedAt: DateTime.now(),
+          ),
+        );
+      await show(tester, location: location);
+      await tester.tap(find.text('Use current location'));
+      await tester.pumpAndSettle();
+      expect(find.text('GPS location captured'), findsOneWidget);
+      expect(find.textContaining('19.07600, 72.87800'), findsOneWidget);
+      location.setSimulateTimeout(true);
+      await tester.tap(find.text('Update location'));
+      await tester.pumpAndSettle();
+      expect(find.text('GPS location captured'), findsOneWidget);
+      expect(find.textContaining('Location capture failed'), findsOneWidget);
+    },
+  );
+
+  testWidgets('report history opens an owner photo preview', (tester) async {
+    await show(tester, reward: {});
+    final photos = find.text('View saved photographs');
+    await tester.scrollUntilVisible(
+      photos,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(photos);
+    await tester.pumpAndSettle();
+    expect(find.text('Submitted photos'), findsOneWidget);
+    expect(find.text('Photograph 1'), findsOneWidget);
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+  });
 
   testWidgets(
     'a short description and missing photos keep the observation in draft',

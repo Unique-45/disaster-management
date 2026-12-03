@@ -1,12 +1,14 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { ServiceUnavailableError } from '../utils/errors.js';
 
-type Custody = 'exercise' | 'ground';
+type Custody = 'exercise' | 'ground' | 'incident' | 'community' | 'case';
 
 function key(custody: Custody) {
   const exercise = process.env.RESQ_LOCAL_DEMO === 'true' && process.env.NODE_ENV !== 'production';
-  const value = custody === 'ground' && !exercise
-    ? process.env.RESQ_GROUND_EVIDENCE_KEY
+  const value = custody === 'case' ? process.env.RESQ_CASE_EVIDENCE_KEY
+    : custody === 'incident' && !exercise ? process.env.RESQ_INCIDENT_EVIDENCE_KEY
+    : custody === 'ground' && !exercise ? process.env.RESQ_GROUND_EVIDENCE_KEY
+    : custody === 'community' && !exercise ? process.env.RESQ_COMMUNITY_EVIDENCE_KEY
     : process.env.RESQ_EXERCISE_DOCUMENT_KEY;
   if (!value || !/^[0-9a-f]{64}$/i.test(value)) throw new ServiceUnavailableError('Evidence custody key unavailable.');
   return Buffer.from(value, 'hex');

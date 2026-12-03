@@ -4,7 +4,9 @@ import { Prisma, IncidentStatus, VerificationStatus, UserRole, type PrismaClient
 import { getPrismaClient } from '../db/client.js';
 import type { CreateReportInput, ListReportsQuery } from '../validators/incident.validator.js';
 import type { UpdateIncidentStatusInput } from '../validators/lifecycle.validator.js';
-import { AppError, ConflictError, NotFoundError, ForbiddenError, ValidationError } from '../utils/errors.js';
+import { AppError, ConflictError, NotFoundError, ForbiddenError, ServiceUnavailableError, ValidationError } from '../utils/errors.js';
+import { evidenceHash, validateGroundPhotos } from './groundReportEvidence.js';
+import { openEvidence, sealEvidence } from './exerciseEvidence.js';
 import { enqueueEmergencyTriage } from './emergencyTriage.service.js';
 import { enqueueNearbyEmergency } from './nearbyEmergency.service.js';
 import type { AuthUser } from '../types/auth.types.js';
@@ -37,6 +39,7 @@ export interface SanitizedIncident {
   locationCapturedAt?: string | null;
   locationSource?: string | null;
   photoReference?: string | null;
+  hasPhoto?: boolean;
   reporter?: {
     id: string;
     displayName?: string | null;
@@ -104,10 +107,60 @@ export class IncidentService {
     this.prisma = prismaClient ?? getPrismaClient();
   }
 
+  async attachPhoto(incidentId: string, encoded: string, user: AuthUser) {
+    const owner = { id: incidentId, reporterId: user.id, reportKind: 'STANDARD' } as const;
+    if (!await this.prisma.incidentReport.findFirst({ where: owner, select: { id: true } })) {
+      throw new NotFoundError();
+    }
+    const [photo] = await validateGroundPhotos([encoded]);
+    return this.prisma.$transaction(async tx => {
+      const [incident] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM incident_reports
+        WHERE id = ${incidentId} AND reporterId = ${user.id} AND reportKind = 'STANDARD'
+        FOR UPDATE
+      `;
+      if (!incident) throw new NotFoundError();
+      const previous = await tx.incidentPhoto.findUnique({ where: { incidentId } });
+      if (previous && previous.sourceSha256 !== photo.sourceSha256) {
+        throw new ConflictError('This report already has a different committed photograph.');
+      }
+      const saved = previous ?? await tx.incidentPhoto.create({
+        data: {
+          incidentId,
+          sourceSha256: photo.sourceSha256,
+          derivativeSha256: photo.derivativeSha256,
+          sealedJpeg: sealEvidence(photo.jpegBase64, `incident-photo/${incidentId}/${photo.derivativeSha256}`, 'incident')
+        }
+      });
+      return { incidentId, sourceSha256: saved.sourceSha256, receivedAt: saved.receivedAt.toISOString(), committed: true, duplicate: !!previous };
+    });
+  }
+
+  async readPhoto(incidentId: string, user: AuthUser) {
+    const photo = await this.prisma.$transaction(async tx => {
+      const incident = await tx.incidentReport.findFirst({
+        where: { ...await incidentScope(tx, user), id: incidentId },
+        select: { jurisdictionKey: true, attachment: true }
+      });
+      if (!incident?.attachment) throw new NotFoundError();
+      if (staffRole(user)) {
+        await lockStaffGrant(tx, user, incident.jurisdictionKey, 'READ');
+        await lockStaffGrant(tx, user, incident.jurisdictionKey, 'LOCATION');
+      }
+      return incident.attachment;
+    });
+    const jpegBase64 = openEvidence(photo.sealedJpeg, `incident-photo/${incidentId}/${photo.derivativeSha256}`, 'incident');
+    if (evidenceHash(Buffer.from(jpegBase64, 'base64')) !== photo.derivativeSha256) {
+      throw new ServiceUnavailableError('Photograph integrity could not be verified.');
+    }
+    return { incidentId, jpegBase64 };
+  }
+
   async createReport(
     input: CreateReportInput,
     user?: AuthUser,
-    requestId?: string
+    requestId?: string,
+    options: { requireActiveOrigin?: boolean } = {}
   ): Promise<ReportCreationResult> {
     const submissionId = input.clientSubmissionId || input.id!;
 
@@ -133,6 +186,14 @@ export class IncidentService {
     try {
       const result = await this.prisma.$transaction(async (tx) => {
         if (user) await tx.$queryRaw`SELECT id FROM users WHERE id = ${user.id} FOR UPDATE`;
+        if (options.requireActiveOrigin) {
+          const origin = user && await tx.user.findFirst({
+            where: { id: user.id, role: 'CITIZEN', isActive: true, accountLifecycleState: null,
+              credential: { emailVerifiedAt: { not: null } } },
+            select: { id: true }
+          });
+          if (!origin) throw new ForbiddenError('Origin enrollment is not currently eligible.');
+        }
         const existing = await tx.incidentReport.findUnique({ where: { clientSubmissionId: submissionId } });
         if (existing) return replay(existing);
         if (user && await tx.incidentReport.count({
@@ -376,7 +437,7 @@ export class IncidentService {
         await queueNotice(tx, input.recommendation.assignmentId + input.recommendation.completedAt, 'RECOMMENDATION_RETURNED',
           { assignment: input.recommendation.assignmentId }, 2);
       }
-      if (incident.reporterId) await queueNotice(tx, incident.id + updatedIncident.updatedAt.toISOString(), 'INCIDENT_' + requestedStatus, { owner:incident.reporterId });
+      if (incident.reporterId) await queueNotice(tx, incident.id + updatedIncident.updatedAt.toISOString(), 'INCIDENT_' + requestedStatus, { owner:incident.reporterId, destination: { kind: 'INCIDENT', id: incident.id } });
       return updatedIncident;
     });
 
@@ -435,6 +496,7 @@ export class IncidentService {
       },
       include: {
         statusHistory: lastResolution,
+        attachment: { select: { incidentId: true } },
         reporter: {
           select: {
             id: true,
@@ -494,6 +556,7 @@ export class IncidentService {
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         statusHistory: lastResolution,
+        attachment: { select: { incidentId: true } },
         reporter: {
           select: {
             id: true,
@@ -541,6 +604,7 @@ export class IncidentService {
       locationCapturedAt: !redactLocation && report.locationCapturedAt ? new Date(report.locationCapturedAt).toISOString() : null,
       locationSource: redactLocation ? null : report.locationSource,
       photoReference: redactLocation ? null : report.photoReference,
+      ...(report.attachment ? { hasPhoto: true } : {}),
       reporter: isPrivileged || (caller && caller.id === report.reporterId) ? report.reporter : null
     };
   }

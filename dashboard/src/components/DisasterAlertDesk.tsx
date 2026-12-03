@@ -130,7 +130,7 @@ export default function DisasterAlertDesk() {
       <div className={styles.rows}>{alerts.map(alert => <article key={alert.id}>
         <div>
           <strong>{alert.title}</strong>
-          <p>{alert.isDemo ? 'Demo · ' : ''}{alert.type} · {alert.severity} · {alert.displayStatus} · Revision {alert.revision}</p>
+          <p>{alert.isDemo ? 'Exercise · ' : ''}{alert.type} · {alert.severity} · {alert.displayStatus} · Revision {alert.revision}</p>
           <p>{alert.area} · Expires {new Date(alert.expiresAt).toLocaleString()}</p>
         </div>
         <div>

@@ -1,5 +1,8 @@
 # Faculty demonstration progress
 
+For the owner-authorized AI scope and current evidence, see the [Task 18 architecture and traceability](../architecture/FOUR_MODEL_AI_ARCHITECTURE.md). Findings below retain their original evidence date.
+
+
 Updated 1 December 2026. Implementation workspace `feature/phase-1` started at `02b9c8078bd4158069853a72d8a94681c8eb93a0`, with existing unstaged and untracked work and an empty index. The project's full acceptance criteria remain in the [SRS](SRS.md), particularly §§15–16 and §24.
 
 **Initial faculty checkpoint coverage: 8/9 (89%).** Each equally weighted checkpoint below requires executed evidence for its demonstrated scope. The offline checkpoint requires a native device walkthrough in addition to automated filesystem tests. This percentage measures the faculty walkthrough scope. Full SRS acceptance is pending.
@@ -100,3 +103,27 @@ The Rescue Team Dashboard now labels initial and advisory urgency on assigned in
 ## Task 16 · Communication and evidence exercise
 
 The demo rejects copied synthetic tokens under new device IDs, cancels stale delivery attempts, and displays Android picker recovery failure when the plugin reports one. The private Flutter host rehearsal recovers a committed SOS and two-photo report after losing both first replies. [Task 16 evidence](TASK_16_ACCEPTANCE.md)
+
+Live Android push remains **BLOCKED** by the package mismatch in the supplied Firebase configuration. Demo notification evidence remains exercise-only. [Android acceptance report](TASK_16_ACCEPTANCE.md#android-only-firebase-configuration-check--2-december-2026)
+
+The corrected Android configuration now matches. The existing local demo retains its synthetic provider unless Android FCM is explicitly enabled with staging credentials and a device. Live provider, device and human evidence remain pending. [Current Task 16 results](TASK_16_ACCEPTANCE.md#android-only-firebase-integration-resume--2-december-2026)
+
+## Task 18 four-model migration
+
+The private model launcher now runs the replacement adapter and uses the existing saved artifacts. Connected ground assessment and model exercises are documented in the [Task 18 verification report](TASK_18_AI_MIGRATION.md). The standalone weather, SOS matching and RL exercises use synthetic evidence. The authenticated forecast preview is an optional provider check.
+
+## Task 19 Phase 5 rehearsal
+
+The connected exercise now covers verified ground-report admission, durable attributed area assessments, a separately authorized in-app alert, independent SOS help and authority escalation, scoped Rescue Team Dashboard advice and a simulated route recommendation. Physical notification delivery, live provider/measurement checks and production approval remain outside the fixture evidence. See [Task 19](TASK_19_PHASE5_INTEGRATION.md).
+
+## Task 20 validation
+
+The connected exercise now checks the latest publication before fan-out or push retry and shows only a fresh recommendation for the assigned rescue team. The Android ARM64 debug build was produced with JDK 17. Physical-device and provider acceptance stay separate. See the [Task 20 results](TASK_20_MODEL_VALIDATION.md).
+
+## Task 21 validation
+
+The warmed connected rehearsal and Android host evidence were checked against the existing notification and offline paths. Model 4 frozen-policy observations are offline evidence. The [Task 21 report](TASK_21_FIELD_VALIDATION.md) records the operational boundaries and device readiness.
+
+## Task 22 fixture hardening
+
+The demo hides expired Model 2 estimates and suppresses current responder advice when its route graph has been replaced. Private routing results must match their declared choice and evidence age. Local and physical evidence remain distinct. See the [Task 22 acceptance matrix](TASK_22_PHASE5_BLOCKER_REGISTER.md).

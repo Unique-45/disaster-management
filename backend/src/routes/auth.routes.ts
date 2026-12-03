@@ -9,6 +9,7 @@ import { allowedCitizenOrigin } from '../middleware/citizenWebOrigin.js';
 import { endCitizenSession, rotateCitizenRefresh } from '../services/citizenRefresh.service.js';
 import { sessionLoginSchema, verifyCitizenEmailSchema } from '../validators/auth.validator.js';
 import { optionalAuthenticate, requireAuth, authorize } from '../middleware/authenticate.js';
+import { maximumProfilePhotoBase64Length, normalizeCitizenProfilePhoto } from '../services/citizenProfilePhoto.js';
 
 const refreshCookie = '__Host-resq_refresh';
 function expectedSession(req: Request) {
@@ -67,13 +68,14 @@ export function createVersionedAuthRouter(prismaClient?: PrismaClient, registrat
     try {
       const input = sessionLoginSchema.safeParse(req.body);
       if (!input.success) throw new ValidationError('Invalid sign-in request.');
-      const { email, password, surface, sessionTransport } = input.data;
+      const { email, password, surface, sessionTransport, code } = input.data;
+      if (surface === 'citizen' && code) throw new ValidationError('Invalid sign-in request.');
       const web = sessionTransport === 'WEB';
       if (web) checkWebSession(req);
       if ((web && surface !== 'citizen') || (surface === 'citizen' && !web && req.get('Origin'))) {
         throw new ForbiddenError('This sign-in requires the configured citizen browser session.');
       }
-      const data = await login(prismaClient ?? getPrismaClient(), email, password, surface, sessionTransport);
+      const data = await login(prismaClient ?? getPrismaClient(), email, password, surface, sessionTransport, code);
       respondWithSession(res, data, web);
     } catch (error) {
       next(error);
@@ -101,12 +103,15 @@ export function createVersionedAuthRouter(prismaClient?: PrismaClient, registrat
     res.set('Cache-Control', 'no-store');
     const user = await (prismaClient ?? getPrismaClient()).user.findUniqueOrThrow({
       where: { id: req.user!.id },
-      select: { displayName: true, credential: { select: { emailAddress: true, emailVerifiedAt: true } } }
+      select: { displayName: true, credential: { select: { emailAddress: true, emailVerifiedAt: true } },
+        citizenProfilePhoto: { select: { jpeg: true } } }
     });
     const email = user.credential?.emailAddress;
     const maskedEmail = email ? email[0] + '***' + email.slice(email.lastIndexOf('@')) : null;
     res.json({ success: true, data: { displayName: user.displayName, maskedEmail,
-      emailVerified: Boolean(user.credential?.emailVerifiedAt) }, requestId: res.locals.requestId });
+      emailVerified: Boolean(user.credential?.emailVerifiedAt),
+      photoBase64: user.citizenProfilePhoto ? Buffer.from(user.citizenProfilePhoto.jpeg).toString('base64') : null
+    }, requestId: res.locals.requestId });
   });
   router.patch('/profile', ...citizenOnly, async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -117,6 +122,25 @@ export function createVersionedAuthRouter(prismaClient?: PrismaClient, registrat
       where: { id: req.user!.id }, data: input.data, select: { displayName: true }
     });
     res.json({ success: true, data: profile, requestId: res.locals.requestId });
+  });
+  router.patch('/profile/photo', ...citizenOnly, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const input = z.object({
+      photoBase64: z.string().min(1).max(maximumProfilePhotoBase64Length).nullable()
+    }).strict().safeParse(req.body);
+    if (!input.success) throw new ValidationError('Provide a profile photograph or remove the existing photograph.');
+    const userId = req.user!.id;
+    const photos = (prismaClient ?? getPrismaClient()).citizenProfilePhoto;
+    let photoBase64: string | null = null;
+    if (input.data.photoBase64 === null) {
+      await photos.deleteMany({ where: { userId } });
+    } else {
+      const jpeg = await normalizeCitizenProfilePhoto(input.data.photoBase64);
+      const stored = Uint8Array.from(jpeg);
+      await photos.upsert({ where: { userId }, create: { userId, jpeg: stored }, update: { jpeg: stored } });
+      photoBase64 = jpeg.toString('base64');
+    }
+    res.json({ success: true, data: { photoBase64 }, requestId: res.locals.requestId });
   });
   router.get('/sessions', ...citizenOnly, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');

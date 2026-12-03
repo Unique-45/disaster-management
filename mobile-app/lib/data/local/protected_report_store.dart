@@ -9,6 +9,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../core/errors/app_exception.dart';
 import '../../features/settings/citizen_credential_store.dart';
 import '../../models/emergency.dart';
+import '../../services/relay_envelope.dart';
 import 'local_report_store.dart';
 
 /// SQLite stores authenticated ciphertext. The native credential service protects
@@ -217,6 +218,98 @@ class ProtectedReportStore implements LocalReportStore {
         await put(tx, id, kind, payload);
         await quota(tx, sos: false);
       });
+
+  /// A true result means local persistence only. A repeat can arrive over any
+  /// transport, so match the signed origin rather than a transport address.
+  Future<bool> retainVerifiedRelay(RelayEnvelope envelope, DateTime trustedTime) =>
+      db.transaction((tx) async {
+        if (!trustedTime.isBefore(envelope.expiresAt)) {
+          throw const StorageException('Relay expired before local save.');
+        }
+        final id = 'relay/${envelope.messageId}';
+        final old = await tx.query('items', where: 'id=?', whereArgs: [id]);
+        final record = {
+          'origin': envelope.originFingerprint,
+          'expiresAt': envelope.expiresAt.toIso8601String(),
+          'wire': base64Url.encode(envelope.bytes),
+          'signatures': envelope.hops.length,
+        };
+        if (old.isNotEmpty) {
+          final saved = await decode(old.single);
+          if (old.single['kind'] != 'RELAY' || saved['origin'] != envelope.originFingerprint) {
+            throw const StorageException('Relay identity conflict. Original data retained.');
+          }
+          final previous = saved['signatures'] as int? ?? RelayEnvelope.maxHops;
+          if (envelope.hops.length < previous && old.single['state'] != 'REJECTED') {
+            await put(tx, id, 'RELAY', record);
+          }
+          return false;
+        }
+        await put(tx, id, 'RELAY', record);
+        await quota(tx, sos: false);
+        return true;
+      });
+  Future<List<Map<String, dynamic>>> relayRecords() async {
+    final rows = await db.query('items', where: "kind = 'RELAY' OR kind = 'RELAY_ORIGIN'",
+      orderBy: 'rowid', limit: 100);
+    return Future.wait(rows.map((row) async => {
+      ...await decode(row),
+      'rowId': row['id'],
+      'relayTries': row['tries'],
+      'relayNextAt': row['nextAt'],
+      'relayState': row['state'],
+    }));
+  }
+
+  Future<void> recordGatewayAttempt(String rowId, int tries, DateTime nextAt, {required bool terminal}) async {
+    await db.update('items', {
+      'tries': tries, 'nextAt': nextAt.millisecondsSinceEpoch,
+      'state': terminal ? 'REJECTED' : 'RETRY_REQUIRED',
+    }, where: "id=? AND kind IN ('RELAY','RELAY_ORIGIN')", whereArgs: [rowId]);
+  }
+
+  Future<Uint8List> retainOriginRelay(String id, Uint8List wire, DateTime expiresAt) =>
+      db.transaction((tx) async {
+        final key = 'relay-origin/$id';
+        final prior = await tx.query('items', where: 'id=?', whereArgs: [key]);
+        if (prior.isNotEmpty) {
+          return base64Url.decode((await decode(prior.single))['wire'] as String);
+        }
+        await put(tx, key, 'RELAY_ORIGIN', {
+          'wire': base64Url.encode(wire), 'expiresAt': expiresAt.toIso8601String(),
+        });
+        await quota(tx, sos: true);
+        return wire;
+      });
+
+  Future<void> retainRelayReceipt(String id, List<Object?> receipt, String signature) =>
+      db.transaction((tx) async {
+        final key = 'relay-receipt/$id';
+        final prior = await tx.query('items', where: 'id=?', whereArgs: [key]);
+        if (prior.isNotEmpty) {
+          final saved = await decode(prior.single);
+          if (jsonEncode(saved['receipt']) != jsonEncode(receipt)) {
+            throw const StorageException('Conflicting server receipt was withheld.');
+          }
+          return;
+        }
+        await put(tx, key, 'RELAY_RECEIPT', {'receipt': receipt, 'signature': signature});
+        await quota(tx, sos: true);
+      });
+
+  Future<List<Map<String, dynamic>>> relayReceipts() async {
+    final rows = await db.query('items', where: "kind = 'RELAY_RECEIPT'", limit: 100);
+    return Future.wait(rows.map(decode));
+  }
+
+  Future<Map<String, dynamic>?> relayEnrollment() async {
+    final rows = await db.query('items', where: 'id=?', whereArgs: ['relay-enrollment']);
+    return rows.isEmpty ? null : decode(rows.single);
+  }
+
+  Future<void> saveRelayEnrollment(Map<String, dynamic> value) =>
+      put(db, 'relay-enrollment', 'RELAY_ENROLLMENT', value);
+
   Future<void> correctGround(
     Map<String, dynamic> prior,
     Map<String, dynamic> corrected,
@@ -249,6 +342,28 @@ class ProtectedReportStore implements LocalReportStore {
   Future<List<dynamic>> cachedInbox() async {
     final rows = await db.query('items', where: 'id=?', whereArgs: ['inbox']);
     return rows.isEmpty ? [] : (await decode(rows.single))['items'] as List;
+  }
+
+  static const _caseDraftId = 'compensation-draft';
+  static const _caseDraftKind = 'CASE_DRAFT';
+
+  Future<Map<String, dynamic>?> compensationDraft() async {
+    final rows = await db.query(
+      'items', where: 'id=? AND kind=?',
+      whereArgs: [_caseDraftId, _caseDraftKind],
+    );
+    return rows.isEmpty ? null : decode(rows.single);
+  }
+
+  Future<void> saveCompensationDraft(Map<String, dynamic> draft) =>
+      db.transaction((tx) async {
+        await put(tx, _caseDraftId, _caseDraftKind, draft);
+        await quota(tx, sos: false);
+      });
+
+  Future<void> deleteCompensationDraft() async {
+    await db.delete('items', where: 'id=? AND kind=?',
+      whereArgs: [_caseDraftId, _caseDraftKind]);
   }
 
   @override

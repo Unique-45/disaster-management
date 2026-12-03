@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "988929170734",
+    "project_id": "disaster-management-app1",
+    "storage_bucket": "disaster-management-app1.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:988929170734:android:8021824af06277a70beebf",
+        "android_client_info": {
+          "package_name": "ResQ.Safe360.Android"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBSML4FJNR-qHmjUgjmDf2sYvAk25OcejM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:988929170734:android:cb13438f71188ce70beebf",
+        "android_client_info": {
+          "package_name": "com.disastermanagement.mobile_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBSML4FJNR-qHmjUgjmDf2sYvAk25OcejM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -192,6 +192,48 @@ enum IncidentStatus {
   };
 }
 
+class EmergencyPhoto {
+  const EmergencyPhoto({
+    this.base64,
+    this.received = false,
+    this.rejected = false,
+    this.attempts = 0,
+    this.retryAt,
+  });
+
+  final String? base64;
+  final bool received;
+  final bool rejected;
+  final int attempts;
+  final DateTime? retryAt;
+
+  bool get canRetry => base64 != null && !received && !rejected;
+
+  String get label {
+    if (received) return 'Photo received by server';
+    if (rejected) {
+      return 'The server rejected the photo. Report status is separate.';
+    }
+    return 'Photo receipt pending. Report status is separate.';
+  }
+
+  Map<String, dynamic> toJson() => {
+    'base64': base64,
+    'received': received,
+    'rejected': rejected,
+    'attempts': attempts,
+    'retryAt': retryAt?.toUtc().toIso8601String(),
+  };
+
+  factory EmergencyPhoto.fromJson(Map<String, dynamic> json) => EmergencyPhoto(
+    base64: json['base64'] as String?,
+    received: json['received'] == true,
+    rejected: json['rejected'] == true,
+    attempts: json['attempts'] as int? ?? 0,
+    retryAt: DateTime.tryParse(json['retryAt'] as String? ?? ''),
+  );
+}
+
 class EmergencyReport {
   final String clientReportId;
   final bool isQuickSos;
@@ -202,6 +244,7 @@ class EmergencyReport {
   final LocationSnapshot? location;
   final String? photoLocalPath;
   final String? photoUploadId;
+  final EmergencyPhoto? photo;
   final DateTime createdAt;
   final DateTime updatedAt;
   final SyncState syncState;
@@ -222,6 +265,7 @@ class EmergencyReport {
     this.location,
     this.photoLocalPath,
     this.photoUploadId,
+    this.photo,
     required this.createdAt,
     required this.updatedAt,
     this.syncState = SyncState.localOnly,
@@ -242,6 +286,7 @@ class EmergencyReport {
     LocationSnapshot? location,
     String? photoLocalPath,
     String? photoUploadId,
+    EmergencyPhoto? photo,
     DateTime? createdAt,
     DateTime? updatedAt,
     SyncState? syncState,
@@ -262,6 +307,7 @@ class EmergencyReport {
       location: location ?? this.location,
       photoLocalPath: photoLocalPath ?? this.photoLocalPath,
       photoUploadId: photoUploadId ?? this.photoUploadId,
+      photo: photo ?? this.photo,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       syncState: syncState ?? this.syncState,
@@ -288,6 +334,7 @@ class EmergencyReport {
       'location': location?.toJson(),
       'photo_local_path': photoLocalPath,
       'photo_upload_id': photoUploadId,
+      if (photo != null) 'photo': photo!.toJson(),
       'created_at': DateTimeUtils.toIso8601Utc(createdAt),
       'updated_at': DateTimeUtils.toIso8601Utc(updatedAt),
       'sync_state': syncState.toApiString(),
@@ -327,6 +374,9 @@ class EmergencyReport {
           : null,
       photoLocalPath: json['photo_local_path'] as String?,
       photoUploadId: json['photo_upload_id'] as String?,
+      photo: json['photo'] is Map<String, dynamic>
+          ? EmergencyPhoto.fromJson(json['photo'] as Map<String, dynamic>)
+          : null,
       createdAt:
           DateTimeUtils.tryParse(json['created_at'] as String?) ??
           DateTime.now(),

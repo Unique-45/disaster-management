@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/widgets/citizen_scaffold.dart';
 import '../profile_controller.dart';
 import '../theme/profile_colors.dart';
+import '../widgets/locked_achievements.dart';
 
 /// Screen displaying the user's reward points history and approved activity transactions.
 class RewardHistoryScreen extends StatelessWidget {
@@ -17,30 +19,13 @@ class RewardHistoryScreen extends StatelessWidget {
     final numberFormat = NumberFormat('#,###');
     final dateFormat = DateFormat('dd MMM yyyy, HH:mm');
 
-    return Scaffold(
-      backgroundColor: ProfileColors.mainBackground,
-      appBar: AppBar(
-        title: const Text(
-          'Reward History',
-          style: TextStyle(
-            color: ProfileColors.mainText,
-            fontWeight: FontWeight.w700,
-            fontSize: 18,
-          ),
-        ),
-        backgroundColor: Colors.white,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: ProfileColors.mainText),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: ProfileColors.divider, height: 1),
-        ),
-      ),
+    return CitizenScaffold(
+      appBar: const CitizenAppBar(title: Text('Reward History')),
       body: RefreshIndicator(
         onRefresh: controller.refreshProfile,
         color: ProfileColors.primaryBlue,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: CitizenScaffold.pageInsets,
           children: [
             // ── Summary Banner Card ──────────────────────────────────────────
             Container(
@@ -77,7 +62,7 @@ class RewardHistoryScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Total Points Earned',
+                          'Available Points · Simulation',
                           style: TextStyle(
                             color: Colors.white70,
                             fontSize: 12,
@@ -96,41 +81,29 @@ class RewardHistoryScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      wallet.currentLevel.contributorTitle,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
+            const SizedBox(height: 20),
+
+            const LockedAchievements(),
             const SizedBox(height: 20),
 
             // ── Section Title ────────────────────────────────────────────────
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Recent Transactions',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: ProfileColors.mainText,
+                const Expanded(
+                  child: Text(
+                    'Recent Transactions',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: ProfileColors.mainText,
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Text(
                   '${transactions.length} activities',
                   style: const TextStyle(

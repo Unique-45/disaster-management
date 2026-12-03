@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/errors/app_exception.dart';
 import '../../data/repositories/emergency_repository.dart';
 import '../../models/emergency.dart';
 import '../../models/location_snapshot.dart';
@@ -15,13 +18,20 @@ class ReportEmergencyController extends ChangeNotifier {
   final PhotoService _photoService;
   final SpeechService? _speechService;
   final _uuid = const Uuid();
+  int _draftRevision = 0;
 
   EmergencyType _type = EmergencyType.flood;
   Severity _severity = Severity.high;
   String _description = '';
   LocationSnapshot? _location;
   String? _photoLocalPath;
+  Uint8List? _photoBytes;
+  String? _photoError;
+  bool _isPickingPhoto = false;
   bool _isManualLocation = false;
+  bool _locationEdited = false;
+  bool _typeEdited = false;
+  bool _severityEdited = false;
 
   // Additional optional emergency information (§4.D)
   int? _affectedPeopleCount;
@@ -37,6 +47,7 @@ class ReportEmergencyController extends ChangeNotifier {
   bool _isCapturingLocation = false;
   String? _errorMessage;
   EmergencyReport? _submissionResult;
+  EmergencyReport? _unconfirmedSubmission;
 
   ReportEmergencyController({
     required EmergencyRepository emergencyRepository,
@@ -55,6 +66,9 @@ class ReportEmergencyController extends ChangeNotifier {
   String get description => _description;
   LocationSnapshot? get location => _location;
   String? get photoLocalPath => _photoLocalPath;
+  Uint8List? get photoBytes => _photoBytes;
+  String? get photoError => _photoError;
+  bool get isPickingPhoto => _isPickingPhoto;
   bool get isSubmitting => _isSubmitting;
   bool get isCapturingLocation => _isCapturingLocation;
   String? get errorMessage => _errorMessage;
@@ -67,12 +81,35 @@ class ReportEmergencyController extends ChangeNotifier {
   String get additionalNotes => _additionalNotes;
   bool get isListeningSpeech => _isListeningSpeech;
 
+  void prefillSos({
+    LocationSnapshot? location,
+    EmergencyType? type,
+    Severity? severity,
+  }) {
+    var changed = false;
+    if (!_locationEdited && location != null && _location != location) {
+      _location = location;
+      changed = true;
+    }
+    if (!_typeEdited && type != null && type != _type) {
+      _type = type;
+      changed = true;
+    }
+    if (!_severityEdited && severity != null && severity != _severity) {
+      _severity = severity;
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+
   void setType(EmergencyType type) {
+    _typeEdited = true;
     _type = type;
     notifyListeners();
   }
 
   void setSeverity(Severity severity) {
+    _severityEdited = true;
     _severity = severity;
     notifyListeners();
   }
@@ -103,6 +140,7 @@ class ReportEmergencyController extends ChangeNotifier {
   }
 
   void toggleManualLocation(bool isManual) {
+    _locationEdited = true;
     _isManualLocation = isManual;
     if (isManual) {
       _location = null;
@@ -111,6 +149,7 @@ class ReportEmergencyController extends ChangeNotifier {
   }
 
   void setManualCoordinates(double lat, double lng) {
+    _locationEdited = true;
     _location = LocationSnapshot(
       latitude: lat,
       longitude: lng,
@@ -125,17 +164,32 @@ class ReportEmergencyController extends ChangeNotifier {
   /// Retrieves current GPS location after permission is granted.
   /// If neither is available, user can still submit without location (§4.B).
   Future<void> captureGpsLocation() async {
+    if (_isCapturingLocation) return;
+    final draft = _draftRevision;
+    _locationEdited = true;
     _isCapturingLocation = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
       final perm = await _locationService.requestPermission();
+      if (draft != _draftRevision) return;
       if (perm == LocationPermissionStatus.granted) {
         final loc = await _locationService.getCurrentLocation();
-        _location = loc;
+        if (draft != _draftRevision) return;
+        final age = loc == null
+            ? null
+            : DateTime.now().difference(loc.capturedAt);
+        final current =
+            loc != null &&
+            loc.isCurrent &&
+            loc.source == LocationSource.gps &&
+            age != null &&
+            !age.isNegative &&
+            age <= const Duration(minutes: 5);
+        _location = current ? loc : null;
         _isManualLocation = false;
-        if (loc == null) {
+        if (!current) {
           _errorMessage =
               'GPS location is currently unavailable. You may enter coordinates manually or continue without coordinates.';
         }
@@ -144,13 +198,64 @@ class ReportEmergencyController extends ChangeNotifier {
         _errorMessage =
             'Location permission was denied. You may enter coordinates manually or submit without coordinates.';
       }
-    } catch (e) {
-      _errorMessage =
-          'Could not access GPS. Please verify location settings or continue without coordinates.';
+    } catch (_) {
+      if (draft == _draftRevision) {
+        _errorMessage =
+            'Could not access GPS. Please verify location settings or continue without coordinates.';
+      }
+    } finally {
+      if (draft == _draftRevision) {
+        _isCapturingLocation = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<LocationSnapshot?> loadLastKnownLocation() async {
+    if (_isCapturingLocation) return null;
+    _isCapturingLocation = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      if (await _locationService.requestPermission() ==
+          LocationPermissionStatus.granted) {
+        final location = await _locationService.getLastKnownLocation();
+        if (location != null &&
+            location.latitude.abs() <= 90 &&
+            location.longitude.abs() <= 180) {
+          return location;
+        }
+      }
+      _errorMessage = 'No permitted last-known location is available.';
+      return null;
+    } catch (_) {
+      _errorMessage = 'Could not read the last-known location.';
+      return null;
     } finally {
       _isCapturingLocation = false;
       notifyListeners();
     }
+  }
+
+  void confirmLastKnownLocation(LocationSnapshot location) {
+    _locationEdited = true;
+    _location = LocationSnapshot(
+      latitude: location.latitude,
+      longitude: location.longitude,
+      accuracyMeters: location.accuracyMeters,
+      capturedAt: location.capturedAt,
+      source: LocationSource.lastKnown,
+      isCurrent: false,
+    );
+    _isManualLocation = false;
+    notifyListeners();
+  }
+
+  void clearLocation() {
+    _locationEdited = true;
+    _location = null;
+    _errorMessage = null;
+    notifyListeners();
   }
 
   /// Toggles speech-to-text recording (§4.C).
@@ -212,23 +317,40 @@ class ReportEmergencyController extends ChangeNotifier {
     }
   }
 
-  Future<void> attachPhoto() async {
-    final result = await _photoService.pickPhoto();
-    if (result.isSuccess && result.localFilePath != null) {
-      _photoLocalPath = result.localFilePath;
-      notifyListeners();
-    } else if (result.errorMessage != null) {
-      _errorMessage = result.errorMessage;
-      notifyListeners();
+  Future<void> attachPhoto({
+    ImageSource source = ImageSource.gallery,
+    Future<PhotoSelectionResult> Function()? capture,
+  }) async {
+    if (_isPickingPhoto) return;
+    final draft = _draftRevision;
+    _isPickingPhoto = true;
+    _photoError = null;
+    notifyListeners();
+    try {
+      final result = await (capture?.call() ?? _photoService.pickPhoto(source: source));
+      if (draft != _draftRevision) return;
+      if (result.isSuccess) {
+        _photoLocalPath = result.localFilePath;
+        _photoBytes = result.bytes;
+      }
+      _photoError = result.errorMessage;
+    } finally {
+      if (draft == _draftRevision) {
+        _isPickingPhoto = false;
+        notifyListeners();
+      }
     }
   }
 
   void removePhoto() {
     _photoLocalPath = null;
+    _photoBytes = null;
+    _photoError = null;
     notifyListeners();
   }
 
   Future<bool> submitReport() async {
+    if (_isSubmitting || _isPickingPhoto) return false;
     if (_description.trim().length < 5) {
       _errorMessage =
           'Please provide a clear description of the emergency (at least 5 characters).';
@@ -237,11 +359,11 @@ class ReportEmergencyController extends ChangeNotifier {
     }
 
     _isSubmitting = true;
+    _submissionResult = null;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      final clientReportId = _uuid.v4(); // Stable UUID v4 per README §6.1
       final now = DateTime.now();
 
       // Build composite description with optional supplementary details (§4.D)
@@ -268,25 +390,43 @@ class ReportEmergencyController extends ChangeNotifier {
         }
       }
 
-      final report = EmergencyReport(
-        clientReportId: clientReportId,
-        type: _type,
-        severity: _severity,
-        description: descBuffer.toString().trim(),
-        location: _location,
-        photoLocalPath: _photoLocalPath,
-        createdAt: now,
-        updatedAt: now,
-        syncState: SyncState.localOnly, // Updated by repository
-        verificationStatus: VerificationStatus.unverified,
-        incidentStatus: IncidentStatus.reported,
-      );
+      final description = descBuffer.toString().trim();
+      final photo = _photoBytes == null ? null : base64Encode(_photoBytes!);
+      final previous = _unconfirmedSubmission;
+      final unchanged =
+          previous != null &&
+          previous.type == _type &&
+          previous.severity == _severity &&
+          previous.description == description &&
+          previous.location == _location &&
+          previous.photoLocalPath == _photoLocalPath &&
+          previous.photo?.base64 == photo;
+      final report = unchanged
+          ? previous
+          : EmergencyReport(
+              clientReportId: _uuid.v4(),
+              type: _type,
+              severity: _severity,
+              description: description,
+              location: _location,
+              photoLocalPath: _photoLocalPath,
+              photo: photo == null ? null : EmergencyPhoto(base64: photo),
+              createdAt: now,
+              updatedAt: now,
+              syncState: SyncState.localOnly, // Updated by repository
+              verificationStatus: VerificationStatus.unverified,
+              incidentStatus: IncidentStatus.reported,
+            );
 
+      _unconfirmedSubmission = report;
       final result = await _emergencyRepo.createReport(report);
+      _unconfirmedSubmission = null;
       _submissionResult = result;
       return true;
     } catch (e) {
-      _errorMessage = 'Failed to record emergency: ${e.toString()}';
+      _errorMessage = e is AppException
+          ? e.message
+          : 'The report could not be submitted. Try again.';
       return false;
     } finally {
       _isSubmitting = false;
@@ -294,12 +434,35 @@ class ReportEmergencyController extends ChangeNotifier {
     }
   }
 
-  void reset() {
-    _type = EmergencyType.flood;
-    _severity = Severity.high;
+  Future<void> retryPhoto() async {
+    final report = _submissionResult;
+    if (_isSubmitting || report == null || report.photo?.canRetry != true) {
+      return;
+    }
+    _isSubmitting = true;
+    notifyListeners();
+    try {
+      _submissionResult = await _emergencyRepo.createReport(report);
+    } finally {
+      _isSubmitting = false;
+      notifyListeners();
+    }
+  }
+
+  void reset({bool sharedSos = false}) {
+    _draftRevision++;
+    _isCapturingLocation = false;
+    _isPickingPhoto = false;
+    _locationEdited = false;
+    _typeEdited = false;
+    _severityEdited = false;
+    _type = sharedSos ? EmergencyType.other : EmergencyType.flood;
+    _severity = sharedSos ? Severity.unknown : Severity.high;
     _description = '';
     _location = null;
     _photoLocalPath = null;
+    _photoBytes = null;
+    _photoError = null;
     _isManualLocation = false;
     _affectedPeopleCount = null;
     _hasInjuries = false;
@@ -309,6 +472,7 @@ class ReportEmergencyController extends ChangeNotifier {
     _initialTextBeforeSpeech = '';
     _errorMessage = null;
     _submissionResult = null;
+    _unconfirmedSubmission = null;
     notifyListeners();
   }
 }

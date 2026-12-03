@@ -20,6 +20,7 @@ class MapController extends ChangeNotifier {
   List<EmergencyReport> _incidents = [];
   RouteResult? _currentRoute;
   Timer? _routeExpiry;
+  Future<void>? _mapLoad;
   bool _disposed = false;
   bool _isLoading = false;
   bool _isRefreshingLocation = false;
@@ -36,7 +37,7 @@ class MapController extends ChangeNotifier {
        _routeRepo = routeRepository,
        // ignore: prefer_initializing_formals
        _locationService = locationService {
-    loadMapData(requestPermissionIfNeeded: true);
+    loadMapData(requestPermissionIfNeeded: routesEnabled);
   }
 
   LocationSnapshot? get userLocation => _userLocation;
@@ -61,47 +62,63 @@ class MapController extends ChangeNotifier {
 
   /// Loads map data, checks/requests location permissions, fetches device GPS,
   /// and calculates routes based strictly on live device coordinates.
-  Future<void> loadMapData({bool requestPermissionIfNeeded = true}) async {
+  Future<void> loadMapData({bool requestPermissionIfNeeded = true}) {
+    if (_disposed) return Future.value();
+    return _mapLoad ??= _loadMapData(
+      requestPermissionIfNeeded,
+    ).whenComplete(() => _mapLoad = null);
+  }
+
+  Future<void> _loadMapData(bool requestPermissionIfNeeded) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      await _syncDeviceLocation(
-        requestPermissionIfNeeded: requestPermissionIfNeeded,
-      );
-      _incidents = await _emergencyRepo.getNearbyIncidents();
-
-      // Calculate dynamic route only when valid coordinates exist
-      if (routesEnabled && _userLocation != null && _incidents.isNotEmpty) {
-        EmergencyReport? target;
-        for (final incident in _incidents) {
-          if (incident.location != null) {
-            target = incident;
-            break;
-          }
-        }
-
-        if (target != null && target.location != null) {
-          _setRoute(
-            await _routeRepo.getRoute(
-              originLat: _userLocation!.latitude,
-              originLng: _userLocation!.longitude,
-              destLat: target.location!.latitude,
-              destLng: target.location!.longitude,
-            ),
-          );
-        } else {
-          _setRoute(null);
-        }
-      } else {
-        _setRoute(null);
-      }
-    } catch (e) {
-      _errorMessage = 'Failed to load map overlays and route data.';
+      await Future.wait([
+        _syncDeviceLocation(
+          requestPermissionIfNeeded: requestPermissionIfNeeded,
+        ).catchError((Object _) {
+          _locationStatusMessage = 'Device location is unavailable.';
+        }),
+        _loadOverlays(),
+      ]);
+      await _loadRoute();
     } finally {
       _isLoading = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> _loadOverlays() async {
+    try {
+      _incidents = await _emergencyRepo.getNearbyIncidents();
+    } catch (_) {
+      _errorMessage = 'Report markers could not be refreshed.';
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _loadRoute() async {
+    final origin = _userLocation;
+    _setRoute(null);
+    if (!routesEnabled || !hasCurrentGpsLocation || origin == null) return;
+    final target = _incidents
+        .where((incident) => incident.location != null)
+        .firstOrNull
+        ?.location;
+    if (target == null) return;
+    try {
+      _setRoute(
+        await _routeRepo.getRoute(
+          originLat: origin.latitude,
+          originLng: origin.longitude,
+          destLat: target.latitude,
+          destLng: target.longitude,
+        ),
+      );
+    } catch (_) {
+      _errorMessage = 'Route information could not be refreshed.';
     }
   }
 
@@ -121,7 +138,8 @@ class MapController extends ChangeNotifier {
 
     // 2. Check current permission status
     var status = await _locationService.checkPermission();
-    if (status == LocationPermissionStatus.denied &&
+    if ((status == LocationPermissionStatus.denied ||
+            status == LocationPermissionStatus.unavailable) &&
         requestPermissionIfNeeded) {
       status = await _locationService.requestPermission();
     }
@@ -205,35 +223,7 @@ class MapController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _syncDeviceLocation(requestPermissionIfNeeded: true);
-
-      // Recalculate route with updated live coordinates
-      if (routesEnabled && _userLocation != null && _incidents.isNotEmpty) {
-        EmergencyReport? target;
-        for (final incident in _incidents) {
-          if (incident.location != null) {
-            target = incident;
-            break;
-          }
-        }
-
-        if (target != null && target.location != null) {
-          _setRoute(
-            await _routeRepo.getRoute(
-              originLat: _userLocation!.latitude,
-              originLng: _userLocation!.longitude,
-              destLat: target.location!.latitude,
-              destLng: target.location!.longitude,
-            ),
-          );
-        } else {
-          _setRoute(null);
-        }
-      } else {
-        _setRoute(null);
-      }
-    } catch (e) {
-      _errorMessage = 'Failed to refresh GPS coordinates and route.';
+      await loadMapData();
     } finally {
       _isRefreshingLocation = false;
       if (!_disposed) notifyListeners();
@@ -277,7 +267,6 @@ class MapController extends ChangeNotifier {
   }
 
   Future<void> requestLocationPermission() async {
-    await _locationService.requestPermission();
     await refreshLocation();
   }
 

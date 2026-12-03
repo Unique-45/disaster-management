@@ -85,7 +85,7 @@ See the [incident-area endpoint](../../backend/src/routes/emergencyIntelligence.
 
 | Earlier blocker or ambiguity | Current development disposition | Evidence or authority still needed |
 |---|---|---|
-| Model 2, individual triage and area risk | OD-10 owns team matching and priority. DD-06 owns per-incident triage and DD-07 specifies a separate transparent area baseline. A* and simulation-only RL retain separate contracts. | Licensed inputs, complete coverage, task-specific validation, independent promotion and human operational review. |
+| Models 2–4 | Task 18 assigns Model 2 to weather and disaster intelligence, Model 3 to SOS priority and matching, and Model 4 to simulation-gated RL routing. Conventional A* retains separate contracts. | Licensed inputs, complete coverage, task-specific validation, independent promotion and human operational review. |
 | Assistance ledger and proposed report postings | OD-11/12/16 preserve historical credits. DD-13 keeps the fixed sanction inactive, declines a shortfall and requires independent notice, appeal and linked correction. | Effective policy, immutable reconciliation, evidence of independent authority and an exercised appeal workflow before activation. |
 | Audience, publisher and delivery claims | DD-08 through DD-12 separate private inbox, device evidence, official feed, platform publication and dispatch. | Authenticated official source, provider credentials, device receipts, production grants and emergency authority. |
 | Historical phase permissions and demo evidence | Defaults settle reversible product and technical choices for instructed work. Phase exit still requires tests of the actual enabled requirements. | Rehearsed migration and restoration, supported-device evidence, operational ownership, sensitive-data/legal authority, funding for payouts and release approval. |
@@ -277,3 +277,35 @@ Rescue Team assignments show committed initial urgency or rule-based advisory ur
 ## Task 16 · Physical device and communication acceptance · 2 December 2026
 
 Exercise binding now rejects token reuse under another device ID, rechecks the live session and serializes the worker with rotation. Invalid tokens cancel queued sibling attempts, and retries stop at the event lifetime. Ground upload queues require a complete, correlated commit or replay receipt. Android picker recovery exposes a restore failure without dropping the draft. The host recovery test reopened the protected queue and recovered one committed SOS and one two-photo ground report after losing both first responses. Native, Firebase provider-to-device, and radio acceptance remain blocked. [Task 16 evidence](TASK_16_ACCEPTANCE.md)
+
+The Android-only Firebase follow-up is **BLOCKED** at package verification. Project `disaster-management-app1` (`988929170734`) supplied a configuration for `ResQ.Safe360.Android`. The Android app builds `com.disastermanagement.mobile_app` and needs the matching Firebase configuration. [Android acceptance report](TASK_16_ACCEPTANCE.md#android-only-firebase-configuration-check--2-december-2026)
+
+The resumed Android-only integration passed configuration verification and added the native FCM client and Android dispatch to the existing binding and outbox flow. The signed debug APK, backend and Flutter suites, guarded push test, and host offline replay passed. Acceptance remains **BLOCKED** for live provider and device evidence. [Current results and SRS mapping](TASK_16_ACCEPTANCE.md#android-only-firebase-integration-resume--2-december-2026)
+
+## Task 17 · Android physical-device and Firebase staging acceptance · 2 December 2026
+
+**BLOCKED** for live acceptance. The existing Task 16 APK signature, checksum and Firebase package configuration verified. Automated regressions, disposable MySQL push lifecycle and triage tests, and host offline replay passed. ADB listed zero devices, and this environment had no configured Firebase send identity. No live FCM, Android receipt, human acknowledgement or physical radio evidence was recorded. [Task 17 acceptance and SRS mapping](TASK_17_ACCEPTANCE.md)
+
+## Task 18 · Implementation ahead of physical acceptance · 2 December 2026
+
+The Android and Express changes connect a notification tap to the scoped nearby SOS detail and preserve queued retry work across same-session FCM token rotation. The Android radio interface now supports foreground candidate discovery and link negotiation. A shared signed relay envelope and encrypted SQLite retention provide local relay building blocks. Authenticated radio transfer, gateway routing and connected replay remain implementation work. [Task 18 implementation, tests and SRS mapping](TASK_18_IMPLEMENTATION.md)
+
+## Task 18 four-model migration · 2 December 2026
+
+The owner-authorized architecture is the default in SRS 1.6, pending formal baseline approval. Model 1 restores private multislot inference and the Admin review displays a revision-bound advisory. Model 2 includes fixture fusion and a private provider forecast preview. Model 3 includes the independent existing SOS workflow and a synthetic eligibility and recommendation contract. Model 4 returns experimental Q-learning results and separately attributed A* fallback on the demo graph. See [current status, verification and dependencies](TASK_18_AI_MIGRATION.md).
+
+## Task 19 Phase 5 connected exercise · 2 December 2026
+
+Implemented durable Model 1 to Model 2 admission and assessment history, Model 2 exercise approval on existing alert and Flutter paths, staff-attributed team readiness and asynchronous Model 3 history, and assignment-scoped Model 4 simulation. Tests, requirement evidence, remaining gaps and migration rollout are recorded in the [Task 19 report](TASK_19_PHASE5_INTEGRATION.md). Phase 5 remains open for external and operational validation. Revision 1.6 remains the owner-directed proposed architecture.
+
+## Task 20 validation and operational readiness · 2 December 2026
+
+Versioned narrow Model 1 corroboration, Model 2 weather freshness and notification supersession, Model 3 assigned recommendation readback and Model 4 graph-bounded rollout. The [validation report](TASK_20_MODEL_VALIDATION.md) records local model limits and requirement evidence. Phase 5 remains open under the existing operational prerequisites and proposed revision 1.6.
+
+## Task 21 field validation · 2 December 2026
+
+Offline frozen-policy routing and a split-audited Model 1 manifest evaluator extend the Phase 5 evidence. Task 21 reran the connected weather, SOS and routing fixture and prepared Android checks. The [field validation report](TASK_21_FIELD_VALIDATION.md) records validation results and the outstanding provider, data, authorization and physical gates. Revision 1.6 remains proposed.
+
+## Task 22 · Phase 5 blocker resolution
+
+The blocker register now tracks the four models, Android, governance and recovery against the 24 primary Phase 5 rows. The software fixes harden corpus partition checks, Model 2 expiry, assigned Model 3 graph provenance and the Model 4 private response contract. See the [blocker register](TASK_22_PHASE5_BLOCKER_REGISTER.md) and [external dependencies](TASK_22_EXTERNAL_DEPENDENCIES.md). Revision 1.6 remains proposed and operational acceptance remains open.

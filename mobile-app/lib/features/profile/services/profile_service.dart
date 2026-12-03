@@ -14,8 +14,8 @@ abstract class ProfileService {
 /// visual specification while backend profile and reward endpoints are being built.
 class MockProfileService implements ProfileService {
   UserProfile _profile = const UserProfile(
-    fullName: 'Rahul Sharma',
-    email: 'rahul.sharma@gmail.com',
+    fullName: 'Exercise Citizen',
+    email: 'citizen@example.invalid',
     phone: '+91 98765 43210',
     location: 'Meerut, Uttar Pradesh',
     avatarUrl: 'avatar.png',

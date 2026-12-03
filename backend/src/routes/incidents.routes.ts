@@ -27,6 +27,8 @@ export function createIncidentsRouter(service?: IncidentService): Router {
   router.get('/emergencies/:id', optionalAuthenticate, requireAuth, controller.getReportById);
   router.patch('/emergencies/:id/status', optionalAuthenticate, requireAuth, controller.updateStatus);
   router.get('/emergencies/:id/history', optionalAuthenticate, requireAuth, controller.getHistory);
+  router.post('/emergencies/:id/photo', optionalAuthenticate, requireAuth, authorize('CITIZEN'), controller.attachPhoto);
+  router.get('/emergencies/:id/photo', optionalAuthenticate, requireAuth, controller.readPhoto);
 
   for (const path of ['/reports/:id/followups', '/incidents/:id/followups', '/emergencies/:id/followups']) {
     router.post(path, optionalAuthenticate, requireAuth, authorize('CITIZEN'), controller.addFollowup);

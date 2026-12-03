@@ -4,6 +4,9 @@ import { IncidentService } from '../services/incident.service.js';
 import { createReportResponseSchema, createReportSchema, listReportsQuerySchema } from '../validators/incident.validator.js';
 import { updateIncidentStatusSchema } from '../validators/lifecycle.validator.js';
 import { ValidationError, UnauthorizedError } from '../utils/errors.js';
+import { maximumPhotoBase64Length } from '../services/groundReportEvidence.js';
+
+const photoInput = z.object({ imageBase64: z.string().min(1).max(maximumPhotoBase64Length) }).strict();
 
 const followupSchema = z.object({
   submissionId: z.string().uuid(),
@@ -16,6 +19,27 @@ export class IncidentController {
   constructor(service?: IncidentService) {
     this.service = service ?? new IncidentService();
   }
+
+  attachPhoto: RequestHandler = async (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      if (!req.user) throw new UnauthorizedError();
+      const parsed = photoInput.safeParse(req.body);
+      if (!parsed.success) throw new ValidationError('Provide one JPEG or PNG photograph of at most 600,000 bytes.');
+      const data = await this.service.attachPhoto(String(req.params.id), parsed.data.imageBase64, req.user);
+      res.status(data.duplicate ? 200 : 201).json({ success: true, data, requestId: res.locals.requestId });
+    } catch (error) { next(error); }
+  };
+
+  readPhoto: RequestHandler = async (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      if (!req.user) throw new UnauthorizedError();
+      const data = await this.service.readPhoto(String(req.params.id), req.user);
+      console.info(JSON.stringify({ event: 'incident_photo_read', actorId: req.user.id, requestId: res.locals.requestId }));
+      res.json({ success: true, data, requestId: res.locals.requestId });
+    } catch (error) { next(error); }
+  };
 
   createReport: RequestHandler = async (req, res, next) => {
     try {

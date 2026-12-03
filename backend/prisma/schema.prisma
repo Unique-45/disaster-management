@@ -101,6 +101,7 @@ enum RescueAssignmentStatus {
   COMPLETED
   CANCELLED
   UNABLE_TO_RESPOND
+  DISPATCHED
 }
 
 enum WeatherAlertStatus {
@@ -135,6 +136,11 @@ model AuthAbuseBucket {
 }
 
 model User {
+  citizenProfilePhoto CitizenProfilePhoto?
+  operationalCases OperationalCase[] @relation("operationalCaseOwner")
+  operationalReviewAssignments OperationalCase[] @relation("operationalCaseReviewer")
+  operationalTransitions OperationalCaseChange[]
+  operationalSightings OperationalSighting[]
   jurisdictionGrants StaffJurisdictionGrant[]
   incidentFollowups IncidentFollowup[]
   demoGroundReviewer Boolean @default(false)
@@ -169,6 +175,7 @@ model User {
   assistanceOffers       AssistanceOffer[]       @relation("UserAssistanceOffers")
   rescueAssignmentsGiven RescueAssignment[]      @relation("UserAssignments")
   credential             UserCredential?
+  privilegedAccess       PrivilegedAccess?
   sessions               AuthSession[]
   communityListings      CommunityListing[]
   assignedEvidenceReviews CommunityMatchEvent[] @relation("communityEvidenceReviewer")
@@ -192,11 +199,48 @@ model AuthSession {
   expiresAt DateTime  @db.DateTime(3)
   revokedAt DateTime? @db.DateTime(3)
   createdAt DateTime  @default(now())
+  mfaVerifiedAt DateTime? @db.DateTime(3)
 
   refreshTokens CitizenRefreshToken[]
 
   @@index([userId, revokedAt, expiresAt])
   @@map("auth_sessions")
+}
+
+model PrivilegedAccess {
+  userId            String   @id
+  user              User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  jurisdictionKey   String?  @db.VarChar(64)
+  validUntil        DateTime @db.DateTime(3)
+  invitationDigest  String?  @unique @db.Char(64)
+  invitationExpires DateTime? @db.DateTime(3)
+  factor            Bytes?   @db.VarBinary(64)
+  lastStep          BigInt?
+  suspendedAt       DateTime? @db.DateTime(3)
+
+  @@index([jurisdictionKey, validUntil])
+  @@map("privileged_access")
+}
+
+model PrivilegedAccessEvent {
+  id         String   @id @default(uuid())
+  userId     String
+  actor      String   @db.VarChar(128)
+  action     String   @db.VarChar(32)
+  occurredAt DateTime @default(now()) @db.DateTime(3)
+  jurisdictionKey String? @db.VarChar(64)
+
+  @@index([userId, occurredAt])
+  @@index([jurisdictionKey, occurredAt], map: "priv_event_scope_time_idx")
+  @@map("privileged_access_events")
+}
+
+model CitizenProfilePhoto {
+  userId String @id
+  jpeg   Bytes  @db.MediumBlob
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("citizen_profile_photos")
 }
 
 model UserCredential {
@@ -225,6 +269,7 @@ model EmailVerificationChallenge {
 }
 
 model IncidentReport {
+  recoveryMilestones OperationalReliefRecord[]
   jurisdictionKey String? @db.VarChar(64)
   followups IncidentFollowup[]
   communications CommunicationEvent[]
@@ -234,6 +279,7 @@ model IncidentReport {
   reportKind              EmergencyReportKind   @default(STANDARD)
   nearbyEvent             NearbyEmergencyEvent?
   groundEvidence          GroundReport[]
+  areaAssessments         AreaIntelligenceAssessment[]
   id                      String                @id @default(uuid())
   clientSubmissionId      String                @unique
   reporterId              String?
@@ -249,6 +295,7 @@ model IncidentReport {
   locationCapturedAt      DateTime?
   locationSource          LocationSource?
   photoReference          String?
+  attachment              IncidentPhoto?
   status                  IncidentStatus        @default(RECEIVED)
   verificationStatus      VerificationStatus    @default(UNVERIFIED)
   updatedAt               DateTime              @updatedAt
@@ -265,6 +312,17 @@ model IncidentReport {
   @@index([latitude, longitude])
   @@index([jurisdictionKey], map: "incident_jurisdiction_idx")
   @@map("incident_reports")
+}
+
+model IncidentPhoto {
+  incidentId       String @id @db.VarChar(191)
+  incident         IncidentReport @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  sourceSha256     String @db.Char(64)
+  derivativeSha256 String @db.Char(64)
+  sealedJpeg       Bytes @db.LongBlob
+  receivedAt       DateTime @default(now()) @db.DateTime(3)
+
+  @@map("incident_photos")
 }
 
 model IncidentFollowup {
@@ -332,6 +390,7 @@ model AssistanceOffer {
   expiresAt       DateTime?
   createdAt       DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
+  events          AssistanceOfferEvent[]
 
   @@index([incidentId])
   @@index([offeredByUserId])
@@ -339,7 +398,22 @@ model AssistanceOffer {
   @@map("assistance_offers")
 }
 
+model AssistanceOfferEvent {
+  id         String                @id @default(uuid())
+  sequence   Int                   @unique @default(autoincrement())
+  offerId    String
+  offer      AssistanceOffer       @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  actorId    String
+  actorRole  UserRole
+  status     AssistanceOfferStatus
+  createdAt  DateTime              @default(now()) @db.DateTime(3)
+
+  @@unique([offerId, status])
+  @@map("assistance_offer_events")
+}
+
 model RescueTeam {
+  operationalSearches OperationalCase[]
   jurisdictionKey String? @db.VarChar(64)
   missingPersonExercises MissingPersonExercise[]
   id        String         @id @default(uuid())
@@ -349,6 +423,7 @@ model RescueTeam {
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 
+  readiness   RescueTeamReadiness?
   assignments RescueAssignment[]
   members     User[]
 
@@ -360,6 +435,7 @@ model RescueTeam {
 
 model RescueAssignment {
   communications CommunicationEvent[]
+  routeRecommendations AssignedRouteRecommendation[]
   id               String                 @id @default(uuid())
   incidentId       String
   incident         IncidentReport         @relation(fields: [incidentId], references: [id], onDelete: Cascade)
@@ -377,6 +453,23 @@ model RescueAssignment {
   @@index([rescueTeamId])
   @@index([status])
   @@map("rescue_assignments")
+}
+
+model AssignedRouteRecommendation {
+  id                 String           @id @db.VarChar(191)
+  order              BigInt           @unique @default(autoincrement())
+  assignmentId       String           @db.VarChar(191)
+  assignment         RescueAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  previousRouteId    String?          @db.VarChar(191)
+  actorId            String           @db.VarChar(191)
+  revision           String           @db.Char(64)
+  contextRevision    String           @db.Char(64)
+  calculatedAt       DateTime         @db.DateTime(3)
+  validUntil         DateTime         @db.DateTime(3)
+  evidence           Json
+
+  @@index([assignmentId, order], map: "assigned_route_history_idx")
+  @@map("assigned_route_recommendations")
 }
 
 model WeatherAlert {
@@ -430,9 +523,13 @@ enum CommunityStatus {
   REJECTED
   ALTERNATIVE_EVIDENCE_REVIEW
   UNABLE_TO_VERIFY
+  DISPUTED
 }
 
 model CommunityListing {
+  communityJurisdiction String? @db.VarChar(64)
+  @@index([communityJurisdiction])
+  custodyEvents      CaseCustodyEvent[]
   clientSubmissionId String?
   incidentId         String?
   incident           IncidentReport?   @relation(fields: [incidentId], references: [id], onDelete: Restrict)
@@ -443,6 +540,7 @@ model CommunityListing {
   description        String            @db.Text
   area               String            @db.VarChar(120)
   quantity           Int?
+  meetingPoint       Bytes? @db.Blob
   createdAt          DateTime          @default(now())
   status             CommunityStatus   @default(OPEN)
   owner              User              @relation(fields: [ownerId], references: [id], onDelete: Restrict)
@@ -496,6 +594,8 @@ enum CommunityRewardKind {
   REVERSAL
   GROUND_CREDIT
   GROUND_REVERSAL
+  PENALTY_DEBIT
+  PENALTY_CORRECTION
 }
 
 model CommunityReward {
@@ -510,6 +610,8 @@ model CommunityReward {
   policyChangeId Int?
   policyChange GroundRewardPolicyChange? @relation(fields:[policyChangeId],references:[id],onDelete:Restrict)
   policyEffectiveAt DateTime? @db.DateTime(3)
+  penaltyId String?
+  penalty GroundPenaltyCase? @relation(fields:[penaltyId], references:[id], onDelete:Restrict)
   userId     String
   reviewerId String
   citizenReason String?        @db.VarChar(500)
@@ -526,6 +628,51 @@ model CommunityReward {
   @@unique([matchId, kind])
   @@index([userId, createdAt])
   @@map("community_rewards")
+}
+
+model GroundPenaltyPolicy {
+  jurisdictionKey String? @db.VarChar(64)
+  id Int @id @default(autoincrement())
+  version String @unique @db.VarChar(60)
+  active Boolean @default(false)
+  rules Json?
+  effectiveAt DateTime @db.DateTime(3)
+  cases GroundPenaltyCase[]
+  @@map("ground_penalty_policies")
+}
+
+model GroundPenaltyCase {
+  id String @id @default(uuid())
+  reportId String @unique
+  revision Int
+  reporterId String
+  finderId String
+  authorizerId String
+  policyId Int
+  policy GroundPenaltyPolicy @relation(fields:[policyId], references:[id], onDelete:Restrict)
+  points Int
+  noticeReason String @db.VarChar(500)
+  evidenceRef String @db.VarChar(191)
+  status String @db.VarChar(24)
+  acknowledgedAt DateTime? @db.DateTime(3)
+  appealDeadline DateTime? @db.DateTime(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  events GroundPenaltyEvent[]
+  entries CommunityReward[]
+  @@index([reporterId, createdAt])
+  @@map("ground_penalty_cases")
+}
+
+model GroundPenaltyEvent {
+  id String @id @default(uuid())
+  caseId String
+  case GroundPenaltyCase @relation(fields:[caseId], references:[id], onDelete:Restrict)
+  action String @db.VarChar(32)
+  actorId String
+  reason String? @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  @@unique([caseId, action])
+  @@map("ground_penalty_events")
 }
 
 enum DisasterAlertStatus {
@@ -554,6 +701,7 @@ model DisasterAlert {
   createdAt   DateTime              @default(now())
   updatedAt   DateTime              @updatedAt
   history     DisasterAlertChange[]
+  areaAssessment AreaIntelligenceAssessment?
 
   @@index([isDemo, status, expiresAt])
   @@index([isDemo, latitude, publishedAt])
@@ -599,6 +747,8 @@ model GroundAssessmentRun {
 }
 
 model GroundReport {
+  communityJurisdiction String? @db.VarChar(64)
+  @@index([communityJurisdiction])
   assessmentGeneration Int @default(1)
   assessmentRuns GroundAssessmentRun[]
   custodyEvents CaseCustodyEvent[]
@@ -775,6 +925,7 @@ model NearbyResponseChange {
 
 model EmergencyTriage {
   incidentId    String         @id
+  runs          EmergencyTriageRun[]
   priority      SeverityLevel  @default(HIGH)
   engineVersion String         @db.VarChar(32)
   factors       Json?
@@ -948,20 +1099,33 @@ model CaseDelegation {
 
 model CaseDocument {
   id String @id @default(uuid())
-  caseId String
-  exercise ReliefExerciseCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  caseId String?
+  exercise ReliefExerciseCase? @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  operationalCaseId String?
+  operationalCase OperationalCase? @relation(fields: [operationalCaseId], references: [id], onDelete: Restrict)
+  sightingId String?
+  sighting OperationalSighting? @relation(fields: [sightingId], references: [id], onDelete: Restrict)
   uploaderId String
   uploader User @relation(fields: [uploaderId], references: [id], onDelete: Restrict)
   category String @db.VarChar(20)
   version Int
   digest String @db.Char(64)
-  envelope Bytes @db.Blob
+  envelope Bytes @db.MediumBlob
+  @@unique([operationalCaseId, category, version], map: "operational_case_document_version")
   createdAt DateTime @default(now())
   @@unique([caseId, category, version])
   @@map("case_documents")
 }
 
 model CaseCustodyEvent {
+  operationalCaseId String?
+  operationalCase OperationalCase? @relation(fields: [operationalCaseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  operationalSightingId String?
+  operationalSighting OperationalSighting? @relation(fields: [operationalSightingId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([operationalCaseId, createdAt])
+  listingId String?
+  listing CommunityListing? @relation(fields:[listingId], references:[id], onDelete:Restrict, onUpdate:Restrict)
+  @@index([listingId, actorId, action])
   groundReportId String?
   groundReport GroundReport? @relation(fields: [groundReportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([groundReportId, actorId, action])
@@ -982,6 +1146,8 @@ model CaseCustodyEvent {
 }
 
 model CommunicationEvent {
+  destinationKind String? @db.VarChar(24)
+  destinationId String?
   sourceIncidentId String?
   sourceIncident IncidentReport? @relation(fields:[sourceIncidentId], references:[id], onDelete:Cascade)
   warningId String?
@@ -1009,6 +1175,8 @@ model PushBinding {
   id String @id @default(uuid())
   deviceId String @unique
   tokenHash String @unique @db.Char(64)
+  android Boolean @default(false)
+  androidToken Bytes? @db.Blob
   sessionId String
   session AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
@@ -1027,6 +1195,7 @@ model PushAttempt {
   tries Int @default(0)
   nextAt DateTime @default(now())
   acceptedAt DateTime?
+  providerMessageId String? @db.VarChar(255)
   deliveredAt DateTime?
   @@unique([notificationId, bindingId])
   @@index([state, nextAt])
@@ -1044,6 +1213,169 @@ enum JurisdictionPermission {
   REVIEW
   ASSIGN
   NOTIFY
+  CASE_DECIDE
+  CASE_PAYMENT
+  CASE_DISCLOSE
+  CASE_RETAIN
+  ANALYTICS
+  POLL_MANAGE
+}
+
+model AnalyticsAccess {
+  id              String   @id @default(uuid())
+  actorId         String
+  jurisdictionKey String   @db.VarChar(64)
+  action          String   @db.VarChar(8)
+  policyVersion   String   @db.VarChar(64)
+  periodStart     DateTime @db.DateTime(3)
+  accessedAt      DateTime @default(now()) @db.DateTime(3)
+  expiresAt       DateTime? @db.DateTime(3)
+
+  @@index([jurisdictionKey, accessedAt], map: "analytics_access_scope_idx")
+  @@index([actorId, jurisdictionKey, accessedAt, id], map: "analytics_access_actor_idx")
+  @@index([expiresAt, id], map: "analytics_access_expiry_idx")
+  @@map("analytics_access")
+}
+
+model AnalyticsRetentionRun {
+  day          DateTime @id @db.Date
+  records      Int
+  lastPurgedAt DateTime @db.DateTime(3)
+
+  @@map("analytics_retention_runs")
+}
+
+model CommunityPoll {
+  id              String   @id @default(uuid())
+  requestId       String   @db.Char(36)
+  createdBy       String
+  jurisdictionKey String   @db.VarChar(64)
+  title           String   @db.VarChar(100)
+  purpose         String   @db.VarChar(500)
+  options         Json
+  durationHours   Int
+  status          String   @default("DRAFT") @db.VarChar(12)
+  voteKeyCheck    String?  @db.Char(64)
+  createdAt       DateTime @default(now())
+  closesAt        DateTime?
+  closedAt        DateTime?
+  votes           CommunityPollVote[]
+  changes         CommunityPollChange[]
+
+  @@unique([createdBy, requestId])
+  @@index([jurisdictionKey, status, closesAt])
+  @@map("community_polls")
+}
+
+model CommunityPollEnrollment {
+  jurisdictionKey String   @db.VarChar(64)
+  citizenId       String
+  consentedAt     DateTime
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  @@id([jurisdictionKey, citizenId])
+  @@index([citizenId, expiresAt])
+  @@map("community_poll_enrollments")
+}
+
+model CommunityPollVote {
+  pollId     String
+  voterToken String @db.Char(64)
+  option     Int
+  poll       CommunityPoll @relation(fields: [pollId], references: [id], onDelete: Restrict)
+  @@id([pollId, voterToken])
+  @@index([pollId, option])
+  @@map("community_poll_votes")
+}
+
+model CommunityPollChange {
+  pollId    String
+  revision  Int @default(autoincrement())
+  actorId   String
+  action    String @db.VarChar(12)
+  reason    String @db.VarChar(500)
+  createdAt DateTime @default(now())
+  poll      CommunityPoll @relation(fields: [pollId], references: [id], onDelete: Restrict)
+  @@id([revision])
+  @@index([pollId, revision])
+  @@map("community_poll_changes")
+}
+
+model OperationalReliefStock {
+  id              String   @id @db.Char(36)
+  jurisdictionKey String   @db.VarChar(64)
+  category        String   @db.VarChar(32)
+  unit            String   @db.VarChar(24)
+  source          String   @db.VarChar(100)
+  policyVersion   String   @db.VarChar(64)
+  ownerId         String
+  intakeDigest    String   @db.Char(64)
+  available       Int
+  revision        Int      @default(1)
+  updatedAt       DateTime @updatedAt
+  records         OperationalReliefRecord[]
+  events          OperationalStockEvent[]
+  @@index([jurisdictionKey, category])
+  @@map("operational_relief_stock")
+}
+
+model OperationalStockEvent {
+  stockId   String @db.Char(36)
+  requestId String @db.Char(36)
+  actorId   String
+  delta     Int
+  reason    String @db.VarChar(96)
+  revision  Int
+  createdAt DateTime @default(now())
+  stock     OperationalReliefStock @relation(fields: [stockId], references: [id], onDelete: Restrict)
+  @@id([stockId, requestId])
+  @@unique([stockId, revision])
+  @@map("operational_relief_stock_events")
+}
+
+model OperationalReliefRecord {
+  id              String   @id @db.Char(36)
+  jurisdictionKey String   @db.VarChar(64)
+  kind            String   @db.VarChar(16)
+  policyVersion   String   @db.VarChar(64)
+  ownerId         String
+  intakeDigest    String   @db.Char(64)
+  activeNeedKey   String?  @unique @db.Char(64)
+  category        String?  @db.VarChar(32)
+  unit            String?  @db.VarChar(24)
+  quantity        Int?
+  stockId         String?  @db.Char(36)
+  stock           OperationalReliefStock? @relation(fields: [stockId], references: [id], onDelete: Restrict)
+  incidentId      String?
+  incident        IncidentReport? @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  title           String?  @db.VarChar(100)
+  dueAt           DateTime?
+  status          String   @default("SUBMITTED") @db.VarChar(24)
+  revision        Int      @default(1)
+  approvedBy      String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  history         OperationalReliefEvent[]
+  @@index([jurisdictionKey, status, createdAt], map: "relief_record_scope")
+  @@index([ownerId, createdAt])
+  @@index([incidentId])
+  @@map("operational_relief_records")
+}
+
+model OperationalReliefEvent {
+  recordId  String @db.Char(36)
+  requestId String @db.Char(36)
+  actorId   String
+  action    String @db.VarChar(24)
+  status    String @db.VarChar(24)
+  evidence  String @db.VarChar(96)
+  digest    String @db.Char(64)
+  revision  Int
+  createdAt DateTime @default(now())
+  record    OperationalReliefRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+  @@id([recordId, requestId])
+  @@unique([recordId, revision])
+  @@map("operational_relief_events")
 }
 
 model StaffJurisdictionGrant {
@@ -1070,4 +1402,175 @@ model IncidentLocationAccess {
   @@index([actorId, accessedAt], map: "incident_location_actor_idx")
   @@index([incidentId, accessedAt], map: "incident_location_incident_idx")
   @@map("incident_location_access")
+}
+
+model AreaIntelligenceAssessment {
+  id          String @id @default(uuid())
+  incidentId  String
+  incident    IncidentReport @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  requestKey  String
+  actorId     String
+  mode        String @db.VarChar(32)
+  state       String @db.VarChar(24)
+  evidence    Json
+  leaseUntil  DateTime?
+  leaseToken  String? @db.Char(36)
+  result      Json?
+  latitude    Float
+  longitude   Float
+  validUntil  DateTime
+  createdAt   DateTime @default(now())
+  alertId     String? @unique
+  alert       DisasterAlert? @relation(fields: [alertId], references: [id], onDelete: Restrict)
+  @@unique([incidentId, requestKey])
+  @@index([incidentId, createdAt])
+  @@map("area_intelligence_assessments")
+}
+
+model RescueTeamReadiness {
+  teamId       String @id
+  team         RescueTeam @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  reportedBy   String
+  available    Boolean
+  capacity     Int
+  capabilities Json
+  latitude     Float
+  longitude    Float
+  reportedAt   DateTime
+  @@map("rescue_team_readiness")
+}
+
+model EmergencyTriageRun {
+  incidentId   String
+  triage       EmergencyTriage @relation(fields: [incidentId], references: [incidentId], onDelete: Restrict)
+  attempt      Int
+  engineVersion String @db.VarChar(32)
+  state        String @db.VarChar(24)
+  result       Json
+  createdAt    DateTime @default(now())
+  @@id([incidentId, attempt])
+  @@map("emergency_triage_runs")
+}
+
+model LocalizedWeatherAssessment {
+  id            String   @id @default(uuid())
+  areaKey       String   @db.VarChar(24)
+  bucket        Int
+  evidenceKey   String   @db.Char(64)
+  latitude      Float
+  longitude     Float
+  state         String   @db.VarChar(24)
+  attempts      Int      @default(0)
+  leaseUntil    DateTime?
+  leaseToken    String?  @db.Char(36)
+  retryAt       DateTime
+  createdAt     DateTime @default(now())
+  assessedAt    DateTime?
+  validUntil    DateTime
+  result        Json?
+  evidence      Json?
+  @@index([bucket], map: "localized_weather_window")
+  @@unique([areaKey, bucket, evidenceKey], map: "localized_weather_area_window_evidence_key")
+  @@index([state, retryAt], map: "localized_weather_pending")
+  @@index([validUntil], map: "localized_weather_expiry")
+  @@map("localized_weather_assessments")
+}
+
+model OperationalCase {
+  id String @id @default(uuid())
+  reference String @unique @db.VarChar(40)
+  requestId String @db.Char(36)
+  kind String @db.VarChar(16)
+  ownerId String
+  owner User @relation("operationalCaseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  reviewerId String?
+  reviewer User? @relation("operationalCaseReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  teamId String?
+  team RescueTeam? @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  jurisdictionKey String @db.VarChar(64)
+  status String @db.VarChar(32)
+  category String? @db.VarChar(32)
+  duplicateKey String? @db.Char(64)
+  requestDigest String @db.Char(64)
+  details Bytes? @db.MediumBlob
+  revision Int @default(1)
+  verificationId String?
+  authorityId String?
+  guardianVerified Boolean @default(false)
+  approvedMinor Int?
+  authorizedClaimKey String? @unique @db.Char(64)
+  disbursementKey String? @unique @db.Char(64)
+  currency String @db.Char(3)
+  policyVersion String @db.VarChar(64)
+  closedAt DateTime?
+  purgedAt DateTime?
+  createdAt DateTime @default(now())
+  changes OperationalCaseChange[]
+  sightings OperationalSighting[]
+  documents CaseDocument[]
+  custodyEvents CaseCustodyEvent[]
+  settlement OperationalCaseSettlement?
+
+  @@unique([ownerId, requestId])
+  @@index([jurisdictionKey, kind, status, createdAt], map: "operational_case_queue_idx")
+  @@index([jurisdictionKey, kind, duplicateKey], map: "operational_case_duplicate_idx")
+  @@index([closedAt, purgedAt])
+  @@map("operational_cases")
+}
+
+model OperationalCaseSettlement {
+  caseId String @id
+  record OperationalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  source String @db.VarChar(64)
+  eventId String @db.VarChar(96)
+  reference String @db.VarChar(96)
+  digest String @db.Char(64)
+  amountMinor Int
+  currency String @db.Char(3)
+  settledAt DateTime
+  receivedAt DateTime @default(now())
+
+  @@unique([source, eventId], map: "case_settlement_event_key")
+  @@unique([source, reference], map: "case_settlement_reference_key")
+  @@map("operational_case_settlements")
+}
+
+model OperationalCaseChange {
+  caseId String
+  record OperationalCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  revision Int
+  requestId String @db.Char(36)
+  digest String @db.Char(64)
+  actorId String
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  action String @db.VarChar(32)
+  status String @db.VarChar(32)
+  policyVersion String @db.VarChar(64)
+  payload Bytes? @db.MediumBlob
+  createdAt DateTime @default(now())
+
+  @@id([caseId, revision])
+  @@unique([caseId, requestId])
+  @@map("operational_case_changes")
+}
+
+model OperationalSighting {
+  id String @id
+  caseId String?
+  record OperationalCase? @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  authorId String
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  status String @db.VarChar(20)
+  digest String? @db.Char(64)
+  jurisdictionKey String @db.VarChar(64)
+  details Bytes? @db.MediumBlob
+  pendingPhoto Bytes? @db.MediumBlob
+  reviewerId String?
+  createdAt DateTime @default(now())
+  documents CaseDocument[]
+  custodyEvents CaseCustodyEvent[]
+
+  @@unique([jurisdictionKey, authorId, digest], map: "operational_sighting_duplicate_idx")
+  @@index([caseId, status])
+  @@map("operational_sightings")
 }

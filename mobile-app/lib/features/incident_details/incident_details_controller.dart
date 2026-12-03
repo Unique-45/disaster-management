@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/repositories/assistance_repository.dart';
 import '../../data/remote/remote_emergency_repository.dart';
+import '../../data/remote/remote_assistance_repository.dart';
 import '../../data/repositories/emergency_repository.dart';
 import '../../models/assistance_offer.dart';
 import '../../models/emergency.dart';
@@ -17,6 +18,10 @@ class IncidentDetailsController extends ChangeNotifier {
   List<ReportStatusEvent> _history = [];
   bool _historyUnavailable = false;
   bool get showsHistory => _emergencyRepo is RemoteEmergencyRepository;
+  bool _offersUnavailable = false;
+  bool _updatingOffer = false;
+  bool get offersUnavailable => _offersUnavailable;
+  bool get updatingOffer => _updatingOffer;
   bool get historyUnavailable => _historyUnavailable;
   List<ReportStatusEvent> get history => _history;
   String? _errorMessage;
@@ -38,6 +43,7 @@ class IncidentDetailsController extends ChangeNotifier {
     _history = [];
     _historyUnavailable = false;
     _offers = [];
+    _offersUnavailable = false;
     notifyListeners();
 
     try {
@@ -52,15 +58,45 @@ class IncidentDetailsController extends ChangeNotifier {
             _historyUnavailable = true;
           }
         }
-      } else if (report != null) {
-        _offers = await _assistanceRepo.getOffersForIncident(
-          report.incidentId ?? report.clientReportId,
-        );
       }
+      final offerIncident = showsHistory
+          ? report?.incidentId
+          : (report?.incidentId ?? report?.clientReportId);
+      if (offerIncident != null) await _loadOffers(offerIncident);
     } catch (e) {
       _errorMessage = 'Could not load incident details.';
     } finally {
       _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _loadOffers(String incidentId) async {
+    try {
+      _offers = await _assistanceRepo.getOffersForIncident(incidentId);
+      _offersUnavailable = false;
+    } catch (_) {
+      _offersUnavailable = true;
+    }
+  }
+
+  Future<void> reviewOffer(String id, String status) async {
+    final repository = _assistanceRepo;
+    final incidentId = _incident?.incidentId;
+    if (_updatingOffer ||
+        repository is! RemoteAssistanceRepository ||
+        incidentId == null) {
+      return;
+    }
+    _updatingOffer = true;
+    notifyListeners();
+    try {
+      await repository.setStatus(id, status);
+      await _loadOffers(incidentId);
+    } catch (_) {
+      _offersUnavailable = true;
+    } finally {
+      _updatingOffer = false;
       notifyListeners();
     }
   }

@@ -7,12 +7,17 @@ import { facultyModelStatus, predictSyntheticPriority, priorityFeatures, validat
 import { demoMailbox } from '../integrations/email/demoMailbox.js';
 import { areaRiskInput, evaluateAreaRisk } from '../services/areaRiskExercise.service.js';
 import { teamMatchingInput, rankExerciseTeams } from '../services/teamMatchingExercise.service.js';
-import { ConflictError, ServiceUnavailableError, ValidationError } from '../utils/errors.js';
+import { ConflictError, ForbiddenError, ServiceUnavailableError, ValidationError } from '../utils/errors.js';
 import { authorize, optionalAuthenticate, requireAuth } from '../middleware/authenticate.js';
+import { exerciseJurisdiction } from '../services/jurisdiction.service.js';
+import { privilegedMfaRequired } from '../services/privilegedFactor.js';
 
 export function createOperationsRouter(prisma?: PrismaClient) {
   const router = Router();
+  const citizenActivator = (id: string) => privilegedMfaRequired() &&
+    (process.env.RESQ_CITIZEN_ACTIVATORS ?? '').split(',').some(value => value.trim() === id);
   router.get('/accounts', optionalAuthenticate, requireAuth, authorize('ADMIN'), async (req, res) => {
+    if (!exerciseJurisdiction() && !citizenActivator(req.user!.id)) throw new ForbiddenError();
     const accounts = await (prisma ?? getPrismaClient()).user.findMany({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100, select: {
         id: true, displayName: true, role: true, isActive: true, accountLifecycleState: true,
@@ -25,14 +30,18 @@ export function createOperationsRouter(prisma?: PrismaClient) {
         id: account.id, displayName: account.displayName, role: account.role, isActive: account.isActive,
         activationMailbox: demoMailbox() && account.accountLifecycleState === 'VERIFIED_AWAITING_ACTIVATION' &&
           account.credential?.emailAddress.endsWith('@resq-demo.invalid') ? account.credential.emailAddress : null,
+        activationAllowed: citizenActivator(req.user!.id) && account.role === 'CITIZEN' && !account.isActive &&
+          account.accountLifecycleState === 'VERIFIED_AWAITING_ACTIVATION' && account.credential?.emailVerifiedAt != null,
+        maskedMailbox: account.credential?.emailAddress.replace(/(^.).*(@[^@]+$)/, '$1***$2'),
         emailVerified: account.credential?.emailVerifiedAt != null,
         lifecycleState: account.accountLifecycleState, teamName: account.rescueTeam?.name ?? null
       })) }
     });
   });
 
-  if (demoMailbox()) {
-    router.post('/accounts/:id/activate', optionalAuthenticate, requireAuth, authorize('ADMIN'), async (req, res) => {
+  router.post('/accounts/:id/activate', optionalAuthenticate, requireAuth, authorize('ADMIN'), async (req, res) => {
+      const exercise = Boolean(demoMailbox());
+      if (!exercise && !citizenActivator(req.user!.id)) throw new ForbiddenError();
       const parsed = z.string().uuid().safeParse(req.params.id);
       if (!parsed.success) throw new ValidationError('Provide a valid account ID.');
       const id = parsed.data;
@@ -40,7 +49,7 @@ export function createOperationsRouter(prisma?: PrismaClient) {
       await db.$transaction(async tx => {
         const result = await tx.user.updateMany({
           where: { id, role: 'CITIZEN', isActive: false, accountLifecycleState: 'VERIFIED_AWAITING_ACTIVATION',
-            credential: { emailVerifiedAt: { not: null }, emailAddress: { endsWith: '@resq-demo.invalid' } } },
+            credential: { emailVerifiedAt: { not: null }, ...(exercise && { emailAddress: { endsWith: '@resq-demo.invalid' } }) } },
           data: { accountLifecycleState: null, isActive: true }
         });
         if (result.count !== 1) throw new ConflictError('This citizen account is ineligible for activation.');
@@ -48,8 +57,7 @@ export function createOperationsRouter(prisma?: PrismaClient) {
           ? res.locals.requestId : createHash('sha256').update(res.locals.requestId).digest('hex') } });
       });
       res.json({ success: true, data: { active: true }, requestId: res.locals.requestId });
-    });
-  }
+  });
 
   const exerciseAccess = [optionalAuthenticate, requireAuth, authorize('ADMIN')];
   function exerciseDB() {

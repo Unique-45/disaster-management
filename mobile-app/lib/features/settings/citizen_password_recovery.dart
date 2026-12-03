@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/citizen_page.dart';
+import '../../core/widgets/citizen_scaffold.dart';
 import '../../core/errors/app_exception.dart';
 import '../../data/remote/api_client.dart';
 
@@ -66,10 +68,9 @@ class _CitizenPasswordRecoveryState extends State<CitizenPasswordRecovery> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Reset password')),
-    body: ListView(
-      padding: const EdgeInsets.all(24),
+  Widget build(BuildContext context) => CitizenScaffold(
+    appBar: CitizenAppBar(title: const Text('Reset password')),
+    body: CitizenPage(
       children: [
         TextField(
           controller: email,

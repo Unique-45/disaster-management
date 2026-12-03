@@ -5,11 +5,17 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/widgets/citizen_scaffold.dart';
 import '../../data/remote/api_client.dart';
 import 'citizen_credential_store.dart';
 import 'citizen_registration.dart';
 import 'citizen_password_recovery.dart';
 import '../../core/errors/app_exception.dart';
+
+String? citizenEmailLabel(String? email) =>
+    email?.toLowerCase().endsWith('@resq-demo.invalid') == true
+    ? 'Exercise account'
+    : email;
 
 class CitizenSession extends ChangeNotifier {
   CitizenSession(
@@ -22,6 +28,7 @@ class CitizenSession extends ChangeNotifier {
   final bool web;
   final CitizenCredentialStore? store;
   final CitizenCredentialStore? offlineOwnerStore;
+  Future<void> Function()? beforeSignOut;
   bool offlineOnly = false;
   async.Timer? _reconnect;
   int _retries = 0;
@@ -29,7 +36,10 @@ class CitizenSession extends ChangeNotifier {
     utf8.encode(token),
   )).bytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
   Future<void> _unlockLocalQueue() async {
-    if (web || _disposed || _refreshToken == null || offlineOwnerStore == null) {
+    if (web ||
+        _disposed ||
+        _refreshToken == null ||
+        offlineOwnerStore == null) {
       return;
     }
     final marker = (await offlineOwnerStore!.read())?.split('/');
@@ -258,6 +268,7 @@ class CitizenSession extends ChangeNotifier {
     if (busy) return 'Another account action is in progress.';
     busy = true;
     try {
+      await beforeSignOut?.call();
       await _renewing;
       try {
         await _end(token: _refreshToken, reference: sessionId);
@@ -323,114 +334,123 @@ class _CitizenSignInState extends State<CitizenSignIn> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return CitizenScaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: CitizenScaffold.pageInsets,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
-              child: Form(
-                key: form,
-                child: AutofillGroup(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Icon(
-                          Icons.shield_outlined,
-                          size: 48,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      Text(
-                        'ResQ-Safe 360',
-                        style: Theme.of(context).textTheme.headlineLarge,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Sign in to submit emergency reports and follow their status.',
-                      ),
-                      const SizedBox(height: 28),
-                      TextFormField(
-                        controller: email,
-                        keyboardType: TextInputType.emailAddress,
-                        autofillHints: const [AutofillHints.username],
-                        decoration: const InputDecoration(labelText: 'Email'),
-                        validator: (value) => value?.contains('@') == true
-                            ? null
-                            : 'Enter your email.',
-                      ),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: password,
-                        obscureText: true,
-                        autofillHints: const [AutofillHints.password],
-                        decoration: const InputDecoration(
-                          labelText: 'Password',
-                        ),
-                        validator: (value) => value?.isNotEmpty == true
-                            ? null
-                            : 'Enter your password.',
-                        onFieldSubmitted: (_) => submit(),
-                      ),
-                      if (const bool.fromEnvironment('RESQ_REGISTRATION'))
-                        TextButton(
-                          onPressed: () async {
-                            final completed = await Navigator.push<bool>(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => CitizenPasswordRecovery(
-                                  api: widget.session.api,
-                                ),
-                              ),
-                            );
-                            if (completed == true && context.mounted) {
-                              password.clear();
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Password changed. Sign in with your new password.',
+              child: Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Form(
+                    key: form,
+                    child: AutofillGroup(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Icon(
+                              Icons.shield_outlined,
+                              size: 48,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'ResQ-Safe 360',
+                            style: Theme.of(context).textTheme.headlineLarge,
+                          ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Sign in to submit emergency reports and follow their status.',
+                          ),
+                          const SizedBox(height: 28),
+                          TextFormField(
+                            controller: email,
+                            keyboardType: TextInputType.emailAddress,
+                            autofillHints: const [AutofillHints.username],
+                            decoration: const InputDecoration(
+                              labelText: 'Email',
+                            ),
+                            validator: (value) => value?.contains('@') == true
+                                ? null
+                                : 'Enter your email.',
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: password,
+                            obscureText: true,
+                            autofillHints: const [AutofillHints.password],
+                            decoration: const InputDecoration(
+                              labelText: 'Password',
+                            ),
+                            validator: (value) => value?.isNotEmpty == true
+                                ? null
+                                : 'Enter your password.',
+                            onFieldSubmitted: (_) => submit(),
+                          ),
+                          if (const bool.fromEnvironment('RESQ_REGISTRATION'))
+                            TextButton(
+                              onPressed: () async {
+                                final completed = await Navigator.push<bool>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => CitizenPasswordRecovery(
+                                      api: widget.session.api,
+                                    ),
+                                  ),
+                                );
+                                if (completed == true && context.mounted) {
+                                  password.clear();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Password changed. Sign in with your new password.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                              child: const Text('Forgot password?'),
+                            ),
+                          if (const bool.fromEnvironment('RESQ_REGISTRATION'))
+                            TextButton(
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) => CitizenRegistration(
+                                    api: widget.session.api,
                                   ),
                                 ),
-                              );
-                            }
-                          },
-                          child: const Text('Forgot password?'),
-                        ),
-                      if (const bool.fromEnvironment('RESQ_REGISTRATION'))
-                        TextButton(
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  CitizenRegistration(api: widget.session.api),
+                              ),
+                              child: const Text('Create exercise account'),
+                            ),
+                          if (widget.session.error case final message?) ...[
+                            const SizedBox(height: 16),
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                message,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 20),
+                          FilledButton(
+                            onPressed: widget.session.busy ? null : submit,
+                            child: Text(
+                              widget.session.busy ? 'Signing in…' : 'Sign in',
                             ),
                           ),
-                          child: const Text('Create exercise account'),
-                        ),
-                      if (widget.session.error case final message?) ...[
-                        const SizedBox(height: 16),
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            message,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 20),
-                      FilledButton(
-                        onPressed: widget.session.busy ? null : submit,
-                        child: Text(
-                          widget.session.busy ? 'Signing in…' : 'Sign in',
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),

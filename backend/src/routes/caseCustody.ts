@@ -52,7 +52,7 @@ async function categories(tx: Tx, item: ReliefExerciseCase, user: AuthUser) {
   }
   if (user.role === 'RESPONDER' && user.rescueTeamId && item.kind === 'RECOVERY' && item.incidentId &&
       await tx.rescueAssignment.count({ where: { rescueTeamId: user.rescueTeamId, incidentId: item.incidentId,
-        status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] } } })) return ['TEAM_MILESTONE'];
+        status: { in: ['ASSIGNED', 'DISPATCHED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] } } })) return ['TEAM_MILESTONE'];
   throw new ForbiddenError('Document access requires ownership or an active assignment. Check grant expiry or revocation.');
 }
 

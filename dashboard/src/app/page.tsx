@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import {
   IncidentReport,
@@ -38,6 +38,12 @@ import CommunityDesk from '../components/CommunityDesk';
 import { AccountDirectory, CreateTeam } from '../components/OperationsDesk';
 import FacultyModels from '../components/FacultyModels';
 import IntelligenceExercises from '../components/IntelligenceExercises';
+import PrivateCaseDesk from '../components/PrivateCaseDesk';
+import PrivilegedAccounts from '../components/PrivilegedAccounts';
+import LearningCatalog from '../components/LearningCatalog';
+import OperationalAnalytics from '../components/OperationalAnalytics';
+import CommunityPolls from '../components/CommunityPolls';
+import OperationalRelief from '../components/OperationalRelief';
 import MissingPersonExercises from '../components/MissingPersonExercises';
 
 // Professional SVG Icons
@@ -146,7 +152,7 @@ const DynamicMap = dynamic(() => import('../components/MapComponent'), {
   ),
 });
 
-type TabType = 'overview' | 'incidents' | 'map' | 'teams' | 'weather_roads' | 'community' | 'relief' | 'predictions' | 'accounts' | 'disaster_alerts' | 'ground_reports';
+type TabType = 'overview' | 'incidents' | 'map' | 'teams' | 'weather_roads' | 'community' | 'relief' | 'predictions' | 'accounts' | 'disaster_alerts' | 'ground_reports' | 'private_cases' | 'learning' | 'analytics' | 'polls' | 'operational_relief';
 
 export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
@@ -180,6 +186,9 @@ export default function DashboardPage() {
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedIncident, setSelectedIncident] = useState<IncidentReport | null>(null);
+  const [noticeCase, setNoticeCase] = useState<string>();
+  const [noticeGround, setNoticeGround] = useState<{ id: string; penalty: boolean }>();
+  const [noticeMatch, setNoticeMatch] = useState<string>();
 
   const [incidentDetail, setIncidentDetail] = useState<{
     selection: IncidentReport;
@@ -203,10 +212,17 @@ export default function DashboardPage() {
   const [filterSeverity, setFilterSeverity] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
 
-  // Load all dashboard data
-  const loadDashboardData = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMessage(null);
+  const refreshRequest = useRef(0);
+  const refreshPending = useRef(false);
+
+  const refreshDashboard = useCallback(async (background: boolean) => {
+    if (background && refreshPending.current) return;
+    const requestId = ++refreshRequest.current;
+    refreshPending.current = true;
+    if (!background) {
+      setIsLoading(true);
+      setErrorMessage(null);
+    }
 
     try {
       const [incRes, weatherRes, roadRes, teamsRes, assignRes] =
@@ -218,6 +234,7 @@ export default function DashboardPage() {
           getRescueAssignments(),
         ]);
 
+      if (requestId !== refreshRequest.current) return;
       setIncidents(incRes.incidents);
       setWeatherAlerts(weatherRes.alerts);
       setWeatherFeedNotice(weatherRes.error);
@@ -233,18 +250,36 @@ export default function DashboardPage() {
         assignments: assignRes.isLive,
       });
       setErrorMessage(incRes.error ?? assignRes.error ?? teamsRes.error ?? null);
-      setSelectedIncident(current => current ? incRes.incidents.find(item => item.id === current.id) ?? null : null);
+      if (!background && incRes.isLive) {
+        setSelectedIncident(current => current ? incRes.incidents.find(item => item.id === current.id) ?? null : null);
+      }
       setLastRefreshedAt(new Date().toLocaleTimeString());
     } catch (e: any) {
-      setErrorMessage(e?.message || 'Error communicating with backend API.');
+      if (requestId === refreshRequest.current) {
+        setErrorMessage(e?.message || 'Error communicating with backend API.');
+      }
     } finally {
-      setIsLoading(false);
+      if (requestId === refreshRequest.current) {
+        refreshPending.current = false;
+        setIsLoading(false);
+      }
     }
   }, []);
 
+  const loadDashboardData = useCallback(() => refreshDashboard(false), [refreshDashboard]);
+
   useEffect(() => {
-    if (session) void loadDashboardData();
-  }, [session, loadDashboardData]);
+    if (!session) return;
+    void loadDashboardData();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshDashboard(true);
+    }, 10_000);
+    return () => {
+      window.clearInterval(timer);
+      refreshRequest.current++;
+      refreshPending.current = false;
+    };
+  }, [session, loadDashboardData, refreshDashboard]);
 
   // Filtered incidents calculation
   const filteredIncidents = incidents.filter((inc) => {
@@ -277,7 +312,7 @@ export default function DashboardPage() {
     (i) => i.severity === 'CRITICAL' || i.severity === 'HIGH'
   ).length;
   const activeTeamsCount = new Set(rescueAssignments
-    .filter(assignment => ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'].includes(assignment.status))
+    .filter(assignment => ['ASSIGNED', 'DISPATCHED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'].includes(assignment.status))
     .map(assignment => assignment.teamId)).size;
   const activeAlertsCount = weatherAlerts.filter(
     (a) => a.status === 'ACTIVE'
@@ -294,8 +329,8 @@ export default function DashboardPage() {
   const isAllLive = liveCount === 5;
   const isNoneLive = liveCount === 0;
 
-  if (!session) return <AuthoritySignIn surface="Admin" onSignIn={async (email, password) => {
-    const result = await signIn(email, password);
+  if (!session) return <AuthoritySignIn surface="Admin" onSignIn={async (email, password, code) => {
+    const result = await signIn(email, password, code);
     setSession(result.session);
     return result.error;
   }} />;
@@ -371,7 +406,7 @@ export default function DashboardPage() {
                 marginTop: '2px',
               }}
             >
-              Faculty demonstration
+              Operations dashboard
             </div>
           </div>
         </div>
@@ -535,7 +570,7 @@ export default function DashboardPage() {
             <Icons.Weather />
             <span>Weather & Road Status</span>
           </button>
-          {[...(currentUserRole === 'ADMIN' ? [['ground_reports', 'Ground reports'] as const, ['disaster_alerts', 'Disaster alerts'] as const, ['community', 'Assistance & rewards'] as const, ['relief', 'Relief & recovery'] as const, ['accounts', 'Account directory'] as const] : []),
+          {[...((currentUserRole === 'ADMIN' || currentUserRole === 'OPERATOR') ? [['private_cases', 'Missing persons & compensation'] as const, ['operational_relief', 'Relief operations'] as const] : []), ...(currentUserRole === 'ADMIN' ? [['ground_reports', 'Ground reports'] as const, ['disaster_alerts', 'Disaster alerts'] as const, ['community', 'Assistance & rewards'] as const, ['relief', 'Relief & recovery'] as const, ['accounts', 'Account directory'] as const, ['learning', 'Safety learning'] as const, ['analytics', 'Operational analytics'] as const, ['polls', 'Community polls'] as const] : []),
             ['predictions', 'Risk predictions'] as const].map(([tab, label]) =>
             <button key={tab} onClick={() => setActiveTab(tab)}
               style={{ textAlign: 'left', border: 0, padding: '10px 14px', borderRadius: 8, cursor: 'pointer',
@@ -701,6 +736,9 @@ export default function DashboardPage() {
               const error = await signOut();
               if (error) { setErrorMessage(error); return; }
               setSelectedIncident(null);
+              setNoticeCase(undefined);
+              setNoticeGround(undefined);
+              setNoticeMatch(undefined);
               setIncidents([]);
               setRescueAssignments([]);
               setRescueTeams([]);
@@ -765,10 +803,23 @@ export default function DashboardPage() {
             const result=await request<T>('/v1'+path,init);
             if(result.error) throw new Error(result.error);
             return result.data;
+          }} onOpen={async target => {
+            if (target.kind === 'CASE') { setNoticeCase(target.id); setActiveTab('private_cases'); }
+            else if (target.kind === 'INCIDENT') {
+              const result = await getIncidentById(target.id);
+              if (!result.incident || result.incident.id !== target.id) throw new Error('Incident unavailable.');
+              setSelectedIncident(result.incident);
+            } else if (target.kind === 'GROUND_REPORT' || target.kind === 'PENALTY') {
+              setNoticeGround({ id: target.id, penalty: target.kind === 'PENALTY' });
+              setActiveTab('ground_reports');
+            } else if (target.kind === 'COMMUNITY_MATCH') { setNoticeMatch(target.id); setActiveTab('community'); }
+            else throw new Error('Unsupported destination.');
           }} />}
-          {activeTab === 'ground_reports' && currentUserRole === 'ADMIN' && <GroundReportDesk />}
+          {activeTab === 'private_cases' && (currentUserRole === 'ADMIN' || currentUserRole === 'OPERATOR') && <PrivateCaseDesk teams={rescueTeams} initialCaseId={noticeCase} />}
+          {activeTab === 'ground_reports' && currentUserRole === 'ADMIN' && <GroundReportDesk initialReportId={noticeGround?.id} initialPenalty={noticeGround?.penalty} />}
           {activeTab === 'disaster_alerts' && currentUserRole === 'ADMIN' && <DisasterAlertDesk />}
-          {activeTab === 'community' && currentUserRole === 'ADMIN' && <CommunityDesk />}
+          {activeTab === 'community' && currentUserRole === 'ADMIN' && <CommunityDesk initialMatchId={noticeMatch} />}
+          {activeTab === 'operational_relief' && <OperationalRelief key={session.user.id} />}
           {activeTab === 'relief' && currentUserRole === 'ADMIN' && <ReliefExercises admin client={async <T,>(path: string, init?: RequestInit) => {
             const result = await request<T>('/v1' + path, init);
             if (result.error) throw new Error(result.error);
@@ -779,7 +830,10 @@ export default function DashboardPage() {
             if (result.error) throw new Error(result.error);
             return result.data;
           }} /></>}</>}
-          {activeTab === 'accounts' && currentUserRole === 'ADMIN' && <AccountDirectory />}
+          {activeTab === 'accounts' && currentUserRole === 'ADMIN' && <><AccountDirectory /><PrivilegedAccounts teams={rescueTeams} /></>}
+          {activeTab === 'polls' && currentUserRole === 'ADMIN' && <CommunityPolls key={session.user.id} />}
+          {activeTab === 'analytics' && currentUserRole === 'ADMIN' && <OperationalAnalytics key={session.user.id} />}
+          {activeTab === 'learning' && currentUserRole === 'ADMIN' && <LearningCatalog />}
           {activeTab === 'teams' && currentUserRole === 'ADMIN' && <CreateTeam onCreated={loadDashboardData} />}
           {/* TAB 1: OVERVIEW PAGE */}
           {activeTab === 'overview' && (
@@ -1649,7 +1703,7 @@ export default function DashboardPage() {
                   >
                     {liveStatus.incidents && liveStatus.roads
                       ? '● Live Spatial Layers'
-                      : '⚠️ Contains Demo Spatial Data'}
+                      : '⚠️ Some spatial layers unavailable'}
                   </span>
                 </div>
                 <div style={{ fontSize: '13px', color: '#64748B' }}>

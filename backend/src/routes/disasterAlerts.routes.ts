@@ -1,3 +1,4 @@
+import { requireCurrentAreaCandidate, areaRadiusKm, phase5AreaEnabled } from '../services/areaIntelligence.service.js';
 import { queueNotice, communicationEnabled } from '../services/communication.service.js';
 import { Router, type RequestHandler } from 'express';
 import { IncidentType, type DisasterAlert, type Prisma, type PrismaClient } from '@prisma/client';
@@ -56,7 +57,7 @@ function publicAlert(alert: DisasterAlert, now: Date) {
     updatedAt: alert.updatedAt,
     status: statusAt(alert, now),
     revision: alert.revision,
-    source: alert.isDemo ? 'Local demo exercise' : 'ResQ-Safe 360 Admin',
+    source: alert.isDemo ? 'Local exercise' : 'ResQ-Safe 360 Admin',
     sourceKind: alert.isDemo ? 'DEMO' : 'PLATFORM_AUTHORITY'
   };
 }
@@ -139,16 +140,39 @@ export function createDisasterAlertsRouter(prisma?: PrismaClient, isDemo = false
     });
   });
 
+  router.post('/operations/disaster-alerts/area-candidates/:id', restricted, ...admin, async (req, res) => {
+    if (!isDemo || !phase5AreaEnabled() || !communicationEnabled()) throw new NotFoundError();
+    const id = parse(z.string().uuid(), req.params.id);
+    const alert = await database().$transaction(async db => {
+      await db.$queryRaw`SELECT id FROM area_intelligence_assessments WHERE id = ${id} FOR UPDATE`;
+      const assessment = await db.areaIntelligenceAssessment.findUnique({ where: { id } });
+      if (!assessment) throw new NotFoundError();
+      if (assessment.alertId) return db.disasterAlert.findUniqueOrThrow({ where: { id: assessment.alertId } });
+      await requireCurrentAreaCandidate(db, assessment, new Date());
+      const draft = await db.disasterAlert.create({ data: {
+        type: 'FLOOD', severity: 'HIGH', isDemo: true, title: 'Simulated area weather exercise',
+        description: 'Simulation only. The exercise tests the area notification workflow.',
+        area: 'Model 2 exercise area', latitude: assessment.latitude, longitude: assessment.longitude,
+        radiusKm: areaRadiusKm, expiresAt: assessment.validUntil
+      } });
+      await recordChange(db, draft, req.user!.id);
+      await db.areaIntelligenceAssessment.update({ where: { id }, data: { alertId: draft.id } });
+      return draft;
+    }, { isolationLevel: 'Serializable' });
+    res.json({ success: true, data: { id: alert.id, revision: alert.revision, status: alert.status } });
+  });
+
   router.patch('/operations/disaster-alerts/:id', restricted, ...admin, async (req, res) => {
     const input = parse(changes, req.body);
     const alert = await database().$transaction(async db => {
-      const prior = await db.disasterAlert.findFirst({ where: { id: parse(z.string().uuid(), req.params.id), isDemo } });
+      const prior = await db.disasterAlert.findFirst({ where: { id: parse(z.string().uuid(), req.params.id), isDemo }, include: { areaAssessment: true } });
       if (!prior) throw new NotFoundError('Disaster alert was not found.');
       const now = new Date();
       const current = statusAt(prior, now);
       const updates: Prisma.DisasterAlertUpdateManyMutationInput = { revision: { increment: 1 } };
       switch (input.action) {
         case 'EDIT':
+          if (prior.areaAssessment) throw new ConflictError('Regenerate area evidence to change this exercise draft.');
           if (current !== 'DRAFT' && current !== 'PUBLISHED') {
             throw new ConflictError('Only drafts and current published alerts can be edited.');
           }
@@ -156,6 +180,16 @@ export function createDisasterAlertsRouter(prisma?: PrismaClient, isDemo = false
           Object.assign(updates, input.content);
           break;
         case 'PUBLISH':
+          if (prior.areaAssessment) {
+            if (!phase5AreaEnabled() || !communicationEnabled()) throw new NotFoundError();
+            const draft = await db.disasterAlertChange.findUniqueOrThrow({
+              where: { alertId_revision: { alertId: prior.id, revision: 1 } }, select: { actorId: true }
+            });
+            if (prior.areaAssessment.actorId === req.user!.id || draft.actorId === req.user!.id) {
+              throw new ConflictError('A different administrator must authorize this simulation exercise.');
+            }
+            await requireCurrentAreaCandidate(db, prior.areaAssessment, now);
+          }
           if (current !== 'DRAFT') throw new ConflictError('Only draft alerts can be published.');
           if (prior.expiresAt <= now) throw new ValidationError('Choose a future expiration time.');
           updates.status = 'PUBLISHED';
@@ -189,7 +223,7 @@ export function createDisasterAlertsRouter(prisma?: PrismaClient, isDemo = false
           {warning:saved.id,revision:saved.revision},2,saved.status === 'PUBLISHED' ? saved.expiresAt : undefined);
       }
       return saved;
-    });
+    }, { isolationLevel: 'Serializable' });
     res.json({ success: true, data: { ...alert, displayStatus: alert.status }, requestId: res.locals.requestId });
   });
 

@@ -25,7 +25,7 @@ A Phase 1 standard-report fixture can exercise bounded create/read, committed re
 
 Phase 1 foundation acceptance requires executed evidence against its 31 requirements. OD-01 separately approves the academic demonstration scope in SRS §24, which includes Flutter registration/login, standard reporting and Quick SOS, GPS/manual selection and My Reports/status, Admin Dashboard authority login, list/filter/detail/status updates, and MySQL persistence. Complete demonstration acceptance needs later-phase evidence where applicable, including Quick SOS. Release and deployment decisions remain separate.
 
-See the [revision 1.4 phase dependencies](../project-overview/SRS.md#phase-dependencies-under-revision-14) for per-phase OD/DD gates. In particular Phase 2 intake remains usable during Phase 5 inference failure, and Phase 6 ground credits depend on Phase 4 reviewed observations and the existing reconciled ledger.
+See the [phase dependencies](../project-overview/SRS.md#phase-dependencies) for per-phase OD/DD gates. In particular Phase 2 intake remains usable during Phase 5 inference failure, and Phase 6 ground credits depend on Phase 4 reviewed observations and the existing reconciled ledger.
 
 ## Revision 1.4 ground-report work packages
 
@@ -138,16 +138,16 @@ The prior 195-requirement backlog and former task IDs are preserved below for te
 | P4-04 | Fix mobile route request/response contract and remove `ROUTE_FOUND` straight-line fallback; show server calculation time and uncertainty. | P1-01; P4-03 | Real HTTP no-route, invalid, timeout and successful route tests; no false safety guarantee. |
 | P4-05 | Define approved alert targeting/notification semantics, keeping source alert distinct from citizen observation. | OD-07/14/15 | Recipient eligibility, consent, channel failure and freshness tests. |
 
-## Phase 5 — Four independent AI/ML modules
+## Phase 5 — Four primary models
 
-**Primary SRS set:** FR-AI-RL-01–03, FR-AI-UDR-01–03, FR-AI-RP-01–03, FR-AI-CORE-01–03 and Phase 5 NFRs. **Current source:** only conventional A* routing; no implementation evidence for any of the four modules.
+Primary SRS requirements are FR-AI-RV-01–02, FR-AI-WI-01–02, FR-AI-RP-01–04, FR-AI-RL-01–04 and NFR-AI-01–06. FR-AI-UDR-01–03 and FR-AI-CORE-01–03 remain supporting requirements. See the current [inventory](../architecture/FOUR_MODEL_AI_INVENTORY.md).
 
 | Work ID | Action | Dependencies / approval | Acceptance and evidence |
 |---|---|---|---|
-| P5-01 | Define RL environment, state, action, transition, reward, constraints and task-matched baseline; prohibit operational direction absent separate approval. | OD-09/18; P4-03 if routing task | Reproducible scenarios, same-task baseline, negative/adverse results and safety constraint tests. |
-| P5-02 | Specify User Data Analysis and Report outputs, user/data permissions, provenance, retention and limitation display. | OD-10/14/18 | Approved dataset/purpose, minimization, access and reproducible evaluation. |
-| P5-03 | Specify Rescue Prioritisation criteria, explainability, authorized human review/override, bias and audit. | OD-10/18; P2-05 | Recommendations cannot auto-verify/dispatch; override and disparate-impact tests. |
-| P5-04 | Build Central AI Integration only if modules and consumers are approved, with versioned outputs and failure boundaries. | OD-18; P5-01–03 as applicable | Module identity/version, stale/unavailable state and least-privilege tests. |
+| P5-01 | Evaluate Model 4 against conventional A* on matched scenarios. Validate dynamic constraints and simulation isolation. | OD-08/09/18 and P4-03 | Repeatable route cost and feasibility, held-out scenarios, rejected invalid inputs and documented failure. |
+| P5-02 | Integrate Model 1 accepted current revisions into Model 2 normalized multi-source area intelligence and authorized user alerts. Retain supporting user-data reporting scope. | OD-07/14/18/22 and DD-07/19 | Model 1 preserves review evidence. Model 2 excludes fake, uncertain, duplicate and stale evidence. Unavailable and conflicts remain visible. Scoped publication and channel evidence are required. |
+| P5-03 | Complete Model 3 post-commit priority, eligible recommendation, history and assigned rescue readback. | OD-10/18 and P2-05 | Delay and disable inference. SOS receipt and nearby escalation are independent. Authorized assignment, missing-team fallback and unsafe-match metrics are verified. |
+| P5-04 | Integrate versioned least-privilege model contracts. Keep the optional DD-19 broker and analytics behind independent authorization. | OD-18 and P5-01–03 | Independent isolation, idempotent history, stale/unavailable handling, minimal disclosure and rollback. |
 
 ## Phase 6 — Assistance, independent verification and points
 
@@ -222,3 +222,29 @@ The phase exit gates remain open. [Task 13 audit and remaining tests](../project
 | FR-COMP-06 | 7 | Obtain administering-authority review of DD-17 scheme eligibility and reviewer delegation. Trace claim decision to appeal filing, protected evidence, independent adjudication and scoped applicant readback. Exercise replay, denial of cross-account and self-review, original-decision preservation, and settlement separation. Include enabled scope in Phase 8 release verification. |
 
 The approved revision 1.4 matrix retains its 223 requirements and historical phase counts. The proposed supplement adds one Phase 7 requirement for 224 total. [Additive gap audit](../project-overview/SRS_ADDITIVE_GAP_AUDIT.md)
+
+### Phase 5 Task 19 acceptance follow-up
+
+- **P5-02, FR-AI-RV-01/02 and FR-AI-WI-01/02.** Connected fixture path implemented and tested. Approved representative labelled reports, measured and historical provider evidence, verified geographic coverage, production publication delegation and live delivery remain open.
+- **P5-03, FR-AI-RP-01–04.** Staff readiness, scoped candidate processing and advisory history implemented. Operational roster and routing source verification, controlled override workflow evaluation and fairness evidence remain open.
+- **P5-01, FR-AI-RL-01–04 and NFR-AI-06.** Assigned simulation and additional Q-learning/A* cases tested. Approved real road, weather and traffic/vehicle constraints and independent safety evaluation remain open.
+- **P5-04, FR-AI-CORE-01–03 and NFR-AI-01–05.** Connected exercise uses authenticated private contracts and provenance, without opening production model interfaces. Remaining approvals and exact evidence are in the [Task 19 report](../project-overview/TASK_19_PHASE5_INTEGRATION.md).
+
+### Phase 5 Task 20 validation follow-up
+
+- **P5-02, FR-AI-RV-01/02 and FR-AI-WI-01/02.** Partial rain/flood corroboration passed the controlled decision test. Paired synthetic recall remains 1/6. Obtain a licensed representative corpus, independent field labels, calibrated release criteria, measured/historical weather and official publication authority.
+- **P5-03, FR-AI-RP-01–04 and FR-DASH-03.** Freshness-filtered assigned-team advice is implemented for the rehearsal. Validate staffing and approved real routing inputs, staffed override and disparate outcomes.
+- **P5-01, FR-AI-RL-01–04 and NFR-AI-06.** The larger synthetic graph exposed the v1 rollout cap. v2 matched A* on the connected cases. Approved operational network, calibrated travel time and safety review remain open.
+- **P5-04, FR-NOTIF-01 and NFR-NOTIF-01.** Superseded warnings stop pending fan-out and push retries. Physical receipt and live-provider evidence remain pending. See the [Task 20 report](../project-overview/TASK_20_MODEL_VALIDATION.md).
+
+### Phase 5 Task 21 acceptance follow-up
+
+- **P5-01, FR-AI-RL-01–04.** Frozen-table testing shows fallbacks under vehicle restrictions and higher route cost under changed rain cost. Keep A* and validate an authorized operational network and dynamics before route promotion.
+- **P5-02, FR-AI-RV-01/02 and FR-AI-WI-01/02.** The offline manifest checks split independence, while paired synthetic recall remains 1/6. Representative data, measured weather and publisher authority remain blockers.
+- **P5-03, FR-AI-RP-01–04.** Fixture recommendations remained scoped. Production roster, road provenance and staffed overrides still require acceptance.
+- **P5-04, FR-NOTIF-01 and NFR-NOTIF-01.** Host and guarded sender fixtures remain separate from staging and physical delivery. See the [Task 21 report](../project-overview/TASK_21_FIELD_VALIDATION.md).
+
+### Task 22 · Phase 5 resolution order
+
+- P5-01–05 cover independent evaluator, expiry, graph provenance, routing contract and regression work. See the [acceptance matrix](../project-overview/TASK_22_PHASE5_BLOCKER_REGISTER.md#complete-phase-5-acceptance-matrix) for tests and exact SRS IDs.
+- P5-06–16 cover representative inputs, operator/service access, official authority, promotion and physical acceptance. P5-17 and P5-18 await conditional scope decisions. Execute the [dependency register](../project-overview/TASK_22_EXTERNAL_DEPENDENCIES.md) without activating field behavior on fixture evidence.

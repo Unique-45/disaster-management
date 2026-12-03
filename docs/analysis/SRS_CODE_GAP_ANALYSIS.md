@@ -1,5 +1,8 @@
 # SRS-to-Code Gap Analysis — ResQ-Safe 360
 
+For the owner-authorized AI scope and current evidence, see the [Task 18 architecture and traceability](../architecture/FOUR_MODEL_AI_ARCHITECTURE.md). Findings below retain their original evidence date.
+
+
 **As of 30 November 2026.** Analysis only. Master baseline: `docs/project-overview/SRS.md` (proposed; owner approval pending). No source, schema, configuration, SRS or historical documentation was edited.
 
 ## Executive summary and method

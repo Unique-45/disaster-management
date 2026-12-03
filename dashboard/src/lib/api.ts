@@ -114,6 +114,7 @@ export async function getIncidents(filters?: {
       locationCapturedAt: raw.locationCapturedAt,
       locationSource: raw.locationSource,
       photoReference: raw.photoReference,
+      hasPhoto: raw.hasPhoto === true,
       reporter: raw.reporter,
       freshness: calculateIncidentFreshness(raw.receivedAt || raw.createdAt),
     }));
@@ -151,6 +152,7 @@ export async function getIncidentById(
       locationCapturedAt: raw.locationCapturedAt,
       locationSource: raw.locationSource,
       photoReference: raw.photoReference,
+      hasPhoto: raw.hasPhoto === true,
       reporter: raw.reporter,
       freshness: calculateIncidentFreshness(raw.receivedAt || raw.createdAt),
     };
@@ -332,7 +334,7 @@ export async function getRescueTeams(): Promise<{
         id: raw.id,
         name: raw.name,
         teamType: raw.teamType || 'GENERAL',
-        status: raw.status || (raw.isActive ? 'AVAILABLE' : 'OFFLINE'),
+        status: raw.status || (raw.isActive ? 'UNKNOWN' : 'OFFLINE'),
         contactInfo: raw.contactInfo || null,
         baseLocation: raw.baseLocation || null,
       }));
@@ -415,9 +417,9 @@ export async function createRescueAssignment(
   return { success: true, data: result.data };
 }
 
-export async function signIn(email: string, password: string) {
+export async function signIn(email: string, password: string, code?: string) {
   const result = await request<AuthSession>('/v1/auth/login', {
-    method: 'POST', body: JSON.stringify({ email, password, surface: 'admin' })
+    method: 'POST', body: JSON.stringify({ email, password, surface: 'admin', code })
   });
   if (!result.data?.token || !['ADMIN', 'OPERATOR'].includes(result.data.user?.role)) {
     return { session: null, error: result.error ?? 'This account cannot access the Admin Dashboard.' };

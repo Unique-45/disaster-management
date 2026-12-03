@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/widgets/citizen_scaffold.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/app_error_view.dart';
 import '../../core/widgets/loading_view.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/remote/api_client.dart';
-import '../../models/emergency.dart' show IncidentStatus;
+import '../../models/emergency.dart' show EmergencyReport, IncidentStatus;
 import '../assistance/community_screen.dart';
 import 'incident_details_controller.dart';
 import 'sos_followups.dart';
@@ -35,8 +36,8 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
     final controller = context.watch<IncidentDetailsController>();
     final incident = controller.incident;
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Incident Details')),
+    return CitizenScaffold(
+      appBar: CitizenAppBar(title: const Text('Incident Details')),
       body: controller.isLoading
           ? const LoadingView(message: 'Loading incident details...')
           : controller.errorMessage != null
@@ -47,7 +48,7 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
           : incident == null
           ? const Center(child: Text('Incident not found'))
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
+              padding: CitizenScaffold.pageInsets,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -170,9 +171,8 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
                           ],
                         ),
                       ),
-                    )
-                  else
-                    _buildAssistanceSection(context, controller, incident),
+                    ),
+                  _buildAssistanceSection(context, controller, incident),
                 ],
               ),
             ),
@@ -220,9 +220,11 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
               children: [
                 Icon(Icons.location_on, color: AppColors.primary, size: 20),
                 SizedBox(width: 8),
-                Text(
-                  'Location & Coordinates',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                Expanded(
+                  child: Text(
+                    'Location & Coordinates',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
                 ),
               ],
             ),
@@ -237,7 +239,7 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Source: ${loc.source.label} (${loc.isCurrent ? 'Current' : 'Last-known location'})',
+                'Recorded source: ${loc.source.label}',
                 style: const TextStyle(
                   fontSize: 12,
                   color: AppColors.textSecondary,
@@ -322,7 +324,7 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
   Widget _buildAssistanceSection(
     BuildContext context,
     IncidentDetailsController controller,
-    dynamic incident,
+    EmergencyReport incident,
   ) {
     return Card(
       child: Padding(
@@ -333,19 +335,25 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Community Assistance',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                const Expanded(
+                  child: Text(
+                    'Community Assistance',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
                 ),
-                TextButton.icon(
-                  onPressed: () => Navigator.pushNamed(context, '/assistance'),
+                if (!controller.showsHistory) TextButton.icon(
+                  onPressed: () => Navigator.pushNamed(
+                    context, '/assistance', arguments: incident.incidentId ?? (controller.showsHistory ? null : incident.clientReportId),
+                  ),
                   icon: const Icon(Icons.volunteer_activism, size: 16),
                   label: const Text('Offer Help'),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            if (controller.offers.isEmpty)
+            if (controller.offersUnavailable)
+              const Text('Could not confirm assistance information. Refresh when connected.')
+            else if (controller.offers.isEmpty)
               const Text(
                 'No volunteer assistance offers recorded yet.',
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
@@ -364,10 +372,20 @@ class _IncidentDetailsScreenState extends State<IncidentDetailsScreen> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          '${offer.offerType.label}: ${offer.message}',
+                          [offer.offerType.label, offer.workflowLabel, offer.message].whereType<String>().join(' · '),
                           style: const TextStyle(fontSize: 13),
                         ),
                       ),
+                      if (offer.canReview)
+                        PopupMenuButton<String>(
+                          tooltip: 'Review assistance offer',
+                          enabled: !controller.updatingOffer,
+                          onSelected: (status) => controller.reviewOffer(offer.clientActionId, status),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'ACCEPTED', child: Text('Accept offer')),
+                            PopupMenuItem(value: 'DECLINED', child: Text('Decline offer')),
+                          ],
+                        ),
                     ],
                   ),
                 ),
@@ -425,7 +443,7 @@ class _VolunteersState extends State<_Volunteers> {
       ),
       if (_error case final error?) Text(error),
       if (_data?['queuedAt'] != null) ...[
-        Text('${_data?['inboxEntries']} in-app inbox entries · ${_data?['recipientOpens']} opened'),
+        Text('${_data?['inboxEntries']} in-app inbox entries · ${_data?['recipientOpens']} opened · ${_data?['recipientAcknowledgements'] ?? 0} acknowledged'),
         if (_data?['active'] != true) const Text('Responses closed'),
         for (final item in (_data?['items'] as List?) ?? const [])
           if (item is Map) Text('Nearby volunteer · ${item['response']}'),

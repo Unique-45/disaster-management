@@ -1,40 +1,28 @@
-# ResQ-Safe 360 model services
+# ResQ-Safe 360 AI demo
 
-The connected local exercise runs `faculty_api:app` on loopback using the private bearer key supplied by the demo launcher. Express owns MySQL, evidence access, job claims and human review. The original standalone `app.py`, `pipeline.py`, training scripts and simulation remain available for experiments. Use the [platform runbook](../docs/project-overview/DEMO_RUNBOOK.md) for the connected exercise.
-
-## Running Model 1 locally
-
-Use Python 3.13 with `faculty-requirements.txt`. For visual inference the tested additional packages were torch 2.9.1, transformers 4.57.1 and Pillow 11.3.0. Supply that interpreter to the launcher with `RESQ_AI_PYTHON`. Keep heavy model files outside Git. From an environment with Hugging Face Hub, prefetch the exact public snapshot before starting the service. [Pinned CLIP repository](https://huggingface.co/openai/clip-vit-base-patch32/tree/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268)
-
-```sh
-python3 -c "from huggingface_hub import snapshot_download; snapshot_download('openai/clip-vit-base-patch32', revision='3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268', allow_patterns=['*.json','merges.txt','pytorch_model.bin'])"
-```
-
-Inference loads locally. `RESQ_CLIP_DIR` can point to the pinned snapshot. Without an override, the loader checks the private user cache at `~/.cache/resq-safe/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268`, then the pinned Hugging Face cache. The loader verifies the weights, tokenizer and processor/config files before first use. On this workstation the tested snapshot was installed in the private user cache. The CPU evaluation used `OMP_NUM_THREADS=2`. An unavailable decoder, classifier or service has an explicit failure path. The citizen receipt and independent Admin review remain available during an outage.
-
-| Component | Version / SHA-256 | Data or scope |
+| Primary model | Isolated endpoint | Evidence boundary |
 |---|---|---|
-| Report validation | demo-1 · `92c51a48f211cc20e8bd51c8177d5b919332b423ec35679cde53a28480661c45` | Saved text classifier trained on simulated reports |
-| Incident priority | demo-1 · `258e3ee33ec2d78fc8166d56b9e08e772fd9754efeb6b280ba0460d12f419bb9` | Separate saved model trained on simulated priority data |
-| CLIP ViT-B/32 | revision `3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268` · weights `a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f` | Pretrained general-purpose image/text similarity, prompt set `ground-conditions-v1` |
-| Assessment contract | `ground-model-1/v1` | Attributed English text mentions, per-derivative findings, consistency decision and limitations |
+| 1 Disaster and Weather Report Verification | /ground | Synthetic text artifact, duplicate heuristics and optional photo analysis. Scores and photo classes are advisory. |
+| 2 Actual Weather and Disaster Intelligence | /weather-intel | Normalized synthetic source and reviewed-report fixtures. Outputs carry simulated attribution and any alert is an exercise draft. |
+| 3 SOS Priority and Rescue Team Matching | /sos-model-preview, /triage and /match | Demo urgency and authorized-scope team eligibility fixtures, with separate synthetic artifact scoring. |
+| 4 Reinforcement Learning Route Optimization | /route-rl | Tabular Q-learning on the synthetic road graph, with a separately labeled A* comparator and fallback. |
 
-The private endpoint is `POST /v1/ground-assessment`. It calls the same saved validator as `/v1/validation` and the existing prototype's image classifier. Each photo supplies a position, SHA-256 and a sanitized JPEG or an unavailable slot. The internal request excludes coordinates, identities, EXIF and raw originals. Express validates the returned text and ordered digest/position list, records exact-file repeat indicators and binds the result to the committed submission. The TypeScript entry points in `ai.ts` now reuse the backend's authenticated adapter. Incident priority uses `/v1/priority`. Team matching, area-risk scoring, routing and RL have separate entry points. The legacy Python `/risk` endpoint returns `UNAVAILABLE` because its payload lacks independent review, geographic coverage and forecast validity. Use the existing Express area workbench for versioned synthetic assessment.
+`/validate` and `/risk` are legacy prototype endpoints. `/route` exposes the conventional A* comparison. `rl_demo.py` is a separate simulated allocation experiment.
 
-## Reproducing the evaluation
+## Run
 
-Run from this directory. `test_faculty.py` and `test_multimodal.py` exercise the real saved text artifacts, corrupt/missing images and comparison rules. `evaluate_saved.py` evaluates the saved models without retraining. `evaluate_ground.py` accepts these two public-domain reference images in order and checks each source digest before generating a fixed JPEG derivative. Captions are synthetic evaluation inputs. Neither the public images nor operational submissions are added to training data.
-
-1. Download the original USGS San Diego flooded-road image. [Source and credit](https://www.usgs.gov/media/images/a-flooded-road-san-diego-ca) · [Original image](https://d9-wret.s3.us-west-2.amazonaws.com/assets/palladium/production/s3fs-public/thumbnails/image/san-diego-fashion-valley-road-01072016-flood.JPG)
-2. Download the original USGS Blue Ridge Parkway landslide/road-damage image. [Source and credit](https://www.usgs.gov/media/images/road-damaged-landslide) · [Original image](https://d9-wret.s3.us-west-2.amazonaws.com/assets/palladium/production/s3fs-public/media/images/20241104_NC_BlueRidge_LandslideDamage.jpg)
-3. Use the private service key in the exercise environment for direct evaluation and run the following commands.
+Install the pinned dependencies in the local demo environment. The component tests load the saved artifacts and do not retrain them.
 
 ```sh
-python3 -B -m unittest test_faculty test_multimodal
-python3 -B evaluate_saved.py
-OMP_NUM_THREADS=2 python3 -B evaluate_ground.py /path/to/flood.JPG /path/to/landslide.jpg
+python3 -m pip install -r requirements.txt
+python3 -B -m unittest -v test_all
+python3 -B -m uvicorn pipeline:app --host 127.0.0.1 --port 8002
 ```
 
-The pilot ranked waterlogging/flooding first at 0.7798 for the flood reference and landslide first at 0.9081 for the landslide reference. Changing the flood caption to fire produced INCONSISTENT. An unsupported telephone outage produced INSUFFICIENT_EVIDENCE and a negated flood caption required manual review. Visual scores are relative to nine competing prompts. They establish neither authenticity nor capture location, time or intent. The inherited 0.40 cutoff and simple English mention/quality rules lack operational calibration. The top result also omits co-occurring conditions, including road damage in the landslide scene.
+Run these commands from this directory. Use the isolated endpoint only with synthetic fixtures. `train.py` overwrites both CSVs and joblib artifacts. The demo launcher starts `private_api:app` on loopback with its configured bearer key and keeps the existing Express routes for synthetic text/priority and ordered ground evidence. `POST /v1/weather-preview` is private and disabled unless an operator supplies `RESQ_WEATHER_PREVIEW_USER_AGENT` with the project’s approved provider identity and contact details. See the architecture for the matching forecast hour and provider attribution.
 
-Heavy rain, drainage overflow, storm/fallen-tree damage, fire and infrastructure damage lack independent category validation. Waterlogging versus urban flooding, fallen trees versus storm damage, and road versus bridge damage share prompts. The smallest justified extension is a rights-cleared, independently annotated multi-label evaluation set including negatives, mixed scenes, regional/language variation and degraded photos. Evaluate the current prompts against it before separating labels, calibrating thresholds or changing weights. The existing text holdout uses simulated data. Operational category accuracy and fraud detection remain unverified.
+## Optional image checks
+
+Pillow, Transformers, PyTorch and Hugging Face Hub are optional dependencies. Point `RESQ_CLIP_DIR` at the local `openai/clip-vit-base-patch32` snapshot at revision `3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268`, or place it under `~/.cache/resq-safe/` using that revision as the directory name. The service verifies the pinned file hashes before classifying. Missing capability or unrecognized input remains visible in the photo results.
+
+See the [architecture and contracts](../docs/architecture/FOUR_MODEL_AI_ARCHITECTURE.md) and [inventory](../docs/architecture/FOUR_MODEL_AI_INVENTORY.md) for the database, authorization and acceptance boundaries.

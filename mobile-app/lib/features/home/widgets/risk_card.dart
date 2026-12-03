@@ -132,7 +132,7 @@ class RiskCard extends StatelessWidget {
     return switch (alert.sourceType) {
       AlertSourceType.officialMeteorological => 'WEATHER ALERT · $sev',
       AlertSourceType.peerBluetooth => 'NEARBY DEVICE ALERT · $sev',
-      AlertSourceType.demo => 'DEMO DATA · $sev',
+      AlertSourceType.demo => 'SIMULATED DATA · $sev',
       AlertSourceType.unverifiedExternal => 'UNVERIFIED WEATHER ALERT · $sev',
       AlertSourceType.citizenReport => 'COMMUNITY ALERT · $sev',
     };

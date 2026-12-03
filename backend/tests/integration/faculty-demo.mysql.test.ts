@@ -84,6 +84,28 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
       token('rescue', 'rescue'), token('reserve', 'rescue')
     ]);
 
+    const avatarPath = '/auth/profile/photo';
+    const sourcePhoto = await sharp({
+      create: { width: 512, height: 512, channels: 3, background: '#3169be' }
+    }).png().withMetadata().toBuffer();
+    const photoInput = { photoBase64: sourcePhoto.toString('base64') };
+    await app.patch(root + avatarPath).send(photoInput).expect(401);
+    await patch(avatarPath, admin, photoInput).expect(403);
+    await patch(avatarPath, citizen, { ...photoInput, userId: randomUUID() }).expect(400);
+    await patch(avatarPath, citizen, { photoBase64: 'bm90IGEgcGhvdG8=' }).expect(400);
+    const savedPhoto = (await patch(avatarPath, citizen, photoInput).expect(200)).body.data.photoBase64;
+    const photoMetadata = await sharp(Buffer.from(savedPhoto, 'base64')).metadata();
+    assert.equal(photoMetadata.format, 'jpeg');
+    assert.equal(photoMetadata.width, 384);
+    assert.equal(photoMetadata.exif, undefined);
+    const profile = await get('/auth/profile', citizen).expect(200);
+    assert.equal(profile.headers['cache-control'], 'no-store');
+    assert.equal(profile.body.data.photoBase64, savedPhoto);
+    assert.equal((await get('/auth/profile', helper).expect(200)).body.data.photoBase64, null);
+    await patch(avatarPath, citizen, { photoBase64: null }).expect(200);
+    await patch(avatarPath, citizen, { photoBase64: null }).expect(200);
+    assert.equal((await get('/auth/profile', citizen).expect(200)).body.data.photoBase64, null);
+
     const alertDesk = '/operations/disaster-alerts';
     const inArea = { latitude: 28.61, longitude: 77.21 };
     const findAlert = async (coordinates: object, id: string) => {
@@ -277,7 +299,7 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
       await get(`/incident-volunteers/${receipt.reportId}`, reserve).expect(404);
     }
     const teams = (await get('/rescue-teams', admin).expect(200)).body.data.items;
-    const selected = teams.find((team: { name: string }) => team.name === 'Demo Flood Response');
+    const selected = teams.find((team: { name: string }) => team.name === 'Exercise Flood Response');
     const assignmentData = { incidentId: receipt.reportId, rescueTeamId: selected.id };
     await post('/rescue-assignments', admin, assignmentData).expect(409);
     await patch(`/emergencies/${receipt.reportId}/status`, citizen, { status: 'UNDER_REVIEW' }).expect(403);
@@ -299,6 +321,9 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
 
     await patch(`/rescue-assignments/${assignment.id}/status`, reserve, { status: 'ACKNOWLEDGED' }).expect(404);
     await patch(`/rescue-assignments/${assignment.id}/status`, rescue, { status: 'EN_ROUTE' }).expect(409);
+    await patch(`/rescue-assignments/${assignment.id}/status`, rescue, { status: 'ACKNOWLEDGED' }).expect(409);
+    await patch(`/rescue-assignments/${assignment.id}/status`, admin,
+      { status: 'DISPATCHED', notes: 'Simulated dispatch confirmation' }).expect(200);
     await patch(`/rescue-assignments/${assignment.id}/status`, rescue, { status: 'ACKNOWLEDGED' }).expect(200);
     if (communications) {
       await processCommunication(prisma);
@@ -393,6 +418,16 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
       assert.equal(completed.photoCount, 5);
       assert.equal(completed.id, simultaneous[1].body.data.id);
       assert.equal(completed.observedAt, null);
+      const ownerPhotos = '/ground-reports/' + completed.id + '/photos';
+      const ownerManifest = await get(ownerPhotos, helper).expect(200);
+      assert.deepEqual(ownerManifest.body.data.items, [1, 2, 3, 4, 5].map(position => ({position})));
+      const ownerPhoto = (await get(ownerPhotos + '/5', helper).expect(200)).body.data;
+      assert.deepEqual(Object.keys(ownerPhoto), ['jpegBase64']);
+      assert.equal(Buffer.from(ownerPhoto.jpegBase64, 'base64').readUInt16BE(), 0xffd8);
+      await get(ownerPhotos, citizen).expect(404);
+      await get(ownerPhotos + '/5', citizen).expect(404);
+      await get(ownerPhotos + '/5', admin).expect(403);
+      await app.get(root + ownerPhotos + '/5').expect(401);
       const manifestPath = '/operations/ground-reports/' + completed.id + '/photos';
       const manifest = (await get(manifestPath, admin).expect(200)).body.data;
       assert.equal(manifest.evidenceComplete, true);
@@ -626,7 +661,26 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
     await action(admin, 'VERIFY', 'Synthetic exercise evidence').expect(409);
     await action(citizen, 'ACCEPT').expect(403);
     await action(helper, 'ACCEPT').expect(200);
+    await action(helper, 'ACCEPT').expect(200);
     await action(helper, 'START').expect(200);
+    if (communications) {
+      const kinds = ['ASSISTANCE_ACCEPTED', 'ASSISTANCE_STARTED'];
+      const events = await prisma.communicationEvent.findMany({
+        where: { sourceIncidentId: receipt.reportId, kind: { in: kinds } },
+      });
+      assert.equal(events.length, 4);
+      for (const kind of kinds) {
+        assert.equal(events.filter(event => event.kind === kind && event.audience === 'ADMIN').length, 1);
+        assert.equal(events.filter(event => event.kind === kind && event.assignmentId === assignment.id).length, 1);
+      }
+      for (let batch = 0; batch < 4; batch++) await processCommunication(prisma);
+      const assistanceNotices = async (actor: string) =>
+        ((await get('/notifications', actor).expect(200)).body.data.items as { kind: string }[])
+          .filter(entry => kinds.includes(entry.kind)).map(entry => entry.kind).sort();
+      assert.deepEqual(await assistanceNotices(admin), kinds);
+      assert.deepEqual(await assistanceNotices(rescue), kinds);
+      assert.deepEqual(await assistanceNotices(reserve), []);
+    }
     await action(helper, 'SUBMIT_COMPLETION', 'Demo supply delivery evidence.').expect(200);
     await action(helper, 'CONFIRM_FULFILLMENT', 'Invalid self confirmation.').expect(403);
     await action(citizen, 'CONFIRM_FULFILLMENT', 'Received twelve water units in the demo.').expect(200);
@@ -655,10 +709,31 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
     const publicRow = (await board()).body.data.items.find((item: { alias: string }) => item.alias === alias);
     assert.deepEqual(Object.keys(publicRow).sort(), ['alias', 'points', 'rank']);
     assert.equal(publicRow.points, walletBefore + 25);
+    const monthlyBoard = () => get('/community/leaderboard?period=month', citizen).expect(200);
+    await get('/community/leaderboard?period=day', citizen).expect(400);
+    const monthView = (await monthlyBoard()).body.data;
+    assert.equal(monthView.period, 'month');
+    assert.ok(monthView.periodStart < credit.createdAt && credit.createdAt < monthView.periodEnd);
+    const earnedThisMonth = monthView.items.find((item: { alias: string }) => item.alias === alias).points;
+    assert.ok(earnedThisMonth >= 25);
     await post('/community/leaderboard/visibility', helper, { optIn: false }).expect(200);
     assert.ok(!(await board()).body.data.items.some((item: { alias: string }) => item.alias === alias));
     const reverse = () => post(`/community/rewards/${match.id}/reverse`, reviewer, { reason: 'Authorized demo correction.' }).expect(200);
     await Promise.all([reverse(), reverse()]);
+    const reversal = await prisma.communityReward.findFirstOrThrow({
+      where: { matchId: match.id, kind: 'REVERSAL' }
+    });
+    assert.equal(reversal.originalId, credit.id);
+    await post('/community/leaderboard/visibility', helper, { optIn: true }).expect(200);
+    const newAlias = (await get('/community/leaderboard', helper).expect(200)).body.data.ownAlias;
+    assert.notEqual(newAlias, alias);
+    const afterReversal = (await monthlyBoard()).body.data.items.find((item: { alias: string }) => item.alias === newAlias);
+    assert.equal(afterReversal?.points ?? 0, earnedThisMonth - 25);
+    await post('/community/leaderboard/visibility', helper, { optIn: false }).expect(200);
+    await assert.rejects(prisma.communityReward.update({
+      where: { id: credit.id }, data: { reason: 'Attempted overwrite' }
+    }));
+    await assert.rejects(prisma.communityReward.delete({ where: { id: reversal.id } }));
     if (nearbyOn) {
       await patch(`/nearby/inbox/${notificationId}/response`, helper, { response: 'WITHDRAWN' }).expect(200);
       await patch(`/nearby/inbox/${notificationId}/response`, helper, { response: 'OFFERED' }).expect(200);
@@ -683,6 +758,21 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
     const corrected = (await get('/community/rewards', helper).expect(200)).body.data;
     assert.equal(corrected.availablePoints, walletBefore);
     assert.equal(corrected.items.filter((item: { matchId: string }) => item.matchId === match.id).length, 2);
+    if (communications) {
+      const owner = (await get('/auth/me', helper).expect(200)).body.data.user.id;
+      const rewardKinds = ['ASSISTANCE_REWARD_CREDITED', 'ASSISTANCE_REWARD_REVERSED'];
+      const notices = await prisma.communicationEvent.findMany({
+        where: { ownerId: owner, kind: { in: rewardKinds } },
+        select: { kind: true, audience: true }
+      });
+      assert.deepEqual(notices.map(notice => notice.kind).sort(), rewardKinds);
+      assert.ok(notices.every(notice => notice.audience === 'OWNER'));
+      for (let batch = 0; batch < 4; batch++) await processCommunication(prisma);
+      const inbox = async (actor: string) => ((await get('/notifications', actor).expect(200))
+        .body.data.items as { kind: string }[]).filter(item => rewardKinds.includes(item.kind));
+      assert.deepEqual((await inbox(helper)).map(item => item.kind).sort(), rewardKinds);
+      assert.deepEqual(await inbox(citizen), []);
+    }
 
     const reliefPath = '/relief-exercises';
     if (process.env.RELIEF_EXERCISES_ENABLED === 'true') {
@@ -856,7 +946,7 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
         'Synthetic independent handover evidence.');
       const active = await Promise.all([transition(reviewer, 'VERIFY'), transition(reviewer, 'VERIFY')]);
       assert.deepEqual(active.map(r => r.status), [200, 200]);
-      assert.equal(await prisma.communityReward.count({ where: { matchId, kind: 'CREDIT' } }), 1);
+      assert.equal(await prisma.communityReward.count({ where: { matchId, kind: 'CREDIT' } }), 0);
       await get('/community/matches/' + matchId + '/history', reserve).expect(403);
       const citizenHistory = (await get('/community/matches/' + matchId + '/history', helper).expect(200)).body.data.items;
       assert.ok(citizenHistory.some((event: { status: string }) => event.status === 'ALTERNATIVE_EVIDENCE_REVIEW'));
@@ -869,6 +959,52 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
       await get('/community/rewards?cursor=' + first.nextCursor, citizen).expect(404);
     } else {
       await get(reliefPath, admin).expect(503);
+    }
+
+    // The separate legacy offer API must preserve role boundaries, event history and the ledger.
+    if (nearbyOn) {
+      const legacy = '/assistance-offers';
+      const legacyPayload = {
+        id: randomUUID(), nearbyNotificationId: notificationId,
+        assistanceType: 'FOOD_WATER', message: 'Sealed drinking water for the exercise.'
+      };
+      const beforeLegacy = await prisma.communityReward.count();
+      await post(legacy, citizen, legacyPayload).expect(404);
+      const submissions = await Promise.all([post(legacy, helper, legacyPayload), post(legacy, helper, legacyPayload)]);
+      assert.deepEqual(submissions.map(result => result.status).sort(), [200, 201]);
+      assert.ok(submissions.every(result => result.body.data.committed && result.body.data.id === legacyPayload.id));
+      await post(legacy, helper, { ...legacyPayload, message: 'Changed receipt payload' }).expect(409);
+      await post(legacy, helper, { ...legacyPayload, assistanceType: 'TRANSPORT' }).expect(400);
+      await post(legacy, rescue, { ...legacyPayload, id: randomUUID() }).expect(403);
+      const detail = `${legacy}/${legacyPayload.id}`;
+      const update = (actor: string, status: string) => patch(detail + '/status', actor, { status });
+      await get(detail, reserve).expect(404);
+      await get(detail, rescue).expect(200);
+      await update(rescue, 'ACCEPTED').expect(403);
+      await update(helper, 'ACCEPTED').expect(403);
+      assert.equal((await get(legacy + '?incidentId=' + receipt.reportId, citizen).expect(200)).body.data.items[0].canReview, true);
+      assert.equal((await get(legacy + '?mine=true', helper).expect(200)).body.data.items[0].canReview, false);
+      const accepts = await Promise.all([update(citizen, 'ACCEPTED'), update(citizen, 'ACCEPTED')]);
+      assert.ok(accepts.every(result => result.status === 200));
+      assert.equal(accepts[0].body.data.updatedAt, accepts[1].body.data.updatedAt);
+      await update(citizen, 'IN_PROGRESS').expect(403);
+      await update(helper, 'IN_PROGRESS').expect(200);
+      await update(helper, 'COMPLETED').expect(200);
+      await update(helper, 'CANCELLED').expect(400);
+      const history = (await get(detail, citizen).expect(200)).body.data.history;
+      assert.deepEqual(history.map((event: { status: string }) => event.status), ['OFFERED', 'ACCEPTED', 'IN_PROGRESS', 'COMPLETED']);
+      assert.ok(history.every((event: { actorId?: string }) => event.actorId === undefined));
+      const audit = (await get(detail, admin).expect(200)).body.data.history;
+      assert.equal(audit[1].actorRole, 'CITIZEN');
+      assert.notEqual(audit[1].actorId, audit[0].actorId);
+      assert.equal(await prisma.communityReward.count(), beforeLegacy);
+      assert.equal((await prisma.rescueAssignment.findUniqueOrThrow({ where: { id: assignment.id } })).status, 'EN_ROUTE');
+      if (communications) {
+        const count = await prisma.communicationEvent.count({
+          where: { sourceIncidentId: receipt.reportId, kind: { in: ['ASSISTANCE_ACCEPTED', 'ASSISTANCE_STARTED'] } }
+        });
+        assert.equal(count, 8);
+      }
     }
 
     await patch(`/rescue-assignments/${assignment.id}/status`, rescue, { status: 'ON_SCENE' }).expect(200);
@@ -996,6 +1132,14 @@ test('faculty demo on isolated MySQL: sessions, report and assignment, assistanc
       await transition(admin, 4, 'CLOSE').expect(200);
       const citizenCase = (await get(path, citizen).expect(200)).body.data;
       assert.equal(citizenCase.status, 'CLOSED');
+      assert.deepEqual(citizenCase.events.map((event: { action: string }) => event.action),
+        ['CLOSE', 'CONFIRM_MATCH', 'SIGHTING', 'ASSIGN', 'SUBMIT']);
+      assert.ok(citizenCase.events.every((event: object) =>
+        Object.keys(event).sort().join(',') === 'action,createdAt,revision'));
+      const caseOwner = (await get('/auth/me', citizen).expect(200)).body.data.user.id;
+      assert.equal(await prisma.caseCustodyEvent.count({
+        where: { missingPersonId: created.id, actorId: caseOwner, action: 'READ_SCOPED_HISTORY' }
+      }), 1);
       assert.equal(citizenCase.events[0].exerciseReference, undefined);
       assert.equal(citizenCase.events[0].actorId, undefined);
       assert.equal((await get(path, admin).expect(200)).body.data.events.length, 5);

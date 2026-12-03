@@ -13,7 +13,7 @@ enum AlertSourceType {
   String get label => switch (this) {
     AlertSourceType.officialMeteorological => 'Official Weather / Authority',
     AlertSourceType.unverifiedExternal => 'External source · Unverified',
-    AlertSourceType.demo => 'Demo data',
+    AlertSourceType.demo => 'Simulated data',
     AlertSourceType.peerBluetooth => 'Nearby Device (Bluetooth)',
     AlertSourceType.citizenReport => 'Citizen Emergency Report',
   };

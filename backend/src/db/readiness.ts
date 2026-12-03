@@ -39,7 +39,26 @@ const additiveMigrations = [
   ['9u_ground_assessment_history', '33bdfa73218f17910db216cf572ecb723ef6912afe96cc8d49db3af9d8722289'],
   ['9v_ground_rewards', '2abdebd662aaffefe9ebb2c462985b27bee5c3087448685e738f2115f465f685'],
   ['9w_incident_followups', '4bba20d319ff21057dcc6c50679af71236c858ad4326d8bb7f0c31cfb2314374'],
-  ['9x_staff_jurisdiction', 'd188c7d3b21aa49d1a53af24cd9f5ff51b1a3d742050b473bba8b5a0b3f58fc8']
+  ['9x_staff_jurisdiction', 'd188c7d3b21aa49d1a53af24cd9f5ff51b1a3d742050b473bba8b5a0b3f58fc8'],
+  ['9y_standard_incident_photo', '8cf0eeab4add46d525607bda6c126d3ed0fe73feb7064906edba99ad4c9e7582'],
+  ['9z_legacy_assistance_history', '7c7a7f980eb1687f962791620b913208f948038dcf384b7954ac0ec9a04664e9'],
+  ['9zz_android_fcm', '3aeec680d9229c05f20ca96a87cf171d5c94767738d47df1a7775d9966502610'],
+  ['9zzz_phase5_assessments', '72fe59d2565448cf77cf7238ed7ea7fe9d8943faf0c42b1b1f81bef33eff3ac1'],
+  ['9zzzz_sos_dispatch', 'cec19a8d87ed5c03d724f5626239277f9ab82f826b663d04d3448500c9589a34'],
+  ['9zzzzz_localized_weather', '3c32ba97b4473f1d019a8098463d5fcf76ee675eb9e8e9c1c19ed0c26631339d'],
+  ['9zzzzzz_assigned_route_history', '36c0bf107f78c178460eea9293dd2d051f6805ae3a31d86feb4951675f5c56c5'],
+  ['9zzzzzzz_community_penalty_workflow', '0d98949894c3a407667702bbcb042867ec996640b7bb70ae92d5cdd920dbc8e0'],
+  ['9zzzzzzzz_operational_community_scope', '3ad2ba01de9341e9fdb365d674520175dd4f7a74d87b188a999946adf71b921c'],
+  ['9zzzzzzzzz_operational_cases', '2465f3be0559515bcd2aadcef06d326623a9b161f59426a2c66c95e11afdbf21'],
+  ['9zzzzzzzzzz_case_settlement', '59db5c72525fd8faed3bdab3d85435a29ea2c7d22b9d0ebafe63db6e1296567e'],
+  ['9zzzzzzzzzzz_privileged_access', '0a07fead93475ff8bc6371719b5a9d5e9712f5edb0837a29329f176dcb68ef7e'],
+  ['9zzzzzzzzzzzz_notice_destinations', '42bc767e76cb52b10346bbce63684cbf1a4a8c38d3b066cebc275bec29e4b93f'],
+  ['9zzzzzzzzzzzzz_governed_analytics', '8fdef047fcdef6e7384ccd34d21d18f2a031896e7618889dd3c9739aadd853d0'],
+  ['9zzzzzzzzzzzzzz_community_polls', 'c9c37710fb22cffefa6a25a597014f23d0ed26398f5a3cab0c422eae23d1b470'],
+  ['9zzzzzzzzzzzzzzz_operational_relief', 'c49fead4708ffd622b15cdbe2b14f9c4b567df164b9d3032299643c3feb42133'],
+  ['9zzzzzzzzzzzzzzzz_analytics_retention', '95cab6d9628d79f35aa847d8bd261fe354f6f821ff1d8568cc663f1739883d52'],
+  ['9zzzzzzzzzzzzzzzzz_privileged_activity_scope', '8f74399a58ebb26670d5449b12551d6afde4d877ffac27fcb61b0cb85d1f2262'],
+  ['9zzzzzzzzzzzzzzzzzz_citizen_profile_photo', 'b0d6895861c95562fa0885822844283f369e4c7a7f71b928e2bb34576fb69013']
 ] as const;
 
 const requiredColumns = {
@@ -218,6 +237,61 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
   }
 
   const jurisdictionSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9x_staff_jurisdiction')];
+  const incidentPhotoSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9y_standard_incident_photo')];
+  const assistanceHistorySchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9z_legacy_assistance_history')];
+  const androidFcmSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zz_android_fcm')];
+  const phase5Schema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzz_phase5_assessments')];
+  const dispatchSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzz_sos_dispatch')];
+  const localizedWeatherSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzz_localized_weather')];
+  const routeHistorySchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzz_assigned_route_history')];
+  const communityPenaltySchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzz_community_penalty_workflow')];
+  const operationalCommunitySchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzz_operational_community_scope')];
+  const operationalCaseSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzz_operational_cases')];
+  const caseSettlementSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzzz_case_settlement')];
+  const privilegedSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzzzz_privileged_access')];
+  const noticeDestinationsSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzzzzz_notice_destinations')];
+  const analyticsSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzzzzzz_governed_analytics')];
+  const pollsSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzzzzzzz_community_polls')];
+  const reliefSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzzzzzzzz_operational_relief')];
+  const analyticsRetentionSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzzzzzzzzz_analytics_retention')];
+  const privilegedActivitySchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzzzzzzzzzz_privileged_activity_scope')];
+  const profilePhotoSchema = appliedAdditions[additiveMigrations.findIndex(([name]) => name === '9zzzzzzzzzzzzzzzzzz_citizen_profile_photo')];
+  if (profilePhotoSchema && !privilegedActivitySchema) return false;
+  if ((privilegedActivitySchema && !analyticsRetentionSchema) ||
+      ((process.env.NODE_ENV === 'production' || process.env.STAFF_MFA_ENFORCED === 'true') && !privilegedActivitySchema)) return false;
+  if ((analyticsRetentionSchema && !reliefSchema) || (process.env.RESQ_ANALYTICS_POLICY && !analyticsRetentionSchema)) return false;
+  if ((reliefSchema && !pollsSchema) || (process.env.RESQ_RELIEF_POLICY && !reliefSchema)) return false;
+  if ((analyticsSchema && !noticeDestinationsSchema) || (process.env.RESQ_ANALYTICS_POLICY && !analyticsSchema)
+    || (pollsSchema && !analyticsSchema) || (process.env.RESQ_POLLS_KEY && !pollsSchema)) return false;
+  if ((noticeDestinationsSchema && !privilegedSchema) ||
+      ((process.env.NODE_ENV === 'production' || process.env.COMMUNICATION_ENABLED === 'true' ||
+        process.env.RESQ_COMMUNITY_ENABLED === 'true') && !noticeDestinationsSchema)) return false;
+  if ((privilegedSchema && !caseSettlementSchema) ||
+      ((process.env.NODE_ENV === 'production' || process.env.STAFF_MFA_ENFORCED === 'true') &&
+        (!privilegedSchema || !/^[a-f0-9]{64}$/i.test(process.env.STAFF_MFA_KEY ?? '') ||
+          process.env.STAFF_MFA_KEY?.toLowerCase() === process.env.JWT_SECRET?.toLowerCase()))) return false;
+  if ((caseSettlementSchema && !operationalCaseSchema) ||
+      (process.env.RESQ_CASE_SETTLEMENT_SOURCE && !caseSettlementSchema)) return false;
+  if ((operationalCaseSchema && !operationalCommunitySchema) ||
+      (process.env.RESQ_CASE_POLICY && !operationalCaseSchema)) return false;
+  if ((operationalCommunitySchema && !communityPenaltySchema) ||
+      (process.env.RESQ_COMMUNITY_ENABLED === 'true' && !operationalCommunitySchema)) return false;
+  if ((communityPenaltySchema && !routeHistorySchema) || (routeHistorySchema && !localizedWeatherSchema) ||
+      ((process.env.RESQ_GROUND_PENALTY_EXERCISE === 'true' || process.env.RESQ_COMMUNITY_EXERCISE_RADIUS_KM) && !communityPenaltySchema)) return false;
+  if ((localizedWeatherSchema && !dispatchSchema) ||
+      (process.env.RESQ_LOCALIZED_WEATHER === 'true' && !localizedWeatherSchema)) return false;
+  if ((dispatchSchema && !phase5Schema) || (process.env.NODE_ENV === 'production' && !dispatchSchema)) return false;
+  if ((phase5Schema && !androidFcmSchema) ||
+      (!phase5Schema && (process.env.RESQ_PHASE5_MODEL3 === 'true' || process.env.RESQ_PHASE5_AREA === 'true' ||
+        process.env.EMERGENCY_TRIAGE_ENABLED === 'true' || process.env.COMMUNICATION_ENABLED === 'true' ||
+        process.env.NODE_ENV === 'production' || process.env.RESQ_LOCAL_DEMO === 'true'))) return false;
+  if ((androidFcmSchema && !assistanceHistorySchema) || (process.env.ANDROID_FCM_ENABLED === 'true' && !androidFcmSchema)) return false;
+  if ((assistanceHistorySchema && !incidentPhotoSchema) ||
+      (!assistanceHistorySchema && (process.env.NODE_ENV === 'production' || process.env.RESQ_LOCAL_DEMO === 'true'))) return false;
+  if ((!jurisdictionSchema && incidentPhotoSchema) ||
+      (!incidentPhotoSchema && (process.env.NODE_ENV === 'production' || process.env.RESQ_LOCAL_DEMO === 'true'))) {
+    return false;
+  }
   if ((process.env.NODE_ENV === 'production' || process.env.STAFF_JURISDICTION_STAGING === 'true') && !jurisdictionSchema) {
     return false;
   }
@@ -230,11 +304,45 @@ async function inspectDatabase(db: Prisma.TransactionClient, requireA4: boolean)
     JOIN INFORMATION_SCHEMA.TABLES t
       ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME
     WHERE c.TABLE_SCHEMA = DATABASE() AND t.TABLE_TYPE = 'BASE TABLE'
-      AND c.TABLE_NAME IN ('users', 'incident_reports', 'incident_status_history',
-        'user_credentials', 'email_verification_challenges', 'auth_abuse_buckets',
-        'auth_sessions', 'community_rewards', 'citizen_activations', 'citizen_password_recovery', 'citizen_refresh_tokens', 'area_risk_exercises', 'missing_person_exercises', 'missing_person_exercise_events', 'relief_exercise_stock', 'relief_exercise_cases', 'relief_exercise_events','case_delegations','case_documents','case_custody_events','ground_reports','ground_report_photos','ground_report_reviews')
+      AND c.TABLE_NAME IN ('users', 'citizen_profile_photos', 'incident_reports', 'incident_status_history', 'incident_photos', 'assistance_offer_events',
+        'user_credentials', 'email_verification_challenges', 'auth_abuse_buckets', 'operational_case_settlements',
+        'privileged_access', 'privileged_access_events', 'communication_events', 'analytics_access', 'analytics_retention_runs',
+        'community_polls', 'community_poll_votes', 'community_poll_enrollments', 'community_poll_changes',
+        'operational_relief_records', 'operational_relief_stock', 'operational_relief_events', 'operational_relief_stock_events',
+        'auth_sessions', 'community_rewards', 'citizen_activations', 'citizen_password_recovery', 'citizen_refresh_tokens', 'area_risk_exercises', 'missing_person_exercises', 'missing_person_exercise_events', 'relief_exercise_stock', 'relief_exercise_cases', 'relief_exercise_events','case_delegations','case_documents','case_custody_events','area_intelligence_assessments','rescue_team_readiness','emergency_triage_runs','ground_reports','ground_report_photos','ground_report_reviews','localized_weather_assessments')
   `;
   const columnsByName = new Map(columns.map(column => [`${column.tableName}.${column.columnName}`, column]));
+  if (profilePhotoSchema && (columnsByName.get('citizen_profile_photos.userId')?.dataType !== 'varchar' ||
+    columnsByName.get('citizen_profile_photos.jpeg')?.dataType !== 'mediumblob')) return false;
+  if (privilegedActivitySchema && !columnsByName.has('privileged_access_events.jurisdictionKey')) return false;
+  if (analyticsRetentionSchema && (!columnsByName.has('analytics_access.expiresAt') ||
+    columnsByName.get('analytics_retention_runs.lastPurgedAt')?.nullable !== 'NO')) return false;
+  if (reliefSchema && ['operational_relief_stock.available', 'operational_relief_records.revision',
+    'operational_relief_events.status', 'operational_relief_stock_events.delta']
+    .some(field => columnsByName.get(field)?.nullable !== 'NO')) return false;
+  if (analyticsSchema && ['analytics_access.actorId', 'analytics_access.periodStart', 'analytics_access.action']
+    .some(field => columnsByName.get(field)?.nullable !== 'NO')) return false;
+  if (pollsSchema && ['community_polls.status', 'community_poll_votes.voterToken',
+    'community_poll_enrollments.consentedAt', 'community_poll_changes.revision']
+    .some(field => columnsByName.get(field)?.nullable !== 'NO')) return false;
+  if (noticeDestinationsSchema && ['communication_events.destinationKind', 'communication_events.destinationId']
+    .some(field => !columnsByName.has(field))) return false;
+  if (privilegedSchema && ['auth_sessions.mfaVerifiedAt', 'privileged_access.factor', 'privileged_access.invitationDigest',
+    'privileged_access.lastStep', 'privileged_access_events.action'].some(field => columnsByName.get(field)?.engine !== 'InnoDB')) return false;
+  if (caseSettlementSchema && ['caseId', 'source', 'eventId', 'reference', 'digest', 'amountMinor', 'currency', 'settledAt', 'receivedAt']
+    .some(field => columnsByName.get(`operational_case_settlements.${field}`)?.nullable !== 'NO')) return false;
+  if (localizedWeatherSchema && ['leaseToken', 'evidenceKey', 'result', 'evidence']
+    .some(field => columnsByName.get(`localized_weather_assessments.${field}`)?.engine !== 'InnoDB')) return false;
+  if (phase5Schema && ['area_intelligence_assessments.leaseToken', 'area_intelligence_assessments.evidence',
+    'rescue_team_readiness.reportedAt', 'emergency_triage_runs.result']
+    .some(field => columnsByName.get(field)?.engine !== 'InnoDB')) return false;
+  if (assistanceHistorySchema && ['sequence', 'offerId', 'actorId', 'actorRole', 'status', 'createdAt']
+    .some(field => columnsByName.get(`assistance_offer_events.${field}`)?.nullable !== 'NO')) return false;
+  if (incidentPhotoSchema && (
+    columnsByName.get('incident_photos.sealedJpeg')?.dataType !== 'longblob' ||
+    ['incidentId', 'sourceSha256', 'derivativeSha256', 'receivedAt']
+      .some(field => columnsByName.get(`incident_photos.${field}`)?.nullable !== 'NO')
+  )) return false;
   const hasRequiredColumns = Object.entries(requiredColumns).every(([table, fields]) =>
     Object.entries(fields).every(([field, type]) => {
       const column = columnsByName.get(`${table}.${field}`);

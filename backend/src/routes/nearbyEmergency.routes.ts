@@ -1,3 +1,5 @@
+import { communityDeployment } from '../services/communityDeployment.js';
+import { queueNotice } from '../services/communication.service.js';
 import { incidentScope } from '../services/jurisdiction.service.js';
 import { Router } from 'express';
 import type { IncidentStatus, NearbyResponse, Prisma, PrismaClient } from '@prisma/client';
@@ -37,9 +39,11 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
   const auth = [optionalAuthenticate, requireAuth];
   const citizen = [...auth, authorize('CITIZEN')];
 
-  router.use(['/nearby', '/incident-volunteers'], (_req, res, next) => {
+  router.use(['/nearby', '/incident-volunteers'], (req, res, next) => {
     res.set('Cache-Control', 'no-store');
-    if (!nearbyEnabled()) return next(new ServiceUnavailableError('Nearby emergency inbox is unavailable.'));
+    const communityPosition = !!communityDeployment() && req.baseUrl.endsWith('/nearby') &&
+      req.method === 'POST' && ['/position', '/position/clear'].includes(req.path);
+    if (!nearbyEnabled() && !communityPosition) return next(new ServiceUnavailableError('Nearby emergency inbox is unavailable.'));
     next();
   });
 
@@ -70,14 +74,16 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
     res.status(204).end();
   });
 
-  router.get('/nearby/inbox', ...citizen, async (req, res) => {
+  router.get(['/nearby/inbox', '/nearby/inbox/:id'], ...citizen, async (req, res) => {
+    const id = req.params.id === undefined ? undefined : parse(uuid, req.params.id);
     const now = new Date();
     const rows = await db().nearbyNotification.findMany({
-      where: { recipientId: req.user!.id, incidentId: { not:null } },
+      where: { id, recipientId: req.user!.id, incidentId: { not:null } },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      take: 100,
+      take: id ? 1 : 100,
       select: {
-        id: true, distanceBand: true, createdAt: true, openedAt: true, response: true, attempts:{select:{state:true}},
+        id: true, distanceBand: true, createdAt: true, openedAt: true, acknowledgedAt: true, response: true,
+        attempts: { select: { state: true, acceptedAt: true, deliveredAt: true, tries: true, binding: { select: { android: true } } } },
         event: { select: {
           expiresAt: true, incident: {
             select: { incidentType: true, reportKind: true, severity: true, status: true, verificationStatus: true }
@@ -94,10 +100,27 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
       active: event.expiresAt > now && !closed(event.incident.status),
       expiresAt: event.expiresAt,
       channel: 'IN_APP',
-      pushState: attempts.length ? 'EXERCISE_ATTEMPTS_RECORDED' : 'UNAVAILABLE',
-      exerciseAttemptStates: attempts.map(attempt => attempt.state)
+      pushState: attempts.some(attempt => attempt.binding.android) ? 'ANDROID_ATTEMPTS_RECORDED'
+        : attempts.length ? 'EXERCISE_ATTEMPTS_RECORDED' : 'UNAVAILABLE',
+      exerciseAttemptStates: attempts.filter(attempt => !attempt.binding.android).map(attempt => attempt.state),
+      androidAttempts: attempts.filter(attempt => attempt.binding.android).map(({ binding: _binding, ...attempt }) => attempt)
     }]);
-    res.json({ success: true, data: { items }, requestId: res.locals.requestId });
+    if (id && !items.length) throw new NotFoundError('Notification was not found.');
+    res.json({ success: true, data: id ? items[0] : { items }, requestId: res.locals.requestId });
+  });
+
+  router.patch('/nearby/inbox/:id/acknowledge', ...citizen, async (req, res) => {
+    const id = parse(uuid, req.params.id);
+    const recipientId = req.user!.id;
+    const now = new Date();
+    const where = { id, recipientId, incidentId: { not: null } };
+    await db().nearbyNotification.updateMany({ where: { ...where, openedAt: { not: null }, acknowledgedAt: null,
+      event: { expiresAt: { gt: now }, incident: { status: { notIn: [...closedIncidentStates] } } } },
+    data: { acknowledgedAt: now } });
+    const row = await db().nearbyNotification.findFirst({ where, select: { acknowledgedAt: true } });
+    if (!row) throw new NotFoundError('Notification was not found.');
+    if (!row.acknowledgedAt) throw new ConflictError('Open an active notification before acknowledging it.');
+    res.json({ success: true, data: row, requestId: res.locals.requestId });
   });
 
   router.patch('/nearby/inbox/:id/open', ...citizen, async (req, res) => {
@@ -118,8 +141,8 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
         where: { id, recipientId }, include: { event: { select: { expiresAt: true } } }
       });
       if (!own?.event || !own.incidentId) throw new NotFoundError('Notification was not found.');
-      const [incident] = await tx.$queryRaw<{ status: IncidentStatus }[]>`
-        SELECT status FROM incident_reports WHERE id = ${own.incidentId} FOR UPDATE
+      const [incident] = await tx.$queryRaw<{ status: IncidentStatus; reporterId: string | null }[]>`
+        SELECT status, reporterId FROM incident_reports WHERE id = ${own.incidentId} FOR UPDATE
       `;
       const now = new Date();
       if (own.response === response) return { response, respondedAt: own.respondedAt };
@@ -133,7 +156,14 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
         where: { id, recipientId, response: own.response }, data: { response, respondedAt: now }
       });
       if (saved.count !== 1) throw new ConflictError('The response changed. Refresh and try again.');
-      await tx.nearbyResponseChange.create({ data: { notificationId: id, response } });
+      const change = await tx.nearbyResponseChange.create({ data: { notificationId: id, response } });
+      if (response === 'OFFERED' || response === 'WITHDRAWN') {
+        const kind = response === 'OFFERED' ? 'NEARBY_HELP_OFFERED' : 'NEARBY_HELP_WITHDRAWN';
+        await queueNotice(tx, change.id, kind, { admin: true }, 2, undefined, own.incidentId);
+        if (incident.reporterId) {
+          await queueNotice(tx, change.id, kind, { owner: incident.reporterId }, 2, undefined, own.incidentId);
+        }
+      }
       return { response, respondedAt: now };
     });
     res.json({ success: true, data: result, requestId: res.locals.requestId });
@@ -149,7 +179,8 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
         status: true,
         nearbyEvent: { select: {
           createdAt: true, processedAt: true, expiresAt: true,
-          recipients: { select: { id: true, response: true, respondedAt: true, openedAt: true, _count:{select:{attempts:true}} } }
+          recipients: { select: { id: true, response: true, respondedAt: true, openedAt: true, acknowledgedAt: true,
+            attempts: { select: { binding: { select: { android: true } } } } } }
         } }
       }
     });
@@ -164,8 +195,10 @@ export function createNearbyEmergencyRouter(prisma?: PrismaClient) {
       active, items, queuedAt: event?.createdAt ?? null,
       processedAt: event?.processedAt ?? null,
       inboxEntries: event?.recipients.length ?? 0,
+      recipientAcknowledgements: event?.recipients.filter(row => row.acknowledgedAt != null).length ?? 0,
       recipientOpens: event?.recipients.filter(row => row.openedAt != null).length ?? 0,
-      pushState: event?.recipients.some(row => row._count.attempts > 0) ? 'EXERCISE_ATTEMPTS_RECORDED' : 'UNAVAILABLE'
+      pushState: event?.recipients.some(row => row.attempts.some(attempt => attempt.binding.android)) ? 'ANDROID_ATTEMPTS_RECORDED'
+        : event?.recipients.some(row => row.attempts.length > 0) ? 'EXERCISE_ATTEMPTS_RECORDED' : 'UNAVAILABLE'
     }, requestId: res.locals.requestId });
   });
 

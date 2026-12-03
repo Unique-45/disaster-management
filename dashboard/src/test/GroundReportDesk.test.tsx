@@ -81,3 +81,23 @@ it('shows an eligible but disabled policy without offering credit', async () => 
   expect(screen.getByText(/Human review eligibility · eligible/)).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Authorize five points'})).toBeNull();
 });
+
+it('submits independent appeal disposition through the scoped penalty action', async () => {
+  const { default: GroundPenaltyReview } = await import('../components/GroundPenaltyReview');
+  const client = vi.mocked(request);
+  client.mockClear();
+  const path = '/v1/operations/ground-reports/finding/penalty';
+  const base = { policyActive: true, revision: 2, case: { id: 'penalty-case', status: 'APPEALED', points: 7,
+    evidenceRef: 'Review 2', noticeReason: 'Independent finding', policy: { version: 'fixture' }, events: [], entries: [] } };
+  client.mockResolvedValueOnce({ isMock: false, data: base });
+  client.mockResolvedValueOnce({ isMock: false, data: { ...base, case: { ...base.case, status: 'OVERTURNED' } } });
+  render(<GroundPenaltyReview reportId="finding" />);
+  await screen.findByText(/Proposed deduction 7 points/);
+  fireEvent.change(screen.getByLabelText('Case action'), { target: { value: 'OVERTURN' } });
+  fireEvent.change(screen.getByLabelText('Decision reason'), { target: { value: 'Independent evidence supports the appeal.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Record penalty action' }));
+  await screen.findByText(/overturned · Proposed deduction/);
+  expect(client).toHaveBeenLastCalledWith(path, { method: 'POST', body: JSON.stringify({
+    action: 'OVERTURN', reason: 'Independent evidence supports the appeal.'
+  }) });
+});

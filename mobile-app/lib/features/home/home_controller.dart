@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../data/repositories/alert_repository.dart';
+import '../../data/remote/api_client.dart';
 import '../../data/remote/remote_emergency_repository.dart';
 import '../../data/repositories/emergency_repository.dart';
 import '../../models/app_alert.dart';
@@ -14,11 +15,31 @@ import '../../models/location_snapshot.dart';
 import '../../models/sync_state.dart';
 import '../../services/location_service.dart';
 
+typedef SosAreaWarning = ({
+  String title,
+  String source,
+  DateTime expires,
+  EmergencyType type,
+  Severity severity,
+});
+
+class QuickSosPreparation {
+  QuickSosPreparation(this.armedAt);
+
+  final DateTime armedAt;
+  LocationSnapshot? location;
+  SosAreaWarning? warning;
+  String? weather;
+}
+
 class HomeController extends ChangeNotifier {
   final EmergencyRepository _emergencyRepo;
   final AlertRepository _alertRepo;
+  final bool loadLegacyAlerts;
   final LocationService? _locationService;
+  final ApiClient? _apiClient;
   final _uuid = const Uuid();
+  final Duration Function() Function()? _sosClock;
 
   ConnectivityStatus _connectivity = ConnectivityStatus.online;
   List<EmergencyReport> _recentIncidents = [];
@@ -39,10 +60,15 @@ class HomeController extends ChangeNotifier {
   HomeController({
     required EmergencyRepository emergencyRepository,
     required AlertRepository alertRepository,
+    this.loadLegacyAlerts = true,
     LocationService? locationService,
+    ApiClient? apiClient,
+    Duration Function() Function()? sosClock,
   }) : _emergencyRepo = emergencyRepository,
        _alertRepo = alertRepository,
-       _locationService = locationService {
+       _locationService = locationService,
+       _apiClient = apiClient,
+       _sosClock = sosClock {
     _connectivity = _emergencyRepo.isOnline
         ? ConnectivityStatus.online
         : ConnectivityStatus.offline;
@@ -101,11 +127,11 @@ class HomeController extends ChangeNotifier {
       final incidents = await _emergencyRepo.getNearbyIncidents();
 
       _recentIncidents = incidents.take(3).toList();
-
     } catch (e) {
       _errorMessage = 'Could not refresh dashboard data.';
     }
     try {
+      if (!loadLegacyAlerts) return;
       final alerts = await _alertRepo.getAlerts();
       alertError = alerts.any((alert) => alert.cachedFeed)
           ? 'The alert source could not be refreshed. Open Alerts to see saved information.'
@@ -138,7 +164,14 @@ class HomeController extends ChangeNotifier {
     }
   }
 
-  Future<LocationSnapshot?> prepareQuickSosLocation() async {
+  Duration Function() startSosElapsed() {
+    final factory = _sosClock;
+    if (factory != null) return factory();
+    final clock = Stopwatch()..start();
+    return () => clock.elapsed;
+  }
+
+  Future<LocationSnapshot?> _prepareQuickSosLocation() async {
     final service = _locationService;
     try {
       if (service == null ||
@@ -153,12 +186,141 @@ class HomeController extends ChangeNotifier {
     }
   }
 
-  /// Submits Quick SOS after the confirmation action.
-  /// Uses prepared location and attributable context without opening the form.
-  /// Prevents concurrent/duplicate submissions.
+  QuickSosPreparation prepareQuickSos(
+    DateTime armedAt,
+    bool Function() isArmed,
+  ) {
+    final result = QuickSosPreparation(armedAt);
+    unawaited(_prepareSosContext(result, isArmed));
+    return result;
+  }
+
+  Future<void> _prepareSosContext(
+    QuickSosPreparation result,
+    bool Function() isArmed,
+  ) async {
+    final fix = await _prepareQuickSosLocation();
+    if (_disposed ||
+        !isArmed() ||
+        fix == null ||
+        !fix.isCurrent ||
+        fix.source != LocationSource.gps ||
+        !fix.latitude.isFinite ||
+        !fix.longitude.isFinite ||
+        fix.latitude.abs() > 90 ||
+        fix.longitude.abs() > 180 ||
+        (fix.accuracyMeters != null &&
+            (!fix.accuracyMeters!.isFinite || fix.accuracyMeters! < 0))) {
+      return;
+    }
+    final age = DateTime.now().difference(fix.capturedAt);
+    if (age.isNegative || age > const Duration(minutes: 5)) return;
+    result.location = fix;
+    final api = _apiClient;
+    if (api == null || api.authToken == null || !_emergencyRepo.isOnline) {
+      return;
+    }
+    final position = {'latitude': fix.latitude, 'longitude': fix.longitude};
+    await Future.wait([
+      _loadSosAreaWarning(api, position).then((warning) {
+        if (isArmed() && !_disposed) result.warning = warning;
+      }),
+      _loadSosWeather(api, position).then((weather) {
+        if (isArmed() && !_disposed) result.weather = weather;
+      }),
+    ]);
+  }
+
+  Future<SosAreaWarning?> _loadSosAreaWarning(
+    ApiClient api,
+    Map<String, double> position,
+  ) async {
+    try {
+      final response = await api.post(
+        '/api/v1/disaster-alerts/feed',
+        body: position,
+      );
+      final data = response['data'];
+      if (response['success'] != true || data is! Map || data['items'] is! List) {
+        return null;
+      }
+      final now = DateTime.now();
+      for (final item in (data['items'] as List).whereType<Map>()) {
+        final expires = DateTime.tryParse(item['expiresAt']?.toString() ?? '');
+        final issued = DateTime.tryParse(item['publishedAt']?.toString() ?? '');
+        final title = item['title'];
+        final source = item['source'];
+        if (item['sourceKind'] == 'PLATFORM_AUTHORITY' &&
+            item['status'] == 'PUBLISHED' &&
+            expires != null &&
+            expires.isAfter(now) &&
+            issued != null &&
+            !issued.isAfter(now) &&
+            title is String &&
+            title.isNotEmpty &&
+            title.length <= 140 &&
+            source is String &&
+            source.isNotEmpty &&
+            source.length <= 80) {
+          return (
+            title: title,
+            source: source,
+            expires: expires,
+            type: EmergencyType.fromString(item['type']?.toString()),
+            severity: Severity.fromString(item['severity']?.toString()),
+          );
+        }
+      }
+    } catch (_) {
+      // Optional context is unavailable. Confirmation can still submit immediately.
+    }
+    return null;
+  }
+
+  Future<String?> _loadSosWeather(
+    ApiClient api,
+    Map<String, double> position,
+  ) async {
+    try {
+      final response = await api.post(
+        '/api/v1/weather/current',
+        body: {
+          for (final entry in position.entries)
+            entry.key: double.parse(entry.value.toStringAsFixed(2)),
+        },
+      );
+      final data = response['data'];
+      if (response['success'] != true ||
+          data is! Map ||
+          data['state'] != 'CURRENT' ||
+          data['source'] != 'Open-Meteo' ||
+          data['current'] is! Map) {
+        return null;
+      }
+      final sample = data['current'] as Map;
+      final validAt = DateTime.tryParse(sample['validAt']?.toString() ?? '');
+      final temperature = sample['temperatureC'];
+      final wind = sample['windKmh'];
+      if (validAt == null ||
+          validAt.isAfter(DateTime.now().add(const Duration(minutes: 5)))) {
+        return null;
+      }
+      final measurements = [
+        if (temperature is num && temperature.isFinite)
+          '${temperature.toStringAsFixed(1)} °C',
+        if (wind is num && wind.isFinite)
+          'wind ${wind.toStringAsFixed(0)} km/h',
+      ];
+      if (measurements.isEmpty) return null;
+      return 'Open-Meteo near the prepared location at ${validAt.toUtc().toIso8601String()}: ${measurements.join(', ')}';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Confirmation uses only context that has already arrived and never waits on providers.
   Future<EmergencyReport?> triggerQuickSos({
-    LocationSnapshot? preparedLocation,
-    DateTime? armedAt,
+    QuickSosPreparation? prepared,
   }) async {
     if (_isSubmittingQuickSos) return null;
     _isSubmittingQuickSos = true;
@@ -166,29 +328,13 @@ class HomeController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final location = preparedLocation;
-      // 2. Identify contextual disaster alerts without making assumptions
-      String? contextAlert;
-      EmergencyType contextType = EmergencyType.other;
-      if (_activeAlerts.isNotEmpty &&
-          _activeAlerts.first.sourceType.isOfficial &&
-          _activeAlerts.first.sourceName != null) {
-        final top = _activeAlerts.first;
-        contextAlert = '${top.title} [Source: ${top.sourceName}]';
-        final titleLower = top.title.toLowerCase();
-        if (titleLower.contains('flood') || titleLower.contains('rain')) {
-          contextType = EmergencyType.flood;
-        } else if (titleLower.contains('fire')) {
-          contextType = EmergencyType.fire;
-        } else if (titleLower.contains('quake')) {
-          contextType = EmergencyType.earthquake;
-        } else if (titleLower.contains('weather') ||
-            titleLower.contains('storm') ||
-            titleLower.contains('wind')) {
-          contextType = EmergencyType.severeWeather;
-        }
-      }
-
+      final location = prepared?.location;
+      final candidate = prepared?.warning;
+      final warning =
+          candidate != null && candidate.expires.isAfter(DateTime.now())
+          ? candidate
+          : null;
+      final weather = prepared?.weather;
       // 3. Construct description keeping facts, alerts, and inferences separate
       final descBuffer = StringBuffer(
         'QUICK SOS DISTRESS REPORT\n'
@@ -198,8 +344,7 @@ class HomeController extends ChangeNotifier {
       if (location != null) {
         descBuffer.writeln(
           '\n• Location (${location.source.label}): '
-          '${location.latitude.toStringAsFixed(4)}, ${location.longitude.toStringAsFixed(4)} '
-          '(Captured ${location.ageDescription})',
+          'Captured ${location.ageDescription}. Refer to protected report location fields.',
         );
       } else {
         descBuffer.writeln(
@@ -207,19 +352,23 @@ class HomeController extends ChangeNotifier {
         );
       }
 
-      if (contextAlert != null) {
-        descBuffer.writeln('• Contextual Area Warning: $contextAlert');
+      if (warning != null) {
+        descBuffer.writeln(
+          '• Advisory area warning: ${warning.title} [${warning.source}]. '
+          'Suggested category: ${warning.type.label}. Advisory severity: ${warning.severity.label}.',
+        );
       }
+      if (weather != null) descBuffer.writeln('• Advisory weather: $weather');
 
       final now = DateTime.now();
       final quickReport = EmergencyReport(
         clientReportId: _uuid.v4(),
         isQuickSos: true,
-        type: contextType,
-        severity: Severity.critical,
+        type: warning?.type ?? EmergencyType.other,
+        severity: Severity.unknown,
         description: descBuffer.toString().trim(),
         location: location,
-        createdAt: armedAt ?? now,
+        createdAt: prepared?.armedAt ?? now,
         updatedAt: now,
         syncState: SyncState.localOnly,
         verificationStatus: VerificationStatus.unverified,
@@ -228,19 +377,25 @@ class HomeController extends ChangeNotifier {
 
       final result = await _emergencyRepo.createReport(quickReport);
       _lastQuickSosReport = result;
+      _pendingSyncCount = _emergencyRepo.currentPendingSyncCount;
 
-      if (result.syncState == SyncState.serverAcknowledged) {
-        _quickSosMessage =
-            '⚡ Quick SOS received by server. Incident ID: ${result.incidentId ?? "Pending"}';
-      } else if (result.syncState == SyncState.failedPermanently) {
-        _quickSosMessage =
-            'The server rejected Quick SOS. Review it in My Reports.';
-      } else {
-        _quickSosMessage =
-            '⚡ Quick SOS saved on this device (offline queue). Will sync when reconnected.';
-      }
+      final repository = _emergencyRepo;
+      _quickSosMessage = switch (result.syncState) {
+        SyncState.serverAcknowledged when repository is RemoteEmergencyRepository && result.incidentId != null =>
+          'Quick SOS received by server. Incident ID: ${result.incidentId}',
+        SyncState.failedPermanently =>
+          'The server rejected Quick SOS. Review it in My Reports.',
+        SyncState.pending || SyncState.retryRequired || SyncState.localOnly
+            when repository is RemoteEmergencyRepository &&
+                repository.hasLocalQueue =>
+          '${result.lastErrorCode == 'OFFLINE_QUEUED' ? 'Report was not delivered.' : 'Server delivery is unconfirmed.'} '
+          'Saved on this device, pending retry.',
+        _ => repository is RemoteEmergencyRepository
+          ? 'Quick SOS server delivery is unconfirmed.'
+          : 'Simulation only. No Quick SOS was sent to a server.',
+      };
 
-      await loadDashboard();
+      unawaited(loadDashboard());
       return result;
     } catch (e) {
       _quickSosMessage = e is AppException

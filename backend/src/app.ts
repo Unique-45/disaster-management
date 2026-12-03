@@ -1,3 +1,6 @@
+import { communityEnabled } from './services/communityDeployment.js';
+import { createLocalizedWeatherRouter } from './routes/localizedWeather.routes.js';
+import { createRelayRouter } from './routes/relay.routes.js';
 import { communicationRouter } from './routes/communication.routes.js';
 import { allowedCitizenOrigin } from './middleware/citizenWebOrigin.js';
 import express from 'express';
@@ -15,6 +18,13 @@ import { createIncidentsRouter, incidentsRouter } from './routes/incidents.route
 import { createRoadClosureRouter, roadClosureRouter } from './routes/roadClosure.routes.js';
 import { createAssistanceRouter, assistanceRouter } from './routes/assistance.routes.js';
 import { createRescueAssignmentRouter, rescueAssignmentRouter } from './routes/rescueAssignment.routes.js';
+import { operationalCasesRouter } from './routes/operationalCases.routes.js';
+import { caseSettlementRouter } from './routes/caseSettlement.routes.js';
+import { privilegedAccessRouter } from './routes/privilegedAccess.routes.js';
+import { learningRouter } from './routes/learning.routes.js';
+import { analyticsRouter } from './routes/analytics.routes.js';
+import { pollsRouter } from './routes/polls.routes.js';
+import { operationalReliefRouter } from './routes/operationalRelief.routes.js';
 import { createReliefExercisesRouter } from './routes/reliefExercises.routes.js';
 import { createMissingPersonExercisesRouter } from './routes/missingPersonExercises.routes.js';
 import { createOperationsRouter } from './routes/operations.routes.js';
@@ -31,7 +41,7 @@ import { createRoutingRouter, routingRouter } from './routes/routing.routes.js';
 
 import { IncidentService } from './services/incident.service.js';
 import type { RoadClosureService } from './services/roadClosure.service.js';
-import type { AssistanceService } from './services/assistance.service.js';
+import { AssistanceService } from './services/assistance.service.js';
 import { RescueAssignmentService } from './services/rescueAssignment.service.js';
 import { SyncService } from './services/sync.service.js';
 import { WeatherService } from './services/weather.service.js';
@@ -54,8 +64,14 @@ export interface AppOptions {
 
 export function createApp(options?: AppOptions) {
   const app = express();
+  app.disable('x-powered-by');
 
   app.use(requestId);
+  app.use((_req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
   app.use((req, res, next) => {
     const origin = req.get('Origin');
     res.vary('Origin');
@@ -70,9 +86,15 @@ export function createApp(options?: AppOptions) {
   });
   const parseJson = express.json({ limit: '1mb' });
   const parseGroundJson = express.json({ limit: maximumGroundRequestBytes, inflate: false });
+  const parseSettlementJson = express.json({ limit: '8kb', inflate: false });
   app.use((req, res, next) => {
-    const groundUpload = req.method === 'POST' && /^\/api\/v1\/ground-reports\/?$/i.test(req.path);
-    (groundUpload ? parseGroundJson : parseJson)(req, res, next);
+    if (req.method === 'POST' && /^\/api\/v1\/ground-reports\/?$/i.test(req.path)) {
+      return parseGroundJson(req, res, next);
+    }
+    if (req.method === 'POST' && /^\/api\/v1\/case-settlement\/?$/i.test(req.path)) {
+      return parseSettlementJson(req, res, next);
+    }
+    return parseJson(req, res, next);
   });
 
   // API Routes
@@ -116,10 +138,18 @@ export function createApp(options?: AppOptions) {
     app.use('/api', authRouter);
   }
   app.use('/api/v1/auth', createVersionedAuthRouter(prismaClient, registration));
+  app.use('/api/v1/privileged-access', privilegedAccessRouter(prismaClient));
+  app.use('/api/v1/learning', learningRouter());
+  app.use('/api/v1/analytics', analyticsRouter(prismaClient));
+  app.use('/api/v1/polls', pollsRouter(prismaClient));
+  app.use('/api/v1/relief', operationalReliefRouter(prismaClient));
+  app.use('/api/v1/private-cases', operationalCasesRouter(prismaClient));
+  app.use('/api/v1/case-settlement', caseSettlementRouter(prismaClient));
   app.use('/api/v1/relief-exercises', createReliefExercisesRouter(prismaClient));
   app.use('/api/v1/missing-person-exercises', createMissingPersonExercisesRouter(prismaClient));
   app.use('/api/v1/notifications', communicationRouter(prismaClient));
   app.use('/api/v1/operations', createOperationsRouter(prismaClient));
+  app.use('/api/v1/relay', createRelayRouter(prismaClient, options?.incidentService));
 
   const incidents = options?.incidentService || prismaClient
     ? createIncidentsRouter(options?.incidentService ?? new IncidentService(prismaClient)) : incidentsRouter;
@@ -131,11 +161,10 @@ export function createApp(options?: AppOptions) {
     app.use('/api', roadClosureRouter);
   }
 
-  if (options?.assistanceService) {
-    app.use('/api', createAssistanceRouter(options.assistanceService));
-  } else {
-    app.use('/api', assistanceRouter);
-  }
+  const assistance = options?.assistanceService || prismaClient
+    ? createAssistanceRouter(options?.assistanceService ?? new AssistanceService(prismaClient))
+    : assistanceRouter;
+  app.use(['/api/v1', '/api'], assistance);
 
   const assignments = options?.rescueAssignmentService || prismaClient
     ? createRescueAssignmentRouter(options?.rescueAssignmentService ?? new RescueAssignmentService(prismaClient)) : rescueAssignmentRouter;
@@ -150,6 +179,7 @@ export function createApp(options?: AppOptions) {
   }
 
   app.use('/api/v1', createCurrentWeatherRouter(options?.forecastEnv));
+  app.use('/api/v1', createLocalizedWeatherRouter(prismaClient));
   app.use('/api/v1', createNearbyEmergencyRouter(prismaClient));
   app.use('/api/v1', createEmergencyIntelligenceRouter(prismaClient));
   app.use('/api/v1', createGroundReportsRouter(prismaClient));
@@ -171,7 +201,7 @@ export function createApp(options?: AppOptions) {
     app.use('/api', routingRouter);
   }
 
-  if (process.env.RESQ_LOCAL_DEMO === 'true' && process.env.NODE_ENV !== 'production') {
+  if (communityEnabled()) {
     app.use('/api/v1/community', createCommunityRouter(prismaClient));
   }
 

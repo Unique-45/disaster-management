@@ -1,14 +1,20 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart' hide MapController;
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/widgets/citizen_scaffold.dart';
+import '../profile/widgets/profile_bottom_nav.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_time_utils.dart';
-import '../../core/widgets/app_error_view.dart';
 import '../../core/widgets/freshness_badge.dart';
-import '../../core/widgets/loading_view.dart';
 import '../../models/route_result.dart';
 import '../../services/location_service.dart';
 import 'map_controller.dart';
+import '../weather/local_conditions.dart';
+import '../weather/local_conditions_cards.dart';
 
 class MapScreen extends StatelessWidget {
   const MapScreen({super.key});
@@ -16,9 +22,13 @@ class MapScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<MapController>();
+    final conditions = context.watch<LocalConditions?>();
 
-    return Scaffold(
-      appBar: AppBar(
+    return CitizenScaffold(
+      bottomNavigationBar: const CitizenNavigation(
+        current: CitizenDestination.map,
+      ),
+      appBar: CitizenAppBar(
         title: const Text('Hazard & Route Map'),
         actions: [
           IconButton(
@@ -26,10 +36,7 @@ class MapScreen extends StatelessWidget {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.refresh),
             tooltip: 'Refresh GPS location & route',
@@ -39,48 +46,53 @@ class MapScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: controller.isLoading
-          ? const LoadingView(message: 'Acquiring GPS fix and hazards...')
-          : controller.errorMessage != null
-          ? AppErrorView(
-              message: controller.errorMessage!,
-              onRetry: controller.loadMapData,
-            )
-          : Column(
+      body: Column(
+        children: [
+          if (controller.routesEnabled)
+            _buildRouteSafetyWarningBanner(controller.currentRoute),
+          _buildPermissionAlertBanner(context, controller),
+          Expanded(
+            child: ListView(
+              padding: CitizenScaffold.pageInsets,
               children: [
-                _buildRouteSafetyWarningBanner(controller.currentRoute),
-                _buildPermissionAlertBanner(context, controller),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.all(16),
-                    children: [
-                      // 1. Map Canvas Simulation / Overlay Info
-                      _buildMapVisualPlaceholder(context, controller),
-                      const SizedBox(height: 16),
-
-                      // 2. Active Route Card or GPS Notice
-                      if (!controller.routesEnabled)
-                        const Card(
-                          child: Padding(
-                            padding: EdgeInsets.all(16),
-                            child: Text(
-                              'Routing is unavailable in this demonstration.',
-                            ),
-                          ),
-                        )
-                      else if (controller.currentRoute != null)
-                        _buildRouteCard(controller.currentRoute!)
-                      else if (controller.isLocationUnavailable)
-                        _buildNoLocationRouteNotice(context, controller),
-                      const SizedBox(height: 16),
-
-                      // 3. Map Legend per README §5.6
-                      _buildLegendCard(),
-                    ],
+                if (conditions != null)
+                  _buildLiveMap(context, controller, conditions)
+                else
+                  _buildMapSummary(context, controller),
+                const SizedBox(height: 10),
+                if (controller.isLoading) const LinearProgressIndicator(),
+                if (controller.errorMessage case final error?)
+                  ListTile(
+                    leading: const Icon(Icons.info_outline),
+                    title: Text(error),
+                    trailing: TextButton(
+                      onPressed: controller.isLoading
+                          ? null
+                          : controller.loadMapData,
+                      child: const Text('Retry'),
+                    ),
                   ),
-                ),
+                if (!controller.routesEnabled)
+                  const Card(
+                    child: ListTile(
+                      leading: Icon(Icons.alt_route_outlined),
+                      title: Text('Report locations'),
+                      subtitle: Text(
+                        'Pins show locations from your own submissions. Authorized rescue teams receive routes through their assignments.',
+                      ),
+                    ),
+                  )
+                else if (controller.currentRoute != null)
+                  _buildRouteCard(controller.currentRoute!)
+                else if (controller.isLocationUnavailable)
+                  _buildNoLocationRouteNotice(context, controller),
+                if (conditions != null) const PublishedAlertsCard(),
+                if (controller.routesEnabled) _buildLegendCard(controller),
               ],
             ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -129,20 +141,28 @@ class MapScreen extends StatelessWidget {
         break;
       case LocationPermissionStatus.denied:
         icon = Icons.lock_outline;
-        message = 'Location permission is required to detect your coordinates.';
+        message = kIsWeb
+            ? 'Allow location in your browser’s site settings to show your position.'
+            : 'Location permission is required to detect your coordinates.';
         actionText = 'Grant Permission';
         onAction = controller.requestLocationPermission;
         break;
       case LocationPermissionStatus.permanentlyDenied:
         icon = Icons.settings;
-        message = 'Location permission permanently denied. Enable in Settings.';
-        actionText = 'App Settings';
-        onAction = controller.openAppSettings;
+        message = kIsWeb
+            ? 'Location is blocked. Allow it in your browser’s site settings.'
+            : 'Location permission permanently denied. Enable in Settings.';
+        actionText = kIsWeb ? 'Retry' : 'App Settings';
+        onAction = kIsWeb
+            ? controller.refreshLocation
+            : controller.openAppSettings;
         break;
       case LocationPermissionStatus.timeout:
         icon = Icons.timer_outlined;
         message =
-            'GPS satellite request timed out. Retrying may establish fix.';
+            kIsWeb
+            ? 'Browser location timed out. Try again when location is available.'
+            : 'GPS request timed out. Try again when location is available.';
         actionText = 'Retry Fix';
         onAction = controller.refreshLocation;
         break;
@@ -193,10 +213,134 @@ class MapScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildMapVisualPlaceholder(
+  Widget _buildLiveMap(
     BuildContext context,
     MapController controller,
+    LocalConditions conditions,
   ) {
+    final area = conditions.point;
+    final location = controller.userLocation;
+    final center = area != null
+        ? LatLng(area.latitude.clamp(-85.0, 85.0), area.longitude)
+        : location != null
+        ? LatLng(location.latitude.clamp(-85.0, 85.0), location.longitude)
+        : const LatLng(0, 0);
+    final route = controller.currentRoute;
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          SizedBox(
+            height: 320,
+            child: FlutterMap(
+              key: ValueKey(center),
+              options: MapOptions(
+                initialCenter: center,
+                initialZoom: area == null && location == null ? 2 : 12,
+                minZoom: 2,
+                maxZoom: 18,
+                interactionOptions: const InteractionOptions(
+                  flags: InteractiveFlag.all,
+                ),
+                backgroundColor: const Color(0xFFE6EDF6),
+              ),
+              children: [
+                TileLayer(
+                  urlTemplate: const String.fromEnvironment(
+                    'RESQ_MAP_TILE_URL',
+                    defaultValue:
+                        'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  ),
+                  userAgentPackageName: 'com.disastermanagement.mobile_app',
+                  panBuffer: 0,
+                ),
+                if (route?.status == RouteStatus.routeFound &&
+                    route!.geometry.length > 1)
+                  PolylineLayer(
+                    polylines: [
+                      Polyline(
+                        points: route.geometry
+                            .map((p) => LatLng(p.latitude, p.longitude))
+                            .toList(),
+                        strokeWidth: 4,
+                        color: Colors.blue,
+                      ),
+                    ],
+                  ),
+                MarkerLayer(
+                  markers: [
+                    if (location != null)
+                      Marker(
+                        point: LatLng(location.latitude, location.longitude),
+                        child: Tooltip(
+                          message: controller.hasCurrentGpsLocation
+                              ? 'Device location'
+                              : 'Last-known location',
+                          child: Icon(
+                            Icons.my_location,
+                            color: controller.hasCurrentGpsLocation
+                                ? Colors.blue[800]
+                                : Colors.orange[900],
+                          ),
+                        ),
+                      )
+                    else if (area != null)
+                      Marker(
+                        point: center,
+                        child: const Tooltip(
+                          message: 'Selected weather area',
+                          child: Icon(
+                            Icons.place_outlined,
+                            color: Colors.blueGrey,
+                          ),
+                        ),
+                      ),
+                    for (final report in controller.incidents)
+                      if (report.location case final point?)
+                        Marker(
+                          point: LatLng(point.latitude, point.longitude),
+                          child: IconButton(
+                            icon: const Icon(
+                              Icons.location_on,
+                              color: Color(0xFFB3261E),
+                            ),
+                            tooltip: 'Open ${report.type.label} report',
+                            onPressed: () => Navigator.pushNamed(
+                              context,
+                              '/incident_details',
+                              arguments:
+                                  report.incidentId ?? report.clientReportId,
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
+                SimpleAttributionWidget(
+                  source: const Text('OpenStreetMap contributors'),
+                  onTap: () => launchUrl(
+                    Uri.parse('https://www.openstreetmap.org/copyright'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: location != null
+                ? _buildLocationStatusPill(controller)
+                : Text(
+                    area == null
+                        ? 'Location unavailable. Pan or zoom to explore.'
+                        : conditions.areaLabel,
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMapSummary(BuildContext context, MapController controller) {
     final hasCurrent = controller.hasCurrentGpsLocation;
     final hasLastKnown = controller.hasLastKnownLocation;
     final userLoc = controller.userLocation;
@@ -261,7 +405,7 @@ class MapScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 const Text(
-                  'OpenStreetMap Data • Leaflet / Tile terms compliant',
+                  'Simulated incident locations',
                   style: TextStyle(fontSize: 10, color: AppColors.textMuted),
                 ),
               ],
@@ -505,7 +649,7 @@ class MapScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildLegendCard() {
+  Widget _buildLegendCard(MapController controller) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -525,11 +669,13 @@ class MapScreen extends StatelessWidget {
               AppColors.severityModerate,
               'Moderate Hazard (Road Blockage)',
             ),
-            _buildLegendItem(
-              const Color(0xFF1565C0),
-              'Current GPS Location (Live Fix)',
-            ),
-            _buildLegendItem(Colors.deepOrange, 'Last-known Location (Cached)'),
+            if (controller.hasCurrentGpsLocation)
+              _buildLegendItem(
+                const Color(0xFF1565C0),
+                'Current GPS Location (Live Fix)',
+              ),
+            if (controller.hasLastKnownLocation)
+              _buildLegendItem(Colors.deepOrange, 'Last-known Location (Cached)'),
             _buildLegendItem(
               AppColors.textMuted,
               'Location Unavailable (No GPS Fix)',

@@ -117,7 +117,7 @@ describe('Live Collection Parsing Integration with Envelope Support', () => {
     expect(res.closures[0].latitude).toBe(28.62);
   });
 
-  it('getRescueTeams parses { items: [...] } and maps active status', async () => {
+  it('getRescueTeams parses { items: [...] } and preserves unknown readiness for active teams', async () => {
     const mockApiResponse = {
       success: true,
       data: {
@@ -141,7 +141,7 @@ describe('Live Collection Parsing Integration with Envelope Support', () => {
     expect(res.isLive).toBe(true);
     expect(res.teams.length).toBe(1);
     expect(res.teams[0].name).toBe('NDRF Live Response Unit');
-    expect(res.teams[0].status).toBe('AVAILABLE');
+    expect(res.teams[0].status).toBe('UNKNOWN');
   });
 
   it('getRescueAssignments handles empty items envelope without falling back to mock data', async () => {

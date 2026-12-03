@@ -4,6 +4,7 @@ import { AssistanceType, AssistanceOfferStatus } from '@prisma/client';
 export const createAssistanceOfferSchema = z.object({
   id: z.string().uuid({ message: 'id must be a valid UUID' }).optional(),
   incidentId: z.string().uuid({ message: 'incidentId must be a valid UUID' }).optional(),
+  nearbyNotificationId: z.string().uuid().optional(),
   assistanceType: z.nativeEnum(AssistanceType, {
     errorMap: () => ({ message: `assistanceType must be one of: ${Object.values(AssistanceType).join(', ')}` })
   }),
@@ -17,6 +18,7 @@ export const createAssistanceOfferSchema = z.object({
 export const listAssistanceOffersQuerySchema = z.object({
   incidentId: z.string().uuid().optional(),
   status: z.nativeEnum(AssistanceOfferStatus).optional(),
+  mine: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().uuid().optional()
 });

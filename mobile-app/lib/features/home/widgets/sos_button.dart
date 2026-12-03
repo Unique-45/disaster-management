@@ -5,11 +5,24 @@ import '../../../core/theme/app_tokens.dart';
 class SosButton extends StatelessWidget {
   final VoidCallback? onTap;
   final String caption;
+  final bool compact;
 
-  const SosButton({super.key, required this.onTap, required this.caption});
+  const SosButton({
+    super.key,
+    required this.onTap,
+    required this.caption,
+    this.compact = false,
+  });
 
   @override
   Widget build(BuildContext context) {
+    if (compact) {
+      return FilledButton(
+        style: FilledButton.styleFrom(backgroundColor: AppTokens.emergencyRed),
+        onPressed: onTap,
+        child: Text(caption),
+      );
+    }
     return Semantics(
       button: true,
       label: 'SOS. $caption',

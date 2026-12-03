@@ -71,8 +71,15 @@ export async function endCitizenSession(db: PrismaClient, secret: string, transp
         throw new UnauthorizedError('Session unavailable.');
       }
     }
+    const revokedAt = new Date();
     await tx.authSession.updateMany({
-      where: { id: sessionId, role: 'CITIZEN', revokedAt: null }, data: { revokedAt: new Date() }
+      where: { id: sessionId, role: 'CITIZEN', revokedAt: null }, data: { revokedAt }
     });
+    if (process.env.ANDROID_FCM_ENABLED === 'true') {
+      await tx.$executeRaw`UPDATE push_bindings SET revokedAt = COALESCE(revokedAt, ${revokedAt}), androidToken = NULL
+        WHERE sessionId = ${sessionId} AND android = TRUE AND (revokedAt IS NULL OR androidToken IS NOT NULL)`;
+      await tx.pushAttempt.updateMany({ where: { binding: { sessionId, android: true }, state: 'QUEUED' },
+        data: { state: 'CANCELLED' } });
+    }
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }

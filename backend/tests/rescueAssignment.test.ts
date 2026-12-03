@@ -175,6 +175,18 @@ test('Rescue Assignments: Progress transition to COMPLETED (PATCH /api/rescue-as
     role: UserRole.RESPONDER, rescueTeamId: '30000000-0000-0000-0000-000000000001'
   });
 
+  const statusPath = `/api/rescue-assignments/${assignment.id}/status`;
+  const responder = request(app);
+  await responder.patch(statusPath).set('Authorization', `Bearer ${responderToken}`)
+    .send({ status: 'ACKNOWLEDGED' }).expect(409);
+  await responder.patch(statusPath).set('Authorization', `Bearer ${responderToken}`)
+    .send({ status: 'DISPATCHED', notes: 'Fixture dispatch' }).expect(403);
+  await assert.rejects(service.updateAssignmentStatus(assignment.id, { status: 'DISPATCHED' }, operator),
+    /Record dispatch evidence/);
+  const dispatch = await service.updateAssignmentStatus(assignment.id,
+    { status: 'DISPATCHED', notes: 'Fixture dispatch confirmed by the coordinator' }, operator);
+  assert.equal(dispatch.status, 'DISPATCHED');
+
   // Step 1: ACKNOWLEDGED
   const ackRes = await request(app)
     .patch(`/api/rescue-assignments/${assignment.id}/status`)

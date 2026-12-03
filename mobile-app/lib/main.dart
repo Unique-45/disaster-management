@@ -22,7 +22,9 @@ import 'data/repositories/assistance_repository.dart';
 import 'data/repositories/emergency_repository.dart';
 import 'data/repositories/route_repository.dart';
 import 'features/alerts/alerts_controller.dart';
+import 'features/weather/local_conditions.dart';
 import 'features/nearby/nearby_presence.dart';
+import 'features/nearby/android_push.dart';
 import 'features/assistance/assistance_controller.dart';
 import 'features/home/home_controller.dart';
 import 'features/incident_details/incident_details_controller.dart';
@@ -76,10 +78,17 @@ class _CitizenEntryState extends State<CitizenEntry> {
   );
   String? activeUser;
   Future<LocalReportStore?>? storage;
+  final pushNavigator = GlobalKey<NavigatorState>();
+  AndroidPush? androidPush;
 
   @override
   void initState() {
     super.initState();
+    if (AndroidPush.enabled) {
+      final push = AndroidPush(session, pushNavigator);
+      androidPush = push;
+      session.beforeSignOut = push.signOut;
+    }
     session.restore();
   }
 
@@ -95,6 +104,7 @@ class _CitizenEntryState extends State<CitizenEntry> {
 
   @override
   void dispose() {
+    androidPush?.dispose();
     session.api.dispose();
     session.dispose();
     super.dispose();
@@ -116,6 +126,7 @@ class _CitizenEntryState extends State<CitizenEntry> {
           storage = null;
           return MaterialApp(
             theme: AppTheme.lightTheme,
+            debugShowCheckedModeBanner: false,
             home: CitizenSignIn(session: session),
           );
         }
@@ -133,7 +144,7 @@ class _CitizenEntryState extends State<CitizenEntry> {
                 ),
               );
             }
-            return Provider<CitizenSession>.value(
+            return ChangeNotifierProvider<CitizenSession>.value(
               key: ValueKey(userId),
               value: session,
               child: CitizenWorkspace(
@@ -142,6 +153,7 @@ class _CitizenEntryState extends State<CitizenEntry> {
                 session: session,
                 store: snapshot.data,
                 storageUnavailable: snapshot.hasError,
+                navigatorKey: androidPush == null ? null : pushNavigator,
               ),
             );
           },
@@ -158,11 +170,13 @@ class CitizenWorkspace extends StatefulWidget {
     required this.session,
     this.store,
     this.storageUnavailable = false,
+    this.navigatorKey,
   });
   final AppConfig config;
   final CitizenSession session;
   final LocalReportStore? store;
   final bool storageUnavailable;
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   @override
   State<CitizenWorkspace> createState() => _CitizenWorkspaceState();
@@ -185,6 +199,7 @@ class _CitizenWorkspaceState extends State<CitizenWorkspace> {
     localStore: widget.store,
     offlineOnly: widget.session.offlineOnly,
     storageUnavailable: widget.storageUnavailable,
+    navigatorKey: widget.navigatorKey,
   );
   @override
   void dispose() {
@@ -203,6 +218,7 @@ Widget buildCitizenApp(
   LocalReportStore? localStore,
   bool offlineOnly = false,
   bool storageUnavailable = false,
+  GlobalKey<NavigatorState>? navigatorKey,
 }) {
   final EmergencyRepository emergencyRepo;
   final AlertRepository alertRepo;
@@ -232,7 +248,9 @@ Widget buildCitizenApp(
   final LocationService locationService = config.useMockRepositories
       ? MockLocationService()
       : DeviceLocationService();
-  final photoService = MockPhotoService();
+  final PhotoService photoService = config.useMockRepositories
+      ? MockPhotoService()
+      : DevicePhotoService();
   final speechService = AppSpeechService();
 
   return MultiProvider(
@@ -254,6 +272,11 @@ Widget buildCitizenApp(
       Provider<AssistanceRepository>.value(value: assistanceRepo),
       Provider<LocationService>.value(value: locationService),
       Provider<PhotoService>.value(value: photoService),
+      if (apiClient != null)
+        ChangeNotifierProvider(
+          lazy: false,
+          create: (_) => LocalConditions(apiClient)..start(locationService),
+        ),
       Provider<SpeechService>.value(value: speechService),
 
       // Controllers
@@ -261,7 +284,9 @@ Widget buildCitizenApp(
         create: (_) => HomeController(
           emergencyRepository: emergencyRepo,
           alertRepository: alertRepo,
+          loadLegacyAlerts: apiClient == null,
           locationService: locationService,
+          apiClient: apiClient,
         ),
       ),
       ChangeNotifierProvider(
@@ -307,13 +332,13 @@ Widget buildCitizenApp(
         ),
       ),
     ],
-    child: apiClient != null && const bool.fromEnvironment('RESQ_LOCAL_DEMO')
+    child: apiClient != null
         ? NearbyPresence(
-            child: DisasterApp(storageUnavailable: storageUnavailable),
+            child: DisasterApp(storageUnavailable: storageUnavailable, navigatorKey: navigatorKey),
           )
         : DisasterApp(
-            simulated: config.useMockRepositories,
             storageUnavailable: storageUnavailable,
+            navigatorKey: navigatorKey,
           ),
   );
 }

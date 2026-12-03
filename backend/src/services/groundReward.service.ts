@@ -1,3 +1,4 @@
+import { communityDeployment, communityRecordScope, lockGroundReviewer } from './communityDeployment.js';
 import type { Prisma } from '@prisma/client';
 import { communicationEnabled, queueNotice } from './communication.service.js';
 import { readGroundPhoto } from './groundReportEvidence.js';
@@ -45,7 +46,7 @@ function eligibility(
 export async function readGroundRewardPolicy(tx: Tx) {
   const [{ now }] = await tx.$queryRaw<{ now: Date }[]>`SELECT UTC_TIMESTAMP(3) AS now`;
   const policy = await tx.groundRewardPolicyChange.findFirst({
-    where: { effectiveAt: { lte: now } },
+    where: { effectiveAt: { lte: now }, authority: communityDeployment()?.jurisdictionKey },
     orderBy: { id: 'desc' },
   });
   const enabled =
@@ -66,7 +67,7 @@ export async function groundReward(
   const decision = options.decision;
   if (decision) await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${id} FOR UPDATE`;
   const report = await tx.groundReport.findFirst({
-    where: { id, responseToId: null, ...(options.owner && { reporterId: actorId }) },
+    where: { id, responseToId: null, ...(options.owner ? { reporterId: actorId } : communityRecordScope()) },
     select: {
       reporterId: true,
       status: true,
@@ -80,12 +81,8 @@ export async function groundReward(
   if (decision) {
     // All ground-credit writers take the contributor lock before reading the UTC bucket.
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${report.reporterId} FOR UPDATE`;
-    const grants = await tx.$queryRaw<
-      { id: string }[]
-    >`SELECT id FROM users WHERE id = ${actorId} AND isActive = 1
-      AND role = 'ADMIN' AND demoGroundReviewer = 1 FOR SHARE`;
-    if (!grants.length || actorId === report.reporterId)
-      throw new ForbiddenError('An independent authorized Admin is required.');
+    await lockGroundReviewer(tx, actorId);
+    if (actorId === report.reporterId) throw new ForbiddenError('An independent authorized Admin is required.');
     await tx.$queryRaw`SELECT id FROM ground_reward_policy_changes WHERE id = 1 FOR SHARE`;
   }
   const { now, policy, enabled } = await readGroundRewardPolicy(tx);
@@ -93,7 +90,7 @@ export async function groundReward(
     where: { reportId_revision: { reportId: id, revision: report.revision } },
   });
   const entries = await tx.communityReward.findMany({
-    where: { groundReportId: id },
+    where: { groundReportId: id, kind: { in: ['GROUND_CREDIT', 'GROUND_REVERSAL'] } },
     select: entriesSelect,
     orderBy: { createdAt: 'asc' },
   });
@@ -192,6 +189,10 @@ export async function groundReward(
       throw new ConflictError('The reviewed photo set is incomplete.');
     photos.forEach(readGroundPhoto);
   }
+  if (reversing) {
+    const balance = await tx.communityReward.aggregate({ where: { userId: report.reporterId }, _sum: { points: true } });
+    if ((balance._sum.points ?? 0) < credit!.points) throw new ConflictError('The configured correction cannot reduce the balance below zero.');
+  }
   const entry = await tx.communityReward.create({
     data: {
       kind: reversing ? 'GROUND_REVERSAL' : 'GROUND_CREDIT',
@@ -211,7 +212,7 @@ export async function groundReward(
     select: entriesSelect,
   });
   await queueNotice(tx, entry.id, reversing ? 'GROUND_REWARD_REVERSED' : 'GROUND_REWARD_CREDITED', {
-    owner: report.reporterId,
+    owner: report.reporterId, destination: { kind: 'GROUND_REPORT', id },
   });
   return {
     ...state,

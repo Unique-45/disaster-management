@@ -20,12 +20,9 @@ export class AssistanceController {
         throw new UnauthorizedError('Authentication required to submit an assistance offer');
       }
 
-      const incidentIdParam = req.params.id || req.body.incidentId;
-      const incidentId = Array.isArray(incidentIdParam) ? incidentIdParam[0] : incidentIdParam;
-
-      if (!incidentId) {
-        throw new ValidationError('incidentId is required to offer assistance');
-      }
+      const incidentIdParam = req.params.id;
+      const incidentId = (Array.isArray(incidentIdParam) ? incidentIdParam[0] : incidentIdParam)
+        ?? req.body?.incidentId;
 
       const parseResult = createAssistanceOfferSchema.safeParse(req.body);
       if (!parseResult.success) {
@@ -36,9 +33,15 @@ export class AssistanceController {
         throw new ValidationError('Validation failed for assistance offer', details);
       }
 
+      const notification = parseResult.data.nearbyNotificationId;
+      if ((!incidentId && !notification) || (incidentId && notification) ||
+          (parseResult.data.incidentId && parseResult.data.incidentId !== incidentId)) {
+        throw new ValidationError('Provide one incident or your nearby notification.');
+      }
       const result = await this.service.createOffer(incidentId, parseResult.data, req.user);
 
-      res.status(201).json({
+      res.set('Cache-Control', 'no-store');
+      res.status(result.duplicate ? 200 : 201).json({
         success: true,
         data: result,
         requestId: res.locals.requestId
@@ -50,6 +53,7 @@ export class AssistanceController {
 
   listOffers: RequestHandler = async (req, res, next) => {
     try {
+      if (!req.user) throw new UnauthorizedError();
       const incidentIdParam = req.params.id;
       const incidentId = Array.isArray(incidentIdParam) ? incidentIdParam[0] : incidentIdParam;
 
@@ -67,8 +71,9 @@ export class AssistanceController {
         throw new ValidationError('Invalid query parameters', details);
       }
 
-      const result = await this.service.listOffers(parseResult.data);
+      const result = await this.service.listOffers(parseResult.data, req.user);
 
+      res.set('Cache-Control', 'no-store');
       res.status(200).json({
         success: true,
         data: result,
@@ -81,14 +86,16 @@ export class AssistanceController {
 
   getOfferById: RequestHandler = async (req, res, next) => {
     try {
+      if (!req.user) throw new UnauthorizedError();
       const idParam = req.params.id;
       const id = Array.isArray(idParam) ? idParam[0] : idParam;
       if (!id) {
         throw new ValidationError('Offer ID is required');
       }
 
-      const result = await this.service.getOfferById(id);
+      const result = await this.service.getOfferById(id, req.user);
 
+      res.set('Cache-Control', 'no-store');
       res.status(200).json({
         success: true,
         data: result,
@@ -122,6 +129,7 @@ export class AssistanceController {
 
       const result = await this.service.updateOfferStatus(id, parseResult.data, req.user);
 
+      res.set('Cache-Control', 'no-store');
       res.status(200).json({
         success: true,
         data: result,

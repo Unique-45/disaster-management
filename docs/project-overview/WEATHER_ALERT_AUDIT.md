@@ -1,5 +1,8 @@
 # ResQ-Safe 360 Weather, Alerts and Ground Reporting Audit
 
+For the owner-authorized AI scope and current evidence, see the [Task 18 architecture and traceability](../architecture/FOUR_MODEL_AI_ARCHITECTURE.md). Findings below retain their original evidence date.
+
+
 **Audit date:** 1 December 2026 (Asia/Kolkata). **Baseline:** current working tree on `feature/phase-1`, HEAD `02b9c8078bd4158069853a72d8a94681c8eb93a0`. Findings apply to this checkout, including existing unstaged demo work. The [SRS](SRS.md) is the requirements baseline. The [architecture](../architecture/SYSTEM_ARCHITECTURE.md), [API documentation](../technical/API_DOCUMENTATION.md) and [phase backlog](../analysis/PHASE_IMPLEMENTATION_BACKLOG.md) reference earlier snapshots in places. Runtime findings below use the current source and disposable MySQL, synthetic accounts, a local synthetic HTTP alert feed, Chrome with the existing Flutter web build, and the existing trained model. No external emergency notifications were sent.
 
 ## 1. Executive summary

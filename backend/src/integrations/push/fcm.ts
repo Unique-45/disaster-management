@@ -1,13 +1,13 @@
 import { z } from 'zod';
 
-const accepted = z.object({ name: z.string().regex(/^projects\/[^/]+\/messages\/.+$/) });
+const accepted = z.object({ name: z.string().max(255).regex(/^projects\/[^/]+\/messages\/.+$/) });
 const rejection = z.object({ error: z.object({
   details: z.array(z.object({ '@type': z.string(), errorCode: z.string().optional() })).optional()
 }) });
 
 export type PushResult =
   | { state: 'PROVIDER_ACCEPTED'; providerMessageId: string }
-  | { state: 'INVALID_DESTINATION' | 'REJECTED' | 'UNCONFIRMED' }
+  | { state: 'INVALID_DESTINATION' | 'REJECTED' | 'UNCONFIRMED' | 'EXPIRED' }
   | { state: 'RETRY_PENDING'; retryAfterSeconds: number };
 
 export function createFcmSender(
@@ -19,7 +19,10 @@ export function createFcmSender(
   }
   const endpoint = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
 
-  return async function sendInboxWakeup(token: string): Promise<PushResult> {
+  return async function sendInboxWakeup(token: string, expiresAt: Date,
+    androidReceipt?: { bindingId: string; noticeId: string; attemptId: string; packageName: string; nearby?: boolean }): Promise<PushResult> {
+    const expiry = Math.floor(expiresAt.getTime() / 1000);
+    if (!Number.isFinite(expiry) || expiry * 1000 <= Date.now()) return { state: 'EXPIRED' };
     if (!/^[A-Za-z0-9_:-]{20,4096}$/.test(token)) return { state: 'INVALID_DESTINATION' };
     const controller = new AbortController();
     const signal = controller.signal;
@@ -32,11 +35,28 @@ export function createFcmSender(
       const bearer = await Promise.race([getAccessToken(signal), deadline]);
       if (!bearer.trim()) return { state: 'REJECTED' };
       signal.throwIfAborted();
+      const remaining = Math.floor((expiry * 1000 - Date.now()) / 1000);
+      if (remaining < 1) return { state: 'EXPIRED' };
       sending = true;
       const response = await Promise.race([transport(endpoint, {
         method: 'POST', redirect: 'error', signal,
         headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: { token, data: { type: 'INBOX_CHANGED' } } })
+        body: JSON.stringify({ message: {
+          token,
+          data: { type: 'INBOX_CHANGED', ...(androidReceipt && { bindingId: androidReceipt.bindingId,
+            noticeId: androidReceipt.noticeId, attemptId: androidReceipt.attemptId, expiresAt: String(expiry),
+            ...(androidReceipt.nearby && { destination: 'NEARBY_SOS' }) }) },
+          android: { priority: androidReceipt ? 'high' : 'normal', ttl: `${Math.min(remaining, 86400)}s`,
+            ...(androidReceipt && { restricted_package_name: androidReceipt.packageName }) },
+          ...(!androidReceipt && { apns: {
+            headers: {
+              'apns-priority': '5',
+              'apns-push-type': 'background',
+              'apns-expiration': String(expiry),
+            },
+            payload: { aps: { 'content-available': 1 } },
+          } }),
+        } })
       }), deadline]);
       if (response.status === 429 || response.status === 503) {
         const header = response.headers.get('retry-after')?.trim() ?? '';
@@ -52,7 +72,7 @@ export function createFcmSender(
         return { state: unregistered ? 'INVALID_DESTINATION' : 'REJECTED' };
       }
       const result = accepted.safeParse(await Promise.race([response.json(), deadline]).catch(() => null));
-      return result.success
+      return result.success && result.data.name.startsWith(`projects/${projectId}/messages/`)
         ? { state: 'PROVIDER_ACCEPTED', providerMessageId: result.data.name }
         : { state: 'UNCONFIRMED' };
     } catch {

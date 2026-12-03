@@ -1,14 +1,24 @@
+import { communityDeployment } from './communityDeployment.js';
 import { activeGrant, jurisdictionScope, staffRole } from './jurisdiction.service.js';
 import { distanceKm } from '../utils/distance.js';
 import { createHash } from 'node:crypto';
 import { Prisma, type PrismaClient, type CommunicationEvent } from '@prisma/client';
 import type { AuthUser } from '../types/auth.types.js';
+import { androidPushEnabled, sendAndroidPush } from '../integrations/push/android.js';
 
-export const communicationEnabled = () => process.env.COMMUNICATION_ENABLED === 'true';
+export const communicationEnabled = () => process.env.COMMUNICATION_ENABLED === 'true' || !!communityDeployment();
 export const localExercise = () => process.env.RESQ_LOCAL_DEMO === 'true' && process.env.NODE_ENV !== 'production';
-const active = ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] as const;
+function currentPublication(alert: { status: string; revision: number; expiresAt: Date } | null,
+  revision: number | null, now: Date) {
+  return alert?.status === 'PUBLISHED' && alert.revision === revision && alert.expiresAt > now;
+}
+
+const active = ['ASSIGNED', 'DISPATCHED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] as const;
 type Tx = Prisma.TransactionClient;
-type Audience = { admin: true } | { owner: string } | { assignment: string } | { warning: string; revision:number };
+export type NoticeDestination = { kind: 'CASE' | 'INCIDENT' | 'ASSIGNMENT' | 'GROUND_REPORT' | 'PENALTY' | 'COMMUNITY_MATCH' | 'COMMUNITY_REQUEST' | 'POLL' | 'RELIEF'; id: string };
+type Audience = ({ admin: true } | { owner: string } | { assignment: string } | { warning: string; revision:number }) & {
+  destination?: NoticeDestination;
+};
 
 export async function queueNotice(tx: Tx, source: string, kind: string, audience: Audience, priority = 1, expiresAt?: Date, sourceIncidentId?: string) {
   if (!communicationEnabled()) return;
@@ -16,9 +26,11 @@ export async function queueNotice(tx: Tx, source: string, kind: string, audience
   const target = 'admin' in audience ? 'ADMIN' : 'owner' in audience ? 'OWNER' : 'warning' in audience ? 'WARNING' : 'TEAM';
   const ownerId = 'owner' in audience ? audience.owner : undefined;
   const assignmentId = 'assignment' in audience ? audience.assignment : undefined;
+  const destination = audience.destination;
   const eventKey = createHash('sha256').update(JSON.stringify([source, kind, target, ownerId, assignmentId])).digest('hex');
   await tx.communicationEvent.upsert({ where: { eventKey }, update: {}, create: {
     eventKey, kind, sourceIncidentId, audience: target, ownerId, assignmentId, priority,
+    destinationKind: destination?.kind, destinationId: destination?.id,
     ...('warning' in audience && {warningId:audience.warning,warningRevision:audience.revision}),
     synthetic: localExercise(), expiresAt: expiresAt ?? new Date(Date.now() + (priority === 3 ? 30 : 1440) * 60000)
   } });
@@ -31,7 +43,8 @@ export async function noticeScope(db: Tx, user: AuthUser): Promise<Prisma.Nearby
       ? { OR: [{ audience: 'OWNER', ownerId: user.id }, { audience: 'ADMIN',
         sourceIncident: await jurisdictionScope(db, user, 'NOTIFY') }] }
     : user.role === 'RESPONDER' && user.rescueTeamId
-      ? { audience: 'TEAM', assignment: { rescueTeamId: user.rescueTeamId, status: { in: [...active] } } }
+      ? { OR: [{ audience: 'TEAM', assignment: { rescueTeamId: user.rescueTeamId, status: { in: [...active] } } },
+        { audience: 'OWNER', ownerId: user.id, destinationKind: 'CASE' }] }
       : user.role === 'CITIZEN' ? { OR:[{audience:'OWNER',ownerId:user.id},{audience:'WARNING'}] } : {audience:'OWNER',ownerId:user.id};
   return { recipientId: user.id,
     OR: [{communication: {kind: {not: 'GROUND_REPORT_SUBMITTED'}}}, {recipient: {demoGroundReviewer: true}}],
@@ -68,10 +81,12 @@ export async function processCommunication(db: PrismaClient, now = new Date()) {
     orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }], take: 25, select: { id: true } });
   for (const { id } of candidates) await db.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM communication_events WHERE id = ${id} FOR UPDATE`;
-    const event = await tx.communicationEvent.findUnique({ where: { id }, include: { assignment: true, warning:true, sourceIncident: { select: { jurisdictionKey: true } } } });
+    const event = await tx.communicationEvent.findUnique({ where: { id }, include: { assignment: true, warning: { include: { alert: { select: { status: true, revision: true, expiresAt: true, areaAssessment: { select: { id: true } } } } } }, sourceIncident: { select: { jurisdictionKey: true } } } });
     if (!event || event.processedAt) return;
     const team = event.assignment && active.some(s => s === event.assignment!.status) ? event.assignment.rescueTeamId : undefined;
-    const candidates = event.expiresAt <= now ? [] : await tx.user.findMany({
+    const superseded = event.warning?.status === 'PUBLISHED' &&
+      !currentPublication(event.warning.alert, event.warningRevision, now);
+    const candidates = event.expiresAt <= now || superseded ? [] : await tx.user.findMany({
       where: { AND: [audienceFilter(event, team, event.sourceIncident?.jurisdictionKey, now), { isActive: true, createdAt: { lte: event.createdAt },
         ...(event.lastUserId && { id: { gt: event.lastUserId } }) }] }, orderBy: { id: 'asc' }, take: 100, select: { id: true, ...(event.warning && {nearbyPosition:true}) }
     });
@@ -88,7 +103,7 @@ export async function processCommunication(db: PrismaClient, now = new Date()) {
     }
     if (users.length) {
       await tx.nearbyNotification.createMany({ data: users.map(user => ({ communicationId: id, recipientId: user.id, createdAt:event.createdAt })), skipDuplicates: true });
-      if (event.synthetic && event.expiresAt > now) {
+      if (event.expiresAt > now && !event.warning?.alert.areaAssessment) {
         const rows = await tx.nearbyNotification.findMany({ where: { communicationId: id, recipientId: { in: users.map(u => u.id) } },
           select: { id: true, recipientId: true } });
         await enqueuePush(tx, rows, now);
@@ -99,10 +114,11 @@ export async function processCommunication(db: PrismaClient, now = new Date()) {
 }
 
 export async function enqueuePush(tx: Tx, rows: { id: string; recipientId: string }[], now: Date) {
-  if (!communicationEnabled() || !localExercise() || !rows.length) return;
+  if (!communicationEnabled() || (!localExercise() && !androidPushEnabled()) || !rows.length) return;
   const bindings = await tx.pushBinding.findMany({ where: { revokedAt: null, session: {
     userId: { in: rows.map(r => r.recipientId) }, revokedAt: null, expiresAt: { gt: now }
-  } }, select: { id: true, session: { select: { userId: true } } } });
+  }, ...(!localExercise() ? { android: true } :
+    !androidPushEnabled() ? { android: false } : {}) }, select: { id: true, session: { select: { userId: true } } } });
   const data = rows.flatMap(r => bindings.filter(b => b.session.userId === r.recipientId)
     .map(b => ({ notificationId: r.id, bindingId: b.id })));
   if (data.length) await tx.pushAttempt.createMany({ data, skipDuplicates: true });
@@ -113,9 +129,13 @@ export interface ExercisePushProvider {
 }
 export const exercisePushProvider: ExercisePushProvider = { async accept() { return 'ACCEPTED'; } };
 
-export async function processPush(db: PrismaClient, provider: ExercisePushProvider = exercisePushProvider, clock?: Date) {
-  if (!localExercise()) return;
-  const jobs = await db.pushAttempt.findMany({ where: { state: 'QUEUED', nextAt: { lte: clock ?? new Date() } }, orderBy: [{ nextAt: 'asc' }, { id: 'asc' }],
+export async function processPush(db: PrismaClient, provider: ExercisePushProvider = exercisePushProvider, clock?: Date,
+  androidSender = sendAndroidPush) {
+  const android = androidPushEnabled();
+  const exercise = localExercise();
+  if (!exercise && !android) return;
+  const jobs = await db.pushAttempt.findMany({ where: { state: 'QUEUED', nextAt: { lte: clock ?? new Date() },
+    ...(!exercise ? { binding: { android: true } } : !android ? { binding: { android: false } } : {}) }, orderBy: [{ nextAt: 'asc' }, { id: 'asc' }],
     take: 50, select: { id: true, bindingId: true } });
   for (const { id, bindingId } of jobs) await db.$transaction(async tx => {
     // Rotation and revocation acquire the binding before cancelling its attempts.
@@ -128,38 +148,60 @@ export async function processPush(db: PrismaClient, provider: ExercisePushProvid
     const now = clock ?? new Date();
     if (!job || job.state !== 'QUEUED' || job.nextAt > now) return;
     const { binding, notification } = job;
+    if (binding.android ? !android : !exercise) return;
     const { session } = binding;
     const expiry = notification.communication?.expiresAt ?? notification.event?.expiresAt;
     let state = 'CANCELLED';
     let nextAt: Date | undefined;
     let acceptedAt: Date | undefined;
+    let providerMessageId: string | undefined;
+    let retrySeconds = 0;
     let result: string | undefined;
+    const communication = notification.communication;
+    const maySend = communication?.kind !== 'AREA_WARNING_PUBLISHED' || (!!communication.warningId && currentPublication(
+      await tx.disasterAlert.findUnique({ where: { id: communication.warningId },
+        select: { status: true, revision: true, expiresAt: true } }), communication.warningRevision, now));
     if (!expiry || expiry <= now) state = 'EXPIRED';
-    else if (!binding.revokedAt && !session.revokedAt && session.expiresAt > now && session.user.isActive &&
+    else if (maySend && !binding.revokedAt && (!binding.android || binding.androidToken) && !session.revokedAt && session.expiresAt > now && session.user.isActive &&
       session.userId === notification.recipientId && session.role === session.user.role &&
       (notification.communication ? await tx.nearbyNotification.count({ where: { id: notification.id, ...await noticeScope(tx, session.user) } })
         : session.role === 'CITIZEN' && notification.event && !['REJECTED','RESOLVED','DUPLICATE'].includes(notification.event.incident.status))) {
-      try { result = await provider.accept({ tokenHash: binding.tokenHash, idempotencyKey: id, payload: { type: 'INBOX_CHANGED' } }); }
-      catch { result = 'TRANSIENT'; }
+      if (binding.androidToken) {
+        try {
+          const outcome = await androidSender({ encrypted: binding.androidToken, tokenHash: binding.tokenHash,
+            bindingId, noticeId: notification.id, attemptId: id, expiresAt: expiry,
+            nearby: notification.incidentId !== null });
+          switch (outcome.state) {
+            case 'PROVIDER_ACCEPTED': result = 'ACCEPTED'; providerMessageId = outcome.providerMessageId; break;
+            case 'INVALID_DESTINATION': result = 'INVALID_TOKEN'; break;
+            case 'RETRY_PENDING': result = 'TRANSIENT'; retrySeconds = outcome.retryAfterSeconds; break;
+            default: result = outcome.state;
+          }
+        } catch { result = 'REJECTED'; }
+      } else {
+        try { result = await provider.accept({ tokenHash: binding.tokenHash, idempotencyKey: id, payload: { type: 'INBOX_CHANGED' } }); }
+        catch { result = 'TRANSIENT'; }
+      }
       const observedAt = clock ?? new Date();
-      state = result === 'ACCEPTED' ? 'PROVIDER_ACCEPTED' : 'FAILED';
+      state = result === 'ACCEPTED' ? 'PROVIDER_ACCEPTED' : result === 'UNCONFIRMED' || result === 'EXPIRED' ? result : 'FAILED';
       if (result === 'ACCEPTED') acceptedAt = observedAt;
       if (result === 'TRANSIENT' && job.tries < 3) {
-        const retryAt = new Date(observedAt.getTime() + [1, 5, 15][job.tries] * 60000);
+        const retryAt = new Date(observedAt.getTime() + Math.max(retrySeconds, [60, 300, 900][job.tries]) * 1000);
         if (retryAt < expiry) {
           state = 'QUEUED';
           nextAt = retryAt;
         }
       }
       if (result === 'INVALID_TOKEN') {
-        await tx.pushBinding.update({ where: { id: binding.id }, data: { revokedAt: observedAt } });
+        await tx.pushBinding.update({ where: { id: binding.id }, data: { revokedAt: observedAt, androidToken: null } });
         await tx.pushAttempt.updateMany({
           where: { bindingId, id: { not: id }, state: 'QUEUED' }, data: { state: 'CANCELLED' }
         });
       }
     }
     await tx.pushAttempt.update({ where: { id }, data: { state, tries: { increment: result ? 1 : 0 },
+      ...(providerMessageId && { providerMessageId }),
       ...(acceptedAt && { acceptedAt }),
       ...(nextAt && { nextAt }) } });
-  });
+  }, { timeout: 12000 });
 }

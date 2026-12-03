@@ -14,6 +14,9 @@ test('GET /api/health returns the standard success envelope', async () => {
   assert.deepEqual(response.body.data, { status: 'ok' });
   assert.equal(typeof response.body.requestId, 'string');
   assert.equal(response.headers['x-request-id'], response.body.requestId);
+  assert.equal(response.headers['x-powered-by'], undefined);
+  assert.equal(response.headers['x-content-type-options'], 'nosniff');
+  assert.equal(response.headers['cache-control'], 'no-store');
 });
 
 const requestId = 'readiness-test';

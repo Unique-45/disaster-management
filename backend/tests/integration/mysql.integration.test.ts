@@ -6,6 +6,7 @@ import { getPrismaClient, disconnectDatabase } from '../../src/db/client.js';
 import { readFile, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 
 test('MySQL Integration: authenticated report and sync on a private fixture', {
   skip: process.env.RUN_REPORT_SYNC_MYSQL !== 'true'
@@ -78,6 +79,31 @@ test('MySQL Integration: authenticated report and sync on a private fixture', {
   assert.equal(getRes.body.success, true);
   assert.equal(getRes.body.data.id, testReportId);
   assert.equal(getRes.body.data.description, createPayload.description);
+
+  await t.test('standard photograph has an independent owner-scoped and idempotent receipt', async () => {
+    const photoPath = `/api/v1/emergencies/${testReportId}/photo`;
+    const bytes = await sharp({ create: { width: 16, height: 16, channels: 3, background: '#147abb' } }).png().toBuffer();
+    const imageBase64 = bytes.toString('base64');
+    await request(app).post(photoPath).set('Authorization', other).send({ imageBase64 }).expect(404);
+    await request(app).post(photoPath).set('Authorization', citizen).send({ imageBase64: 'AAAA' }).expect(400);
+    assert.equal(await prisma.incidentPhoto.count({ where: { incidentId: testReportId } }), 0);
+    assert.equal(await prisma.incidentReport.count({ where: { id: testReportId } }), 1);
+    const upload = () => request(app).post(photoPath).set('Authorization', citizen).send({ imageBase64 });
+    const results = await Promise.all([upload(), upload()]);
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 201]);
+    assert.equal(results[0].body.data.receivedAt, results[1].body.data.receivedAt);
+    const saved = await prisma.incidentPhoto.findUniqueOrThrow({ where: { incidentId: testReportId } });
+    assert.equal(results[0].body.data.sourceSha256, saved.sourceSha256);
+    const different = (await sharp(bytes).negate().png().toBuffer()).toString('base64');
+    await request(app).post(photoPath).set('Authorization', citizen).send({ imageBase64: different }).expect(409);
+    await request(app).get(photoPath).set('Authorization', other).expect(404);
+    const read = await request(app).get(photoPath).set('Authorization', citizen).expect('Cache-Control', 'no-store').expect(200);
+    assert.equal((await sharp(Buffer.from(read.body.data.jpegBase64, 'base64')).metadata()).format, 'jpeg');
+    assert.notEqual(Buffer.from(saved.sealedJpeg).toString('utf8'), read.body.data.jpegBase64);
+    const report = await request(app).get(`/api/reports/${testReportId}`).set('Authorization', citizen).expect(200);
+    assert.equal(report.body.data.hasPhoto, true);
+    assert.equal(report.body.data.status, 'RECEIVED');
+  });
 
   // C. Idempotency against actual MySQL
   const retryRes = await request(app)

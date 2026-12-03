@@ -74,6 +74,9 @@ test('staff grants, disclosure audit and scoped SOS outbox on isolated MySQL', {
     return res.body.data.reportId as string;
   }));
   assert.equal(new Set(receipts).size, 6);
+  assert.equal(await db.emergencyTriage.count({
+    where: { incidentId: { in: receipts }, priority: 'HIGH', assessedAt: null }
+  }), 6);
   const [id, foreignId] = receipts;
   const path = '/emergencies/' + id;
   await get(path, admin.auth).expect(404);
@@ -112,12 +115,50 @@ test('staff grants, disclosure audit and scoped SOS outbox on isolated MySQL', {
   await db.rescueTeam.update({ where: { id: teamId }, data: { jurisdictionKey: outsideKey } });
   await post('/rescue-assignments', admin.auth, { incidentId: id, rescueTeamId: teamId }).expect(404);
   await db.rescueTeam.update({ where: { id: teamId }, data: { jurisdictionKey: key } });
+  await post('/rescue-assignments', admin.auth, { incidentId: id, rescueTeamId: teamId }).expect(409);
+  const readiness = { teamId, reportedBy: admin.id, available: true, capacity: 1,
+    capabilities: ['FLOOD'], latitude: 19.07, longitude: 72.87, reportedAt: new Date() };
+  await db.rescueTeamReadiness.upsert({ where: { teamId }, create: readiness, update: readiness });
   const assignment = (await post('/rescue-assignments', admin.auth, { incidentId: id, rescueTeamId: teamId })
     .expect(201)).body.data;
   await get('/rescue-assignments/' + assignment.id, responder.auth).expect(200);
   await get('/rescue-assignments/' + assignment.id, reserve.auth).expect(404);
   await get('/rescue-assignments/' + assignment.id, outside.auth).expect(404);
+  const assignmentPath = '/rescue-assignments/' + assignment.id + '/status';
+  await patch(assignmentPath, responder.auth, { status: 'ACKNOWLEDGED' }).expect(409);
+  await patch(assignmentPath, outside.auth, { status: 'DISPATCHED', notes: 'Out-of-scope evidence' }).expect(404);
+  await db.rescueTeamReadiness.update({ where: { teamId }, data: { available: false } });
+  await patch(assignmentPath, admin.auth, { status: 'DISPATCHED', notes: 'Synthetic dispatch evidence' }).expect(409);
+  await db.rescueTeamReadiness.update({ where: { teamId }, data: { available: true } });
+  await patch(assignmentPath, admin.auth, { status: 'DISPATCHED', notes: 'Synthetic dispatch evidence' }).expect(200);
   await patch('/rescue-assignments/' + assignment.id + '/status', responder.auth, { status: 'ACKNOWLEDGED' }).expect(200);
+
+  const assistance = '/assistance-offers';
+  const notification = await db.nearbyEmergencyEvent.create({ data: {
+    incidentId: foreignId, expiresAt: new Date(now - 1000),
+    recipients: { create: { recipientId: other.id, response: 'OFFERED' } }
+  }, include: { recipients: true } });
+  await post(assistance, other.auth, {
+    nearbyNotificationId: notification.recipients[0].id, assistanceType: 'FOOD_WATER'
+  }).expect(404);
+  const offer = (await post(assistance, owner.auth, {
+    incidentId: id, assistanceType: 'FOOD_WATER', message: 'Synthetic mutual aid supplies.'
+  }).expect(201)).body.data;
+  const scopedOffers = (auth: string) => get(assistance + '?incidentId=' + id, auth).expect(200);
+  assert.equal((await scopedOffers(admin.auth)).body.data.items[0].canReview, true);
+  assert.equal((await scopedOffers(operator.auth)).body.data.items[0].canReview, false);
+  assert.deepEqual((await scopedOffers(outside.auth)).body.data.items, []);
+  assert.deepEqual((await scopedOffers(other.auth)).body.data.items, []);
+  const decide = (auth: string) => patch(assistance + '/' + offer.id + '/status', auth, { status: 'ACCEPTED' });
+  await decide(operator.auth).expect(404);
+  await decide(outside.auth).expect(404);
+  await decide(owner.auth).expect(403);
+  await decide(admin.auth).expect(200);
+  const notices = await db.communicationEvent.findMany({ where: { sourceIncidentId: id, kind: 'ASSISTANCE_ACCEPTED' } });
+  assert.equal(notices.length, 2);
+  assert.ok(notices.every(notice => !notice.synthetic));
+  assert.ok(notices.some(notice => notice.assignmentId === assignment.id));
+
 
   const old = receipts[2];
   await db.incidentReport.update({ where: { id: old }, data: {

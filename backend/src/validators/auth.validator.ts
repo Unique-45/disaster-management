@@ -44,6 +44,7 @@ export const verifyCitizenEmailSchema = z.object({
 
 export const sessionLoginSchema = citizenRegistrationSchema.extend({
   surface: z.enum(['citizen', 'admin', 'rescue']),
+  code: z.string().regex(/^\d{6}$/).optional(),
   sessionTransport: z.enum(['WEB', 'NATIVE']).optional()
 }).strict();
 

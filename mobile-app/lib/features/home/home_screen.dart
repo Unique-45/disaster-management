@@ -1,15 +1,15 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/widgets/citizen_scaffold.dart';
+import '../profile/widgets/profile_bottom_nav.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../data/remote/api_client.dart';
-import '../../models/location_snapshot.dart';
-import '../../models/sync_state.dart';
+import '../report_emergency/open_sos_report.dart';
 import 'home_controller.dart';
+import '../weather/local_conditions.dart';
+import '../weather/local_conditions_cards.dart';
 import 'widgets/connectivity_pill.dart';
 import 'widgets/nearby_incident_tile.dart';
 import 'widgets/quick_action_tile.dart';
@@ -24,139 +24,95 @@ class HomeScreen extends StatelessWidget {
     final controller = context.watch<HomeController>();
 
     final live = context.read<ApiClient?>() != null;
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          color: AppTokens.background,
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: [0.0, 0.18, 0.45, 1.0],
-            colors: [
-              Color(
-                0xFFD6E7F8,
-              ), // Soft sky-blue wash at the top matching profile
-              Color(0xFFE8F1FA),
-              Color(0xFFF2F5F9),
-              Color(0xFFF3F6FA),
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: RefreshIndicator(
-            color: AppTokens.emergencyRed,
-            onRefresh: controller.loadDashboard,
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTokens.pagePadding,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 16),
-
-                  // 1. Header
-                  _HomeHeader(controller: controller),
-                  const SizedBox(height: 16),
-
-                  // 2. Risk card (top alert only)
-                  _RiskCardSection(controller: controller),
-                  const SizedBox(height: 24),
-
-                  // 3. SOS block + category pills
-                  _SosSection(),
-                  const SizedBox(height: 24),
-
-                  // 4. Quick-actions 3×2 grid
-                  _QuickActionsSection(),
-                  const SizedBox(height: 24),
-
-                  // 5. Near you (max 3 incidents)
-                  if (live && const bool.fromEnvironment('RESQ_LOCAL_DEMO'))
-                    Wrap(children: [
-                      if (const bool.fromEnvironment('RESQ_GROUND_REPORTS'))
-                        TextButton.icon(
-                          icon: const Icon(Icons.add_a_photo_outlined),
-                          label: const Text('Ground reports'),
-                          onPressed: () => Navigator.pushNamed(context, '/ground_reports'),
-                        ),
-                      TextButton.icon(
-                        icon: const Icon(Icons.notifications_active_outlined),
-                        label: const Text('Nearby emergency inbox'),
-                        onPressed: () => Navigator.pushNamed(context, '/nearby_inbox'),
-                      ),
-                    ]),
-                  _NearYouSection(controller: controller, ownReports: live),
-                  const SizedBox(height: 16),
-
-                  // 6. Footer disclaimer
-                  _FooterDisclaimer(),
-                  const SizedBox(height: 20),
-                ],
-              ),
+    return CitizenScaffold(
+      appBar: CitizenAppBar(
+        title: const Text('ResQ-Safe'),
+        actions: [
+          Semantics(
+            label: 'User profile',
+            child: CitizenHeaderButton(
+              icon: Icons.person_outline_rounded,
+              tooltip: 'Open profile',
+              onPressed: () => Navigator.pushNamed(context, '/profile'),
             ),
           ),
-        ),
+        ],
       ),
-      bottomNavigationBar: _HomeBottomNav(),
-    );
-  }
-}
-
-// ── 1. Header ────────────────────────────────────────────────────────────────
-
-class _HomeHeader extends StatelessWidget {
-  final HomeController controller;
-  const _HomeHeader({required this.controller});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        // Left: app title
-        Expanded(
+      body: RefreshIndicator(
+        color: AppTokens.emergencyRed,
+        onRefresh: () async {
+          await Future.wait([
+            controller.loadDashboard(),
+            if (context.read<LocalConditions?>() case final conditions?)
+              conditions.refresh(),
+          ]);
+        },
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: CitizenScaffold.pageInsets,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Stay safe', style: AppTokens.appSubtitle()),
-              Text('ResQ-Safe', style: AppTokens.appTitle()),
+              ConnectivityPill(
+                connectivity: controller.connectivity,
+                pendingSyncCount: controller.pendingSyncCount,
+              ),
+              const SizedBox(height: 14),
+              // 2. Risk card (top alert only)
+              if (context.read<LocalConditions?>() != null) ...[
+                const PublishedAlertsCard(),
+                const SizedBox(height: 10),
+                const LocalWeatherCard(),
+              ] else
+                _RiskCardSection(controller: controller, connected: live),
+              const SizedBox(height: 24),
+
+              // 3. SOS block + category pills
+              _SosSection(),
+              const SizedBox(height: 24),
+
+              Text('Quick actions', style: AppTokens.sectionTitle()),
+              const SizedBox(height: 10),
+              _QuickActionsSection(connected: live),
+              const SizedBox(height: 24),
+
+              if (!live)
+                const ListTile(
+                  leading: Icon(Icons.science_outlined),
+                  title: Text('Simulated reports and alerts'),
+                ),
+              // 5. Near you (max 3 incidents)
+              if (live)
+                Wrap(
+                  children: [
+                    if (const bool.fromEnvironment('RESQ_LOCAL_DEMO') &&
+                        const bool.fromEnvironment('RESQ_GROUND_REPORTS'))
+                      TextButton.icon(
+                        icon: const Icon(Icons.add_a_photo_outlined),
+                        label: const Text('Ground reports'),
+                        onPressed: () =>
+                            Navigator.pushNamed(context, '/ground_reports'),
+                      ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.notifications_active_outlined),
+                      label: const Text('Nearby emergency inbox'),
+                      onPressed: () =>
+                          Navigator.pushNamed(context, '/nearby_inbox'),
+                    ),
+                  ],
+                ),
+              _NearYouSection(controller: controller, ownReports: live),
+              const SizedBox(height: 16),
+
+              // 6. Footer disclaimer
+              _FooterDisclaimer(),
             ],
           ),
         ),
-
-        // Connectivity pill (existing state)
-        ConnectivityPill(
-          connectivity: controller.connectivity,
-          pendingSyncCount: controller.pendingSyncCount,
-        ),
-
-        const SizedBox(width: AppTokens.gapS),
-
-        // Profile button in top right header (44×44 touch target)
-        Semantics(
-          button: true,
-          label: 'User profile',
-          child: InkWell(
-            onTap: () => Navigator.pushNamed(context, '/profile'),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: const Color(0xFFECEFF1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(
-                Icons.person_outline,
-                color: AppTokens.textInk,
-                size: 22,
-              ),
-            ),
-          ),
-        ),
-      ],
+      ),
+      bottomNavigationBar: const CitizenNavigation(
+        current: CitizenDestination.home,
+      ),
     );
   }
 }
@@ -165,7 +121,8 @@ class _HomeHeader extends StatelessWidget {
 
 class _RiskCardSection extends StatelessWidget {
   final HomeController controller;
-  const _RiskCardSection({required this.controller});
+  const _RiskCardSection({required this.controller, required this.connected});
+  final bool connected;
 
   @override
   Widget build(BuildContext context) {
@@ -177,6 +134,18 @@ class _RiskCardSection extends StatelessWidget {
     }
 
     if (controller.activeAlerts.isEmpty) {
+      if (connected) {
+        return Card(
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            leading: const Icon(Icons.campaign_outlined),
+            title: const Text('Check area alerts'),
+            subtitle: const Text('See published alerts for a location'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.pushNamed(context, '/area_alerts'),
+          ),
+        );
+      }
       final unavailable = controller.alertError != null;
       final color = unavailable ? AppTokens.textInk : AppTokens.successGreen;
       return Container(
@@ -184,9 +153,7 @@ class _RiskCardSection extends StatelessWidget {
         decoration: BoxDecoration(
           color: unavailable ? AppTokens.card : AppTokens.greenSoft,
           borderRadius: BorderRadius.circular(AppTokens.radiusCard),
-          border: Border.all(
-            color: color.withValues(alpha: 0.3),
-          ),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
         ),
         child: Row(
           children: [
@@ -198,7 +165,8 @@ class _RiskCardSection extends StatelessWidget {
             const SizedBox(width: AppTokens.gapM),
             Expanded(
               child: Text(
-                controller.alertError ?? 'The alert feed has no current alerts.',
+                controller.alertError ??
+                    'The alert feed has no current alerts.',
                 style: AppTokens.bodyBold(color: color),
               ),
             ),
@@ -216,121 +184,20 @@ class _RiskCardSection extends StatelessWidget {
 
 // ── 3. SOS block ─────────────────────────────────────────────────────────────
 
-class _SosSection extends StatefulWidget {
+class _SosSection extends StatelessWidget {
   const _SosSection();
-  @override
-  State<_SosSection> createState() => _SosSectionState();
-}
-
-class _SosSectionState extends State<_SosSection> {
-  Timer? timer;
-  DateTime? armedAt;
-  LocationSnapshot? preparedLocation;
-  int seconds = 0;
-
-  void cancel() {
-    timer?.cancel();
-    setState(() {
-      armedAt = null;
-      preparedLocation = null;
-      seconds = 0;
-    });
-  }
-
-  Future<void> handleSosTap(HomeController controller) async {
-    if (controller.isSubmittingQuickSos) return;
-    final now = DateTime.now();
-    final firstTap = armedAt;
-    if (firstTap == null) {
-      setState(() {
-        armedAt = now;
-        seconds = 5;
-      });
-      controller.prepareQuickSosLocation().then((location) {
-        if (mounted && armedAt == now) preparedLocation = location;
-      });
-      timer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (seconds <= 1) {
-          cancel();
-        } else {
-          setState(() => seconds--);
-        }
-      });
-      return;
-    }
-    final location = preparedLocation;
-    cancel();
-    if (now.difference(firstTap) >= const Duration(seconds: 5)) return;
-    final report = await controller.triggerQuickSos(
-      preparedLocation: location,
-      armedAt: firstTap,
-    );
-    if (!mounted || controller.quickSosMessage == null) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Icon(switch (report?.syncState) {
-              SyncState.serverAcknowledged => Icons.cloud_done_outlined,
-              SyncState.pending ||
-              SyncState.retryRequired => Icons.save_outlined,
-              _ => Icons.error_outline,
-            }, color: Colors.white),
-            const SizedBox(width: 10),
-            Expanded(child: Text(controller.quickSosMessage!)),
-          ],
-        ),
-        duration: const Duration(seconds: 3),
-        persist: false,
-        backgroundColor: report?.syncState == SyncState.serverAcknowledged
-            ? const Color(0xFF1B5E20)
-            : const Color(0xFF9A3412),
-        action: SnackBarAction(
-          label: 'MY REPORTS',
-          onPressed: () => Navigator.pushNamed(context, '/my_reports'),
-        ),
-      ),
-    );
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<HomeController>();
-    final armed = armedAt != null;
     return Center(
       child: Column(
         children: [
           SosButton(
             onTap: controller.isSubmittingQuickSos
                 ? null
-                : () => handleSosTap(controller),
-            caption: controller.isSubmittingQuickSos
-                ? 'Submitting…'
-                : armed
-                ? 'Tap to confirm'
-                : 'Arm Quick SOS',
-          ),
-          if (armed) ...[
-            Semantics(
-              liveRegion: true,
-              child: Text('Confirm within $seconds seconds'),
-            ),
-            TextButton(onPressed: cancel, child: const Text('Cancel SOS')),
-          ],
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: () {
-              if (armed) cancel();
-              Navigator.pushNamed(context, '/report_emergency');
-            },
-            icon: const Icon(Icons.edit_outlined),
-            label: const Text('Write a detailed report'),
+                : () => openSosReport(context),
+            caption: 'Tap to open report',
           ),
           const SizedBox(height: 6),
           const Text('Check My Reports for delivery status.'),
@@ -343,7 +210,8 @@ class _SosSectionState extends State<_SosSection> {
 // ── 4. Quick-actions 3×2 grid ────────────────────────────────────────────────
 
 class _QuickActionsSection extends StatelessWidget {
-  const _QuickActionsSection();
+  const _QuickActionsSection({required this.connected});
+  final bool connected;
 
   @override
   Widget build(BuildContext context) {
@@ -378,15 +246,25 @@ class _QuickActionsSection extends StatelessWidget {
         color: AppTokens.accentTeal,
         onTap: () => Navigator.pushNamed(context, '/settings'),
       ),
+      if (connected)
+        _TileSpec(
+          icon: Icons.cloud_outlined,
+          label: 'Local weather',
+          color: AppTokens.accentBlue,
+          onTap: () => Navigator.pushNamed(context, '/weather'),
+        ),
     ];
 
-    return GridView.count(
-      crossAxisCount: 3,
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 19;
+    return GridView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      crossAxisSpacing: AppTokens.gapM,
-      mainAxisSpacing: AppTokens.gapM,
-      childAspectRatio: 0.95,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: largeText ? 2 : 3,
+        crossAxisSpacing: AppTokens.gapM,
+        mainAxisSpacing: AppTokens.gapM,
+        mainAxisExtent: largeText ? 144 : 116,
+      ),
       children: specs
           .map(
             (s) => QuickActionTile(
@@ -416,9 +294,11 @@ class _NearYouSection extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              ownReports ? 'Your recent reports' : 'Near you',
-              style: AppTokens.sectionTitle(),
+            Expanded(
+              child: Text(
+                ownReports ? 'Your recent reports' : 'Near you',
+                style: AppTokens.sectionTitle(),
+              ),
             ),
             TextButton(
               onPressed: () => Navigator.pushNamed(
@@ -433,7 +313,7 @@ class _NearYouSection extends StatelessWidget {
               ),
               child: Text(
                 'See all',
-                style: GoogleFonts.plusJakartaSans(
+                style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: AppTokens.emergencyRed,
@@ -504,95 +384,6 @@ class _FooterDisclaimer extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-// ── 7. Bottom navigation bar ─────────────────────────────────────────────────
-
-class _HomeBottomNav extends StatelessWidget {
-  const _HomeBottomNav();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFE3E8F1))),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 64,
-          child: Row(
-            children: [
-              _NavItem(
-                icon: Icons.home_rounded,
-                label: 'Home',
-                isActive: true,
-                onTap: () {}, // already on Home
-              ),
-              _NavItem(
-                icon: Icons.map_outlined,
-                label: 'Map',
-                onTap: () => Navigator.pushNamed(context, '/map'),
-              ),
-              _NavItem(
-                icon: Icons.notifications_outlined,
-                label: 'Alerts',
-                onTap: () => Navigator.pushNamed(context, '/alerts'),
-              ),
-              _NavItem(
-                icon: Icons.assignment_outlined,
-                label: 'Reports',
-                onTap: () => Navigator.pushNamed(context, '/my_reports'),
-              ),
-              _NavItem(
-                icon: Icons.settings_outlined,
-                label: 'Settings',
-                onTap: () => Navigator.pushNamed(context, '/settings'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool isActive;
-  final VoidCallback onTap;
-
-  const _NavItem({
-    required this.icon,
-    required this.label,
-    this.isActive = false,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final color = isActive ? AppTokens.emergencyRed : AppTokens.textMuted;
-    return Expanded(
-      child: Semantics(
-        button: true,
-        label: label,
-        selected: isActive,
-        child: InkWell(
-          onTap: onTap,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: color, size: 24),
-              const SizedBox(height: 2),
-              Text(label, style: AppTokens.navLabel(isActive: isActive)),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

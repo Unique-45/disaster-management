@@ -144,12 +144,16 @@ for (const status of ['UNDER_REVIEW', 'VERIFIED']) {
   await call(admin, incident + '/status', 'PATCH', 200, staff, { status, reason: 'Reviewed synthetic exercise location.' });
 }
 const teams = await call(admin, '/rescue-teams', 'GET', 200, staff);
-const team = teams.items.find(row => row.name === 'Demo Flood Response');
+const team = teams.items.find(row => row.name === 'Exercise Flood Response');
 const assignment = await call(admin, '/rescue-assignments', 'POST', 201, staff, {
   incidentId: receipt.reportId, rescueTeamId: team.id
 });
 const assigned = '/rescue-assignments/' + assignment.id;
 await call(rescue, assigned, 'GET', 404, reserve);
+await call(rescue, assigned + '/status', 'PATCH', 409, responder, { status: 'ACKNOWLEDGED' });
+await call(admin, assigned + '/status', 'PATCH', 200, staff, {
+  status: 'DISPATCHED', notes: 'The coordinating authority recorded exercise dispatch.'
+});
 for (const status of ['ACKNOWLEDGED', 'EN_ROUTE']) {
   await call(rescue, assigned + '/status', 'PATCH', 200, responder, { status });
 }

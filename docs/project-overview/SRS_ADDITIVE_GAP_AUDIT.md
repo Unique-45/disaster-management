@@ -1,5 +1,8 @@
 # ResQ-Safe 360 additive SRS gap audit
 
+This audit records the historical revision 1.5 proposal. The owner resolved the numbering question in Task 18. The revised SRS §14 and [architecture change log](../architecture/FOUR_MODEL_AI_ARCHITECTURE.md) supersede the old AI labels below. FR-COMP-06 remains a pending proposal.
+
+
 The approved revision 1.4 baseline contains 223 requirements. The proposed revision 1.5 adds **FR-COMP-06**, bringing the document to 224 unique requirements pending owner review. This audit concerns written requirements. Running functionality and acceptance evidence are recorded separately. [SRS supplement](SRS.md#25-revision-15-additive-supplement) · [Owner decisions](DEFAULT_OWNER_DECISIONS.md) · [Implementation evidence](IMPLEMENTATION_PROGRESS.md)
 
 ## Feature traceability
@@ -26,7 +29,7 @@ The approved revision 1.4 baseline contains 223 requirements. The proposed revis
 3. **Rescue routing and team matching.** Conventional routing evaluates covered endpoints on a versioned graph under closure and coverage constraints. Team matching may consume approved route evidence and eligible team data. An authorized coordinator decides assignment. FR-ROUTE-01–09, FR-AI-RP-01–04, FR-RES-03 and OD-08/10.
 4. **Area risk.** DD-07 aggregates reviewed observations and source-attributed weather over an area and time window. Individual emergency priority, report authenticity, team eligibility and official publication each keep separate evidence.
 
-**Owner decision requested.** Confirm whether “Model 2” should remain the OD-10 name for Rescue Team Matching and Priority or become a label for DD-06 individual SOS triage. If the numbering changes, confirm the intended names for matching, DD-07 area risk, and the routing capability before revising owner decisions, architecture labels or identities used in interfaces. This proposal records the ambiguity in §25. It leaves the approved labels and contracts in place.
+**Historical numbering question, resolved by Task 18.** Confirm whether “Model 2” should remain the OD-10 name for Rescue Team Matching and Priority or become a label for DD-06 individual SOS triage. If the numbering changes, confirm the intended names for matching, DD-07 area risk, and the routing capability before revising owner decisions, architecture labels or identities used in interfaces. This proposal records the ambiguity in §25. It leaves the approved labels and contracts in place.
 
 **Compensation approval.** Review FR-COMP-06 as a proposed Phase 7 requirement. The competent authority must still authorize appeal eligibility, filing windows, permitted evidence, reviewer delegation and remedies. OD-13/14 and DD-17 continue to govern live activation and any settlement.
 

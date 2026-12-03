@@ -28,6 +28,52 @@ class TestVault implements CitizenCredentialStore {
 void main() {
   sqfliteFfiInit();
   test(
+    'protected compensation draft survives reopening in its account only',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('resq-draft-');
+      addTearDown(() => directory.delete(recursive: true));
+      final vault = TestVault();
+      Future<ProtectedReportStore> open(
+        String account,
+        TestVault accountVault,
+      ) => ProtectedReportStore.open(
+        directory.path,
+        'https://exercise.invalid',
+        account,
+        keyStore: accountVault,
+        factory: databaseFactoryFfi,
+      );
+      const draft = {
+        'requestId': 'fixture-request-id',
+        'fields': {'applicantName': 'Sensitive fixture applicant'},
+        'pending': {
+          'requestId': 'fixture-request-id',
+          'photo': 'fixture-photo',
+        },
+      };
+      final original = await open('owner', vault);
+      await original.saveCompensationDraft(draft);
+      final row = (await original.db.query('items')).single;
+      expect(
+        utf8.decode(row['body'] as List<int>, allowMalformed: true),
+        isNot(contains('Sensitive fixture applicant')),
+      );
+      expect(await original.actions(), isEmpty);
+      await original.db.close();
+
+      final other = await open('another-account', TestVault());
+      expect(await other.compensationDraft(), isNull);
+      await other.db.close();
+
+      final reopened = await open('owner', vault);
+      expect(await reopened.compensationDraft(), draft);
+      await reopened.deleteCompensationDraft();
+      expect(await reopened.compensationDraft(), isNull);
+      await reopened.db.close();
+    },
+  );
+
+  test(
     'ground receipt requires replay, timestamp and committed evidence identity',
     () {
       const id = '8ae28636-fee4-4c3a-982a-62b6b6bc16f6';

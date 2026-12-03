@@ -46,7 +46,7 @@ Source-level interfaces exist between mobile/dashboard and backend endpoints, an
 
 The intended target retains the source-evidenced baseline: Flutter/Dart mobile, Node.js/TypeScript/Express backend, Prisma/MySQL persistence, two separate Next.js/React dashboards, and a separate Python/FastAPI routing service. FastAPI is a separate routing service, not a replacement for Express. React is used by Next.js, not a competing dashboard choice. PostgreSQL/PostGIS is not the database implementation evidenced by this audit.
 
-The complete target additionally includes durable offline workflows, Bluetooth store-and-forward, disaster intelligence, cascading-risk relationships, and two independent Python models, optional central integration, UDR, and simulated RL. These are planned or pending confirmation, not current services. Concrete interface schemas, deployment, provider selection and detailed data-access controls remain open under the approved SRS policy.
+The complete target additionally includes durable offline workflows, Bluetooth store-and-forward, disaster intelligence, cascading-risk relationships, and the four primary models. Express orchestration, optional user-data reporting and A* are supporting capabilities. See the [Task 18 architecture](FOUR_MODEL_AI_ARCHITECTURE.md) for the current scope and implementation boundaries. Concrete interface schemas, deployment, provider selection and detailed data-access controls remain open under the approved SRS policy.
 
 ## 6. System Context and External Actors
 
@@ -323,7 +323,7 @@ No AI/ML model, service, coordinator, or module integration was found in the imp
 
 ### 16.5 Report Validation
 
-The independent Report Validation model classifies reports as Likely Genuine, Suspicious, Possible Duplicate or Uncertain. It supplies evidence indicators, confidence, model version and explanation where supported. Authorized staff review suggestions. Express retains report and decision authority. Each model uses separate versioned data, training and evaluation. RL remains simulation-only. See [SRS model specifications](../project-overview/SRS.md#14-aiml-module-specifications-and-promotion-gates).
+Model 1 provides advisory Correct, Fake or Uncertain outcomes and separate duplicate indicators. Historical demo contracts retain their legacy wire labels. It supplies evidence indicators, confidence, model version and explanation where supported. Authorized staff review suggestions. Express retains report and decision authority. Each model uses separate versioned data, training and evaluation. RL remains simulation-only. See [SRS model specifications](../project-overview/SRS.md#14-aiml-module-specifications-and-promotion-gates).
 
 ## 17. Inter-Module Communication
 
@@ -542,7 +542,7 @@ Hosting model and network boundaries for the backend, dashboard, mobile app, MyS
 7. Bluetooth is mock-only in `origin/feature/mobile-app:mobile-app/lib/services/bluetooth_gateway.dart`.
 8. Routing uses a synthetic New Delhi graph in `origin/feature/routing-rl:routing/graph.py`; no live road provider or traffic feed is established.
 9. A* is conventional routing, not RL.
-10. No code was found for the two independent Python models, optional central integration, UDR, and simulated RL.
+10. This historical snapshot predates the current AI prototype. See the [Task 18 inventory](FOUR_MODEL_AI_INVENTORY.md) for the current code and gaps.
 11. Deployment and test results were not established by this audit.
 
 These are findings about audited source snapshots; they do not prove runtime failure or exclude work outside the inspected refs.

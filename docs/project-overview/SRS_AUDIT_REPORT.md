@@ -1,5 +1,8 @@
 # ResQ-Safe 360 SRS audit
 
+For the owner-authorized AI scope and current evidence, see the [Task 18 architecture and traceability](../architecture/FOUR_MODEL_AI_ARCHITECTURE.md). Findings below retain their original evidence date.
+
+
 1 December 2026 · Working-tree SRS revision 1.2 · Branch `feature/phase-1` · HEAD `02b9c8078bd4158069853a72d8a94681c8eb93a0`
 
 ## 1. Executive summary

@@ -19,10 +19,10 @@ enum OfferType {
   static OfferType fromString(String? value) {
     if (value == null) return OfferType.other;
     return switch (value.toUpperCase()) {
-      'SUPPLIES' => OfferType.supplies,
+      'SUPPLIES' || 'FOOD_WATER' => OfferType.supplies,
       'SHELTER' => OfferType.shelter,
       'FIRST_AID' => OfferType.firstAid,
-      'TRANSPORTATION' => OfferType.transportation,
+      'TRANSPORTATION' || 'TRANSPORT' => OfferType.transportation,
       _ => OfferType.other,
     };
   }
@@ -43,6 +43,20 @@ class AssistanceOffer {
   final String message;
   final DateTime createdAt;
   final SyncState syncState;
+  final String? workflowStatus;
+  final bool canReview;
+  final String? nearbyNotificationId;
+
+  String? get workflowLabel => switch (workflowStatus) {
+    'OFFERED' => 'Offered',
+    'ACCEPTED' => 'Accepted',
+    'IN_PROGRESS' => 'In progress',
+    'COMPLETED' => 'Completion submitted',
+    'DECLINED' => 'Declined',
+    'CANCELLED' => 'Withdrawn',
+    'EXPIRED' => 'Expired',
+    _ => null,
+  };
 
   const AssistanceOffer({
     required this.clientActionId,
@@ -51,6 +65,9 @@ class AssistanceOffer {
     required this.message,
     required this.createdAt,
     this.syncState = SyncState.localOnly,
+    this.workflowStatus,
+    this.canReview = false,
+    this.nearbyNotificationId,
   });
 
   Map<String, dynamic> toApiJson() {

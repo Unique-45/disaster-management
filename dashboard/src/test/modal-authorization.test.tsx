@@ -6,6 +6,7 @@ import { IncidentReport } from '../types';
 import * as api from '../lib/api';
 
 vi.mock('../lib/api', () => ({
+  request: vi.fn(async () => ({ data: { items: [] }, isMock: false })),
   updateIncidentStatus: vi.fn(),
   getIncidentHistory: vi.fn(),
   getRescueTeams: vi.fn(),
@@ -160,5 +161,30 @@ describe('IncidentDetailModal Component and RBAC Authorization', () => {
     expect(
       screen.getByText(/Location unavailable/i)
     ).toBeInTheDocument();
+  });
+
+  it('requires a scoped coordinator to enter dispatch evidence and verifies the response', async () => {
+    vi.mocked(api.request).mockImplementation(async (path, options) => {
+      if (path.includes('/assignments?')) {
+        return { data: { items: [{ id: 'dispatch-1', status: 'ASSIGNED' }] } } as never;
+      }
+      if (path === '/v1/rescue-assignments/dispatch-1/status') {
+        expect(options?.method).toBe('PATCH');
+        expect(JSON.parse(String(options?.body))).toEqual({
+          status: 'DISPATCHED', notes: 'Fixture radio confirmation',
+        });
+        return { data: { id: 'dispatch-1', status: 'DISPATCHED' } } as never;
+      }
+      return { data: {} } as never;
+    });
+    const onStatusUpdated = vi.fn();
+    render(<IncidentDetailModal incident={{ ...mockIncident, status: 'ASSIGNED' }}
+      currentUserRole="OPERATOR" onClose={vi.fn()} onStatusUpdated={onStatusUpdated} />);
+    const dispatch = await screen.findByRole('button', { name: 'Record dispatch' });
+    expect(dispatch).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Dispatch evidence' }), { target: { value: 'Fixture radio confirmation' } });
+    fireEvent.click(dispatch);
+    expect(await screen.findByText('Dispatch recorded. Team acknowledgement is pending.')).toBeInTheDocument();
+    expect(onStatusUpdated).toHaveBeenCalledOnce();
   });
 });

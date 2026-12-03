@@ -35,6 +35,7 @@ class LocationSnapshot {
   final DateTime capturedAt;
   final LocationSource source;
   final bool isCurrent;
+  final bool captureTimeKnown;
 
   const LocationSnapshot({
     required this.latitude,
@@ -43,6 +44,7 @@ class LocationSnapshot {
     required this.capturedAt,
     this.source = LocationSource.gps,
     this.isCurrent = true,
+    this.captureTimeKnown = true,
   });
 
   Map<String, dynamic> toJson() {
@@ -52,6 +54,8 @@ class LocationSnapshot {
       'accuracy_meters': accuracyMeters,
       'captured_at': DateTimeUtils.toIso8601Utc(capturedAt),
       'source': source.toApiString(),
+      if (!isCurrent) 'is_current': false,
+      if (!captureTimeKnown) 'capture_time_known': false,
     };
   }
 
@@ -64,11 +68,18 @@ class LocationSnapshot {
           DateTimeUtils.tryParse(json['captured_at'] as String?) ??
           DateTime.now(),
       source: LocationSource.fromString(json['source'] as String?),
-      isCurrent: json['is_current'] as bool? ?? true,
+      captureTimeKnown: json['capture_time_known'] as bool? ??
+          DateTimeUtils.tryParse(json['captured_at'] as String?) != null,
+      isCurrent:
+          json['is_current'] as bool? ??
+          LocationSource.fromString(json['source'] as String?) !=
+              LocationSource.lastKnown,
     );
   }
 
-  String get ageDescription => DateTimeUtils.formatRelativeAge(capturedAt);
+  String get ageDescription => captureTimeKnown
+      ? DateTimeUtils.formatRelativeAge(capturedAt)
+      : 'Time unavailable';
 
   @override
   String toString() {

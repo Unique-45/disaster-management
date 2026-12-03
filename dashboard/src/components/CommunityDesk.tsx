@@ -17,10 +17,10 @@ type Transaction = {
 type Rewards = { items: Transaction[]; nextCursor?: string; availablePoints: number; verifiedContributions: number };
 const label = (value: string) => value.replaceAll('_', ' ').toLowerCase();
 
-export default function CommunityDesk() {
+export default function CommunityDesk({ initialMatchId }: { initialMatchId?: string } = {}) {
   const [list, setList] = useState<Listing[]>([]);
   const [rewards, setRewards] = useState<Rewards>();
-  const [history, setHistory] = useState<{ status: string; actorId?: string; reason?: string; createdAt: string; id: string }[]>();
+  const [history, setHistory] = useState<{ status: string; actorId?: string; reason?: string; createdAt: string; id: string; locationEvidence?: { meters: number; accuracyMeters: number } }[]>();
   const [requestId, setRequestId] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -38,6 +38,7 @@ export default function CommunityDesk() {
   }
 
   useEffect(() => { void refresh().finally(() => setBusy(false)); }, []);
+  useEffect(() => { if (initialMatchId) void showHistory(initialMatchId); }, [initialMatchId]);
 
   async function showHistory(id: string) {
     setBusy(true);
@@ -121,7 +122,7 @@ export default function CommunityDesk() {
         const citizenReason = form.get('citizenReason') || undefined;
         void submit(review.action === 'reverse' ? `/v1/community/rewards/${review.id}/reverse`
           : `/v1/community/matches/${review.id}/actions`, { reason, citizenReason, ...(review.action === 'RECORD_ALTERNATIVE_EVIDENCE' && { reviewerId: form.get('reviewerId') }), ...(review.action === 'reverse' ? {} : { action: review.action }) },
-          review.action === 'VERIFY' ? 'Verification and point credit recorded.' : 'Decision recorded.');
+          'Decision recorded. Wallet history shows any posted credit.');
       }}>
         {review.action === 'RECORD_ALTERNATIVE_EVIDENCE' && <label>Independent reviewer account ID<input required name="reviewerId" /></label>}
         {['VERIFY', 'reverse'].includes(review.action) && <label>Explanation visible to the contributor<textarea name="citizenReason" minLength={4} maxLength={500} required /></label>}
@@ -139,11 +140,11 @@ export default function CommunityDesk() {
             <small>{item.linkedEmergency ? `Linked to ${item.incidentId} · ` : ''}{item.area}{item.quantity ? ` · Quantity ${item.quantity}` : ''}</small></div>
           <div className={styles.controls}><span>{label(item.status)}</span>
             {item.kind === 'OFFER' && match && <button disabled={busy} onClick={() => void showHistory(match.id)}>Match history</button>}
-            {item.kind === 'OFFER' && match && !['VERIFIED', 'REJECTED', 'UNABLE_TO_VERIFY'].includes(item.status) &&
+            {item.kind === 'OFFER' && match && !['VERIFIED', 'REJECTED', 'UNABLE_TO_VERIFY', 'CANCELLED'].includes(item.status) &&
               <><button disabled={busy} onClick={() => setReview({ id: match.id, action: 'REJECT' })}>Reject</button>
                 {item.status === 'COMPLETION_SUBMITTED' &&
                   <button disabled={busy} onClick={() => setReview({ id: match.id, action: 'RECORD_ALTERNATIVE_EVIDENCE' })}>Record alternative evidence</button>}
-                {['COMPLETION_SUBMITTED', 'ALTERNATIVE_EVIDENCE_REVIEW', 'FULFILLMENT_CONFIRMED'].includes(item.status) &&
+                {['COMPLETION_SUBMITTED', 'ALTERNATIVE_EVIDENCE_REVIEW', 'FULFILLMENT_CONFIRMED', 'DISPUTED'].includes(item.status) &&
                   <button disabled={busy} onClick={() => setReview({ id: match.id, action: 'UNABLE_TO_VERIFY' })}>Unable to verify</button>}
                 {['FULFILLMENT_CONFIRMED', 'ALTERNATIVE_EVIDENCE_REVIEW'].includes(item.status) && <button disabled={busy} onClick={() => setReview({ id: match.id, action: 'VERIFY' })}>Verify</button>}</>}
           </div>
@@ -152,7 +153,7 @@ export default function CommunityDesk() {
     </section>
     {history && <section className={styles.panel}><h2>Match history</h2>
       <ol>{history.map(event => <li key={event.id}>{label(event.status)} · {new Date(event.createdAt).toLocaleString()}
-        {event.actorId && ' · ' + event.actorId}{event.reason && ' · ' + event.reason}</li>)}</ol>
+        {event.locationEvidence && ` · Location evidence ${event.locationEvidence.meters} m from task, reported accuracy ${event.locationEvidence.accuracyMeters} m`}{event.actorId && ' · ' + event.actorId}{event.reason && ' · ' + event.reason}</li>)}</ol>
       <button onClick={() => setHistory(undefined)}>Close history</button>
     </section>}
     <section className={styles.panel}>

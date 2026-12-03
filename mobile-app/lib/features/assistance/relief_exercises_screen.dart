@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../core/widgets/citizen_scaffold.dart';
+import '../../core/widgets/citizen_page.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -38,8 +40,17 @@ class _ReliefExercisesScreenState extends State<ReliefExercisesScreen> {
   List<Map> documents = [];
   Map<String, dynamic>? draft;
   bool busy = false;
+  bool loadedApplications = false;
 
   ApiClient get api => context.read<ApiClient>();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) run(load);
+    });
+  }
 
   @override
   void dispose() {
@@ -85,6 +96,7 @@ class _ReliefExercisesScreenState extends State<ReliefExercisesScreen> {
     if (!mounted) return;
     final result = (data['items'] as List).whereType<Map>().toList();
     cases = next == null ? result : [...cases, ...result];
+    loadedApplications = true;
     cursor = data['nextCursor'] as String?;
     if (next == null) detail = null;
   }
@@ -127,7 +139,9 @@ class _ReliefExercisesScreenState extends State<ReliefExercisesScreen> {
     documents = [];
     final result = await api.get('$endpoint/$id/custody/documents');
     if (mounted) {
-      documents = ((result['data'] as Map)['items'] as List).whereType<Map>().toList();
+      documents = ((result['data'] as Map)['items'] as List)
+          .whereType<Map>()
+          .toList();
     }
   }
 
@@ -221,15 +235,35 @@ class _ReliefExercisesScreenState extends State<ReliefExercisesScreen> {
       'REJECTED' when detail?['kind'] == 'COMPENSATION' => 'APPEAL',
       _ => null,
     };
-    return Scaffold(
-      appBar: AppBar(title: const Text('Relief & recovery exercise')),
+    return CitizenScaffold(
+      appBar: CitizenAppBar(
+        title: const Text('Relief & recovery exercise'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh my applications',
+            icon: const Icon(Icons.refresh_rounded),
+            onPressed: busy ? null : () => run(load),
+          ),
+        ],
+      ),
       body: Form(
         key: form,
-        child: ListView(
-          padding: const EdgeInsets.all(20),
+        child: CitizenPage(
           children: [
-            const Text(
-              'Use synthetic references only. Exercise decisions do not establish financial eligibility or payment.',
+            const Card(
+              margin: EdgeInsets.zero,
+              color: Color(0xFFE6F0FF),
+              child: ListTile(
+                leading: Icon(Icons.inventory_2_outlined),
+                title: Text('Exercise applications'),
+                subtitle: Text(
+                  'Use synthetic references only. Exercise decisions do not establish financial eligibility or payment.',
+                ),
+              ),
+            ),
+            Text(
+              'New application',
+              style: Theme.of(context).textTheme.titleLarge,
             ),
             DropdownButtonFormField<String>(
               initialValue: kind,
@@ -310,20 +344,33 @@ class _ReliefExercisesScreenState extends State<ReliefExercisesScreen> {
                 onPressed: busy ? null : () => setState(() => draft = null),
                 child: const Text('Edit application'),
               ),
-            OutlinedButton(
-              onPressed: busy ? null : () => run(load),
-              child: const Text('Refresh my applications'),
-            ),
             if (busy) const LinearProgressIndicator(),
             if (message case final text?)
-              Semantics(liveRegion: true, child: Text(text)),
+              Semantics(
+                liveRegion: true,
+                child: ListTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: Text(text),
+                ),
+              ),
+            Text(
+              'My applications',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            if (loadedApplications && cases.isEmpty && !busy)
+              const Text('Exercise applications appear here after submission.'),
             for (final item in cases)
-              ListTile(
-                title: Text(item['reference'] as String),
-                subtitle: Text(title(item['status'] as String)),
-                onTap: busy
-                    ? null
-                    : () => run(() => open(item['id'] as String)),
+              Card(
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const Icon(Icons.description_outlined),
+                  title: Text(item['reference'] as String),
+                  subtitle: Text(title(item['status'] as String)),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: busy
+                      ? null
+                      : () => run(() => open(item['id'] as String)),
+                ),
               ),
             if (cursor case final page?)
               TextButton(

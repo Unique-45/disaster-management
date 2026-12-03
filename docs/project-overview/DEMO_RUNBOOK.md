@@ -17,7 +17,7 @@ The model service checks for scikit-learn 1.7.2, which matches the saved artifac
 
 ```bash
 python3 -m venv /tmp/resq-ai-faculty
-/tmp/resq-ai-faculty/bin/python -m pip install -r resq_ai_demo/faculty-requirements.txt
+/tmp/resq-ai-faculty/bin/python -m pip install -r resq_ai_demo/requirements.txt
 export RESQ_AI_PYTHON=/tmp/resq-ai-faculty/bin/python
 ```
 
@@ -67,7 +67,7 @@ The launcher checks the Python environment before startup. When compatible packa
 9. Rescue can record arrival and use **Recommend resolution** after entering field evidence. In Admin, sign in as **Operator**, open the current recommendation and enter a reason before approving it or returning it for more evidence. Check the citizen's resulting status.
 10. Open Admin **Risk predictions**. In **Report Validation**, keep the sample synthetic text, confirm it is synthetic, and select **Run Report Validation**. In **Incident Priority**, use Flood, severity 4, 12 affected people, and 1 competing incident. Confirm the values are synthetic and select **Run Incident Priority**. Compare each result's label, model score, input features, prediction time and artifact fingerprint. These are advisory scores from models trained on simulated data.
 
-The startup command loads `resq_ai_demo/validator.joblib` and `priority.joblib` without retraining. Report validation uses the existing character TF-IDF and logistic regression pipeline. Priority uses the existing random forest with integer-encoded category in the order Flood, Fire, Earthquake, Accident, Medical, followed by severity, affected people and competing incidents. The demo does not send incident database records to Python. It presents local sample inference without running the separate rule-based team ranking or reinforcement learning. To inspect the saved-artifact evaluation, run `(cd resq_ai_demo && "${RESQ_AI_PYTHON:-python3}" -B evaluate_saved.py)`.
+The startup command loads `resq_ai_demo/validator.joblib` and `priority.joblib` without retraining. Report validation uses the existing character TF-IDF and logistic regression pipeline. Priority uses the existing random forest with integer-encoded category in the order Flood, Fire, Earthquake, Accident, Medical, followed by severity, affected people and competing incidents. The demo does not send incident database records to Python. It presents local sample inference without running the separate rule-based team ranking or reinforcement learning. Run `(cd resq_ai_demo && "${RESQ_AI_PYTHON:-python3}" -B -m unittest -v test_all)` for the component checks. The Model 2 fusion, Model 3 ranking and Model 4 route exercise use the isolated prototype.
 
 ## Demonstrate offline storage on Android
 
@@ -135,7 +135,7 @@ Use Node.js 22, MySQL 8.4, Flutter with Web support and Python 3.13. Provision a
 | `FORECAST_PROVIDER=open-meteo`, `WEATHER_API_URL`, `ROUTING_SERVICE_URL` | Opt-in forecast, external weather alert client and routing adapter. Apply issuer, coverage, data rights and approval requirements before operational use. |
 | `GROUND_REPORTS_ENABLED`, `NEARBY_INBOX_ENABLED`, `EMERGENCY_TRIAGE_ENABLED` | Local incident features enabled by the exercise launcher. |
 
-The launcher runs Prisma generation and `prisma migrate deploy` on the fixture, builds Express with `npm run build`, and runs `node dist/server.js`. It builds the dashboards with `npm run build` and `npm run build:rescue`, then starts both with `next start`. Flutter uses `flutter build web` and the local static server. Python uses `python3 -B -m uvicorn faculty_api:app`. The launcher supplies the correct directories, flags and bindings.
+The launcher runs Prisma generation and `prisma migrate deploy` on the fixture, builds Express with `npm run build`, and runs `node dist/server.js`. It builds the dashboards with `npm run build` and `npm run build:rescue`, then starts both with `next start`. Flutter uses `flutter build web` and the local static server. Python uses `python3 -B -m uvicorn private_api:app`. The launcher supplies the correct directories, flags and bindings.
 
 For a local backup rehearsal, provision a dedicated disposable fixture, populate it with the integration scenario, and confirm its data-directory identity and disabled TCP networking. Run the following against that fixture only. Keep the dump in the private fixture directory.
 
@@ -270,3 +270,62 @@ export RESQ16_OFFLINE_PORT=3030
 ```
 
 The test uses a seeded citizen credential directly from the private fixture file. Keep the fixture and its credentials out of Git. It submits a synthetic SOS and two photos via authenticated loopback HTTP, drops the first committed replies and checks same-body replay and account readback. Use the [Task 16 procedure](TASK_16_ACCEPTANCE.md#exact-prerequisites-and-physical-test-procedure) for native capture, physical offline relay and Firebase acknowledgement.
+
+### Android-only Firebase prerequisite
+
+The resumed Task 16 check verified the matching package and project in the file at the Android app path. The initial remediation below records the previous package mismatch.
+
+In Firebase Console, open **Disaster Management → Project settings → General → Your apps**. Use the Android registration for `com.disastermanagement.mobile_app` in existing project `disaster-management-app1` (`988929170734`), or register that exact Android package in the same project if it is absent. Download that app's `google-services.json` to `mobile-app/android/app/google-services.json`. The supplied repository-root file is for `ResQ.Safe360.Android` and cannot be used for this build. [Android acceptance report](TASK_16_ACCEPTANCE.md#android-only-firebase-configuration-check--2-december-2026)
+
+### Android Firebase staging rehearsal
+
+1. Use an authorized staging backend and a freshly migrated database. Keep `COMMUNICATION_ENABLED=true`, `NEARBY_INBOX_ENABLED=true` and `ANDROID_FCM_ENABLED=true` in its protected environment. Set `ANDROID_FCM_TOKEN_KEY` to a stable, protected 32-byte value encoded as 64 hexadecimal characters. Supply Google Application Default Credentials authorized for FCM sends in project `disaster-management-app1`. Only the backend uses those credentials.
+2. Build with `flutter build apk --debug --no-pub --target-platform android-arm64 --dart-define=RESQ_ANDROID_FCM=true` and the staging API build parameters. Use a Play-services Android device. Sign in with an authorized synthetic citizen, enable the OS notification permission and Emergency inbox channel, and establish a recent permitted location fix. Use another account to submit a synthetic Quick SOS nearby.
+3. Record the committed SOS receipt, the scoped inbox entry, the FCM message ID and `acceptedAt`, the Android app callback and `deliveredAt`, and finally the explicit acknowledgement timestamp. Verify that a notification tap opens the inbox. Test foreground, background, permission denial, channel disablement, reconnect, cold start, reboot, token rotation, sign-out, and duplicate wake-ups. Keep location eligibility current before the SOS. Test offline queue replay separately from radio delivery.
+4. Rehearse the migration on a disposable copy before activation. To suspend dispatch, disable `ANDROID_FCM_ENABLED` and retain the additive columns and history. Keep the token encryption key stable across instances during normal operation. A key replacement requires revoking affected encrypted bindings and re-registering devices. Preserve provider and receipt evidence during recovery.
+
+See the official [Firebase Android message-priority and Doze procedure](https://firebase.google.com/docs/cloud-messaging/android-message-priority).
+
+### Task 17 Android staging acceptance
+
+1. Use the [Task 17 evidence matrix](TASK_17_ACCEPTANCE.md#phases-be--acceptance-matrix). Start with `adb devices -l` and record each authorized device's Android version with `adb -s <serial> shell getprop ro.build.version.release`. Verify the APK checksum and signature before installation. The Task 16 APK uses the default backend `http://127.0.0.1:3030/api`. For a private host staging backend on that port, use `adb -s <serial> reverse tcp:3030 tcp:3030` on each connected device. If an approved staging URL is required instead, build with `--dart-define=BACKEND_URL=<staging-url>` and `--dart-define=RESQ_ANDROID_FCM=true` and record the new APK checksum.
+2. Enable the protected staging configuration in the preceding section. Use separate synthetic reporter and recipient accounts, and acquire a recent permitted location fix before the recipient is moved to the target app state. Include an out-of-range or stale-fix recipient control. Run Quick SOS with the assessment worker paused, verify the committed receipt and outbox processing, and then let assessment resume.
+3. Record a correlation ID and independent timestamp for the SOS commit, nearby selection and outbox attempt, actual FCM message acceptance, Android callback and display, and explicit acknowledgement. Record missing evidence as unavailable. Never copy registration tokens, ADC contents, account credentials or precise location into the report. Use the same logical submission ID for offline replay and verify a single central record. Record duplicate registration, refresh, invalid-token handling, explicit revocation, and logout separately.
+4. Test foreground, background, process termination, force-stop, restart, Android permission denial and grant, and network loss and recovery as separate scenarios. For Bluetooth LE and Wi-Fi Direct use compatible enrolled peers and record discovery, authorized connection, transfer, peer receipt and central replay separately after a native transport is available.
+
+### Task 18 evidence boundaries
+
+For an updated Task 18 APK, include a tap on a nearby SOS notification and check that it opens the matching scoped detail. Opening the detail must leave acknowledgement pending until the person explicitly acknowledges it. In a token refresh exercise, compare the old and new bindings and verify that only queued retry work transfers with its existing retry schedule. Preserve Task 17 artifact hashes when comparing outcomes.
+
+The native BLE and Wi-Fi Direct channel can discover foreground candidates and negotiate OS links. A live relay exercise still requires enrolled peers, an authenticated transfer path and gateway custody under OD-05. Treat a candidate, a negotiated link, an encrypted local relay record and an authenticated central receipt as distinct pieces of evidence. [Implementation evidence and remaining integration](TASK_18_IMPLEMENTATION.md)
+
+## Task 18 four-model rehearsal
+
+Keep the standard local launcher for authenticated ground reports and model exercises. The [Python README](../../resq_ai_demo/README.md) explains how to run the isolated sample endpoints for Model 2 fixture fusion, Model 3 priority and eligible candidate preview, and Model 4 routing with A* comparison. The optional private forecast check requires an authorized user-agent identity and approved service use. Keep forecast source attribution visible and use the standard authorized alert workflow separately. See the [model contracts](../architecture/FOUR_MODEL_AI_ARCHITECTURE.md#model-api-contracts).
+
+## Task 19 connected Phase 5 rehearsal
+
+Use a private local demo database with migration `9zzz_phase5_assessments`. Keep the demo sender and database isolated. Set `RESQ_PHASE5_AREA=true` and `RESQ_PHASE5_WEATHER_FIXTURE=true` for the connected area exercise. The backend shares its existing private model origin and bearer key with FastAPI. Turn on the existing ground report, nearby inbox, triage and communication workers. Use `RESQ_PHASE5_MODEL3=true` to exercise private SOS advice. Only an approved routing origin and graph digest can supply candidate ETA evidence.
+
+- Open a verified report in the Admin Dashboard. Link five distinct, current ground reports with corroborating conditions and a Model 1 v2 Correct advisory through the authorized review workflow. Choose **Assess reviewed evidence**. Review provider attribution and validity, then create the simulation draft. Sign in as a separate administrator to authorize it from Disaster alerts. Confirm the demo label and scoped in-app receipt on the existing Flutter surfaces.
+- Supply current test readiness through the staff team endpoint and a simulated A* contract fixture. Submit Quick SOS. Confirm the independent nearby receipt and later staff advice. Assign through the existing authority flow and open the case on the separate Rescue Team Dashboard to see advisory priority.
+- In the assigned case, use **Calculate training route** and then close the roads out of the training station. The route exercise displays the policy version, method and failure reason.
+- With the above flags and a newly provisioned private MySQL fixture, run `RUN_PHASE5_MODELS_TEST=true node --import tsx --test tests/integration/phase5-models.mysql.test.ts` from `backend`. The test supplies scoped synthetic routing evidence and a controlled Model 1 worker result. Run the existing faculty test separately with a warmed CLIP snapshot to exercise real local inference against its saved artifacts.
+
+Run `python3 -B evaluate_ground_task19.py` and `python3 -B evaluate_routes_task19.py` from `resq_ai_demo` to reproduce the model evaluations. The ground benchmark requires the pinned CLIP snapshot, installed image dependencies and the existing backend Node dependencies. See the [Task 19 completion report](TASK_19_PHASE5_INTEGRATION.md).
+
+## Task 20 validation rehearsal
+
+Run `python3 -B evaluate_ground_task20.py` and `python3 -B evaluate_routes_task20.py` from `resq_ai_demo`. The paired evaluation uses the saved text artifact and pinned CLIP. The controlled subset exercises fusion with fixed upstream outputs. Keep both results distinct when recording evidence.
+
+For the connected fixture, use the Task 19 guards and start FastAPI with the pinned image model warmed. Set `RUN_PHASE5_WARM_MODEL1_TEST=true` with `RUN_PHASE5_MODELS_TEST=true` for the optional actual Model 1 path. Validate database restore only on a disposable socket-only instance using the backup procedure above. On Android, use the installed JDK 17 for the ARM64 debug build. Verify the APK separately from physical receipt and staging tests. See the [Task 20 result](TASK_20_MODEL_VALIDATION.md).
+
+### Task 21 offline evaluation
+
+From `resq_ai_demo`, run `python3 -B evaluate_routes_task21.py` for frozen routing comparison and `python3 -B evaluate_ground_task20.py` for the paired regression. With an authorized local evaluation corpus, run `python3 -B evaluate_ground_task21.py /path/to/manifest.json`. The JSON object carries `dataset_id`, `provenance`, `mode` (`SYNTHETIC` or `DECLARED_FIELD`) and `cases`. Each case carries its `split`, pseudonymous `event_group`, `contributor_group`, `source_group`, `description`, expected advisory label, and up to five `photos` with relative `file` and `expected_condition`. An optional `duplicate_indicators` boolean applies the existing advisory abstention. Keep the authorized photos below the manifest directory. Test only after the partitions and adjudication are locked.
+
+Run the existing push lifecycle test with `RUN_PUSH_EXERCISE_MYSQL=true` on a dedicated fresh socket-only demo fixture. The injected sender exercises states without Firebase traffic. Retain the separate physical acceptance procedure above for a staged real-device run.
+
+### Task 22 demo validity checks
+
+In the area exercise, an expired assessment retains a history/validity notice and removes the current estimate and draft action. Run another scoped assessment to refresh it. Assigned team recommendations disappear when the configured routing graph no longer matches the saved provenance. The history remains visible through existing authorized views. The [Android checklist](TASK_22_EXTERNAL_DEPENDENCIES.md#android-physical-acceptance-checklist) records the exact staged device requirements. Ordinary fixture runs still use the existing fake sender.

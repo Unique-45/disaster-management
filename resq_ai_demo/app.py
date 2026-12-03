@@ -1,6 +1,7 @@
 """Demo AI API. Run: uvicorn app:app --port 8001"""
 from datetime import datetime
 from difflib import SequenceMatcher
+from pathlib import Path
 from math import asin, cos, radians, sin, sqrt
 from typing import Optional
 
@@ -10,8 +11,9 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="ResQ-Safe AI demo")
-validator = joblib.load("validator.joblib")
-priority_model = joblib.load("priority.joblib")
+artifact_dir = Path(__file__).resolve().parent
+validator = joblib.load(artifact_dir / "validator.joblib")
+priority_model = joblib.load(artifact_dir / "priority.joblib")
 CATEGORIES = ["FLOOD", "FIRE", "EARTHQUAKE", "ACCIDENT", "MEDICAL"]
 VERSION = "demo-1 (SIMULATED data)"
 
@@ -56,7 +58,7 @@ def distance_km(a, b):
         return None
     la1, lo1, la2, lo2 = map(radians, (a.latitude, a.longitude, b.latitude, b.longitude))
     h = sin((la2 - la1) / 2) ** 2 + cos(la1) * cos(la2) * sin((lo2 - lo1) / 2) ** 2
-    return 2 * 6371 * asin(sqrt(h))
+    return 2 * 6371 * asin(sqrt(min(1.0, h)))
 
 
 @app.post("/validate")
@@ -107,6 +109,6 @@ def match(body: MatchIn):
                    f"{d:.1f} km straight line" if d is not None else "distance unknown"]
         ranked.append({"teamId": team.id, "name": team.name,
                        "score": round(score, 1), "reasons": reasons})
-    ranked.sort(key=lambda t: t["score"], reverse=True)
+    ranked.sort(key=lambda t: (-t["score"], t["teamId"]))
     return {"priority": priority, "confidence": confidence, "teams": ranked[:3],
             "note": "Recommendation only. An Operator must decide.", "version": VERSION}

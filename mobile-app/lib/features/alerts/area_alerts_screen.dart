@@ -1,23 +1,34 @@
 import 'dart:async';
 
+import '../../core/widgets/citizen_scaffold.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/utils/date_time_utils.dart';
+import '../../core/widgets/area_lookup.dart';
+import '../../core/widgets/citizen_page.dart';
 import '../../data/remote/api_client.dart';
 import '../../models/location_snapshot.dart';
 import '../../services/location_service.dart';
 import 'alert_failure.dart';
+import 'published_alerts.dart';
+import '../weather/local_conditions.dart';
+import '../weather/local_conditions_cards.dart';
 
 class AreaAlertsScreen extends StatefulWidget {
-  const AreaAlertsScreen({super.key});
+  const AreaAlertsScreen({super.key, this.initialArea});
+
+  final AreaPoint? initialArea;
 
   @override
   State<AreaAlertsScreen> createState() => _AreaAlertsScreenState();
 }
 
 class _AreaAlertsScreenState extends State<AreaAlertsScreen> {
-  LocationSnapshot? _location;
+  DateTime? _gpsCapturedAt;
+  AreaPoint? _standalonePoint;
+  LocalConditions? _shared;
+  AreaPoint? get _point => _shared?.point ?? _standalonePoint;
   List<Map<String, dynamic>>? _items;
   String? _notice;
   DateTime? _lastChecked;
@@ -27,8 +38,22 @@ class _AreaAlertsScreenState extends State<AreaAlertsScreen> {
   @override
   void initState() {
     super.initState();
+    _shared = context.read<LocalConditions?>();
+    if (widget.initialArea case final point?) {
+      if (_shared == null) _standalonePoint = point;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final shared = _shared;
+        if (shared == null) {
+          unawaited(_load());
+        } else if (LocalConditions.roundArea(point) != shared.point) {
+          unawaited(shared.select(point, 'Selected alert area'));
+        }
+      });
+    }
     _poll = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (_location != null &&
+      if (_shared == null &&
+          _point != null &&
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
           ModalRoute.of(context)?.isCurrent == true) {
         _load();
@@ -42,10 +67,11 @@ class _AreaAlertsScreenState extends State<AreaAlertsScreen> {
     super.dispose();
   }
 
-  bool get _hasRecentLocation {
-    final fix = _location;
-    if (fix == null) return false;
-    final age = DateTime.now().difference(fix.capturedAt);
+  bool get _hasUsableArea {
+    if (_point == null) return false;
+    final capturedAt = _gpsCapturedAt;
+    if (capturedAt == null) return true;
+    final age = DateTime.now().difference(capturedAt);
     return !age.isNegative && age <= const Duration(minutes: 5);
   }
 
@@ -54,11 +80,9 @@ class _AreaAlertsScreenState extends State<AreaAlertsScreen> {
     final service = context.read<LocationService>();
     setState(() {
       _busy = true;
-      _location = null;
       _notice = null;
-      _items = null;
-      _lastChecked = null;
     });
+    AreaPoint? located;
     try {
       var permission = await service.checkPermission();
       if (permission == LocationPermissionStatus.denied ||
@@ -69,7 +93,7 @@ class _AreaAlertsScreenState extends State<AreaAlertsScreen> {
       if (permission != LocationPermissionStatus.granted) {
         setState(
           () => _notice =
-              '${permission.userLabel}. Area alerts require a current location.',
+              '${permission.userLabel}. Enter coordinates to check another area.',
         );
         return;
       }
@@ -78,26 +102,67 @@ class _AreaAlertsScreenState extends State<AreaAlertsScreen> {
       );
       if (!mounted) return;
       if (fix == null || !fix.isCurrent || fix.source != LocationSource.gps) {
-        setState(() => _notice = 'A current location is unavailable.');
+        setState(
+          () => _notice =
+              'Current location unavailable. Enter coordinates to choose an area.',
+        );
         return;
       }
-      _location = fix;
+      located = (latitude: fix.latitude, longitude: fix.longitude);
+      _gpsCapturedAt = fix.capturedAt;
     } catch (_) {
       if (mounted) {
-        setState(() => _notice = 'A current location is unavailable.');
+        setState(
+          () => _notice =
+              'Current location unavailable. Enter coordinates to choose an area.',
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-    if (mounted && _location != null) await _load();
+    if (!mounted || located == null) return;
+    if (_shared case final shared?) {
+      await shared.select(
+        located,
+        'Near device location',
+        forgetSavedArea: true,
+      );
+    } else {
+      setState(() {
+        _standalonePoint = located;
+        _items = null;
+        _lastChecked = null;
+      });
+      await _load();
+    }
+  }
+
+  void _selectArea(AreaPoint point) {
+    setState(() {
+      _standalonePoint = _shared == null ? point : null;
+      _gpsCapturedAt = null;
+      _items = null;
+      _notice = null;
+      _lastChecked = null;
+    });
+    if (_shared case final shared?) {
+      unawaited(shared.select(point, 'Manually selected area', remember: true));
+    } else {
+      unawaited(_load());
+    }
   }
 
   Future<void> _load() async {
     if (_busy) return;
-    final location = _location;
-    if (location == null || !_hasRecentLocation) {
+    if (_shared case final shared?) {
+      await shared.refresh();
+      return;
+    }
+    final location = _point;
+    if (location == null || !_hasUsableArea) {
       setState(() {
-        _location = null;
+        _standalonePoint = null;
+        _gpsCapturedAt = null;
         _items = null;
         _lastChecked = null;
         _notice = 'Update your location to check which alerts apply.';
@@ -111,41 +176,7 @@ class _AreaAlertsScreenState extends State<AreaAlertsScreen> {
         '/api/v1/disaster-alerts/feed',
         body: {'latitude': location.latitude, 'longitude': location.longitude},
       );
-      final data = result['data'];
-      if (result['success'] != true ||
-          data is! Map<String, dynamic> ||
-          data['items'] is! List) {
-        throw const FormatException('Invalid disaster alert feed');
-      }
-      final items = (data['items'] as List<dynamic>)
-          .map((entry) {
-            if (entry is! Map<String, dynamic> ||
-                !const {
-                  'PUBLISHED',
-                  'RESOLVED',
-                  'CANCELLED',
-                  'EXPIRED',
-                }.contains(entry['status']) ||
-                !const {
-                  'DEMO',
-                  'PLATFORM_AUTHORITY',
-                }.contains(entry['sourceKind']) ||
-                !const [
-                  'id',
-                  'title',
-                  'description',
-                  'severity',
-                  'area',
-                  'source',
-                  'type',
-                ].every((key) => entry[key] is String) ||
-                _date(entry['publishedAt']) == null ||
-                _date(entry['expiresAt']) == null) {
-              throw const FormatException('Invalid disaster alert');
-            }
-            return entry;
-          })
-          .toList(growable: false);
+      final items = readPublishedAlerts(result);
       if (!mounted) return;
       setState(() {
         _items = items;
@@ -184,78 +215,125 @@ class _AreaAlertsScreenState extends State<AreaAlertsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
+    final shared = context.watch<LocalConditions?>();
+    final items = shared?.warnings ?? _items;
+    final lastChecked = shared?.checkedWarningsAt ?? _lastChecked;
+    final notice = _notice ?? shared?.warningError;
+    final checking = _busy || shared?.refreshing == true;
+    final checked =
+        shared?.warningsCurrent ?? (_notice == null && _items != null);
+    return CitizenScaffold(
+      appBar: CitizenAppBar(
         title: const Text('Area disaster alerts'),
         actions: [
           IconButton(
             tooltip: 'Refresh area alerts',
-            onPressed: _busy || _location == null ? null : _load,
+            onPressed: checking || _point == null ? null : _load,
             icon: const Icon(Icons.refresh),
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: CitizenPage(
+        onRefresh: _point == null ? null : _load,
         children: [
-          const Text(
-            'Check alerts published by ResQ-Safe 360 for your area. Your location is used to match the affected area.',
-          ),
-          OutlinedButton.icon(
-            onPressed: _busy ? null : _locate,
-            icon: const Icon(Icons.my_location),
-            label: Text(
-              _location == null ? 'Use current location' : 'Update location',
-            ),
-          ),
-          if (_busy) const LinearProgressIndicator(),
-          if (_notice != null)
-            Semantics(liveRegion: true, child: Text(_notice!)),
-          if (_lastChecked != null)
+          if (shared?.point != null) const LocalWeatherCard(),
+          if (notice != null) Semantics(liveRegion: true, child: Text(notice)),
+          if (lastChecked != null)
             Text(
-              'Last checked · ${DateTimeUtils.formatForDisplay(_lastChecked)}',
+              'Last checked · ${DateTimeUtils.formatForDisplay(lastChecked)}',
             ),
-          if (_notice == null && _items?.isEmpty == true)
-            const Text('The feed returned no alerts for this area.'),
-          for (final item in _items ?? const <Map<String, dynamic>>[])
-            Card(
-              key: ValueKey(item['id']),
+          if (checking && lastChecked == null) const LinearProgressIndicator(),
+          if (checked && items?.isEmpty == true)
+            const Card(
               child: ListTile(
-                title: Text(item['title'] as String),
-                subtitle: Text(
-                  '${item['sourceKind'] == 'DEMO' ? 'Demo · ' : ''}'
-                  '${item['type']} · ${item['severity']} · ${_status(item)}\n'
-                  '${item['area']} · Published ${DateTimeUtils.formatForDisplay(_date(item['publishedAt']))}',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: Text(item['title'] as String),
-                    content: SingleChildScrollView(
-                      child: Text(
-                        [
-                          item['source'] as String,
-                          '${item['type']} · ${item['severity']} · ${_status(item)}',
-                          item['area'] as String,
-                          item['description'] as String,
-                          'Published ${DateTimeUtils.formatForDisplay(_date(item['publishedAt']))}',
-                          'Expires ${DateTimeUtils.formatForDisplay(_date(item['expiresAt']))}',
-                        ].join('\n\n'),
-                      ),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Close'),
-                      ),
-                    ],
-                  ),
-                ),
+                leading: Icon(Icons.notifications_none),
+                title: Text('No published alerts for this area.'),
               ),
             ),
+          ..._alertCards(items),
+          AreaLookup(
+            title: _point == null
+                ? 'Choose an alert area'
+                : 'Change alert area',
+            description:
+                'View alerts published through ResQ-Safe 360 for the area you check.',
+            manualAction: 'Check area alerts',
+            busy: _busy,
+            locationLabel: _point == null
+                ? 'Use current location'
+                : 'Update location',
+            onLocate: _locate,
+            onSelect: _selectArea,
+          ),
+          if (shared == null && _point != null)
+            if (_point case final point?)
+              Text(
+                _gpsCapturedAt == null
+                    ? 'Selected area · ${point.latitude.toStringAsFixed(3)}, ${point.longitude.toStringAsFixed(3)}'
+                    : 'Area matched to your recent device location',
+              ),
+          if (shared == null && _point != null)
+            if (_point case final point?)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.cloud_outlined),
+                onPressed: () =>
+                    Navigator.pushNamed(context, '/weather', arguments: point),
+                label: const Text('View weather for this area'),
+              ),
         ],
       ),
     );
   }
+
+  List<Widget> _alertCards(List<Map<String, dynamic>>? items) => [
+    for (final item in items ?? const <Map<String, dynamic>>[])
+      Card(
+        key: ValueKey(item['id']),
+        child: ListTile(
+          leading: Icon(
+            item['sourceKind'] == 'DEMO'
+                ? Icons.science_outlined
+                : Icons.campaign_outlined,
+          ),
+          title: Text(item['title'] as String),
+          subtitle: Text(
+            '${item['sourceKind'] == 'DEMO' ? 'Simulation · ' : ''}'
+            '${item['type']} · ${item['severity']} · ${_status(item)}\n'
+            '${item['area']} · Published ${DateTimeUtils.formatForDisplay(_date(item['publishedAt']))}',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => showDialog<void>(
+            context: context,
+            builder: (context) => AlertDialog(
+              icon: Icon(
+                item['sourceKind'] == 'DEMO'
+                    ? Icons.science_outlined
+                    : Icons.campaign_outlined,
+              ),
+              title: Text(item['title'] as String),
+              content: SingleChildScrollView(
+                child: Text(
+                  [
+                    item['sourceKind'] == 'DEMO'
+                        ? 'Local exercise'
+                        : item['source'] as String,
+                    '${item['type']} · ${item['severity']} · ${_status(item)}',
+                    item['area'] as String,
+                    item['description'] as String,
+                    'Published ${DateTimeUtils.formatForDisplay(_date(item['publishedAt']))}',
+                    'Expires ${DateTimeUtils.formatForDisplay(_date(item['expiresAt']))}',
+                  ].join('\n\n'),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+  ];
 }

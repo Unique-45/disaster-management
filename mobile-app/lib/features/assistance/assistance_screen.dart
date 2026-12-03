@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/widgets/citizen_scaffold.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/date_time_utils.dart';
@@ -10,7 +11,16 @@ import '../../models/assistance_offer.dart';
 import 'assistance_controller.dart';
 
 class AssistanceScreen extends StatefulWidget {
-  const AssistanceScreen({super.key});
+  const AssistanceScreen({
+    super.key,
+    this.incidentId,
+    this.nearbyNotificationId,
+    this.connected = false,
+  });
+
+  final String? incidentId;
+  final String? nearbyNotificationId;
+  final bool connected;
 
   @override
   State<AssistanceScreen> createState() => _AssistanceScreenState();
@@ -18,24 +28,24 @@ class AssistanceScreen extends StatefulWidget {
 
 class _AssistanceScreenState extends State<AssistanceScreen> {
   final _msgController = TextEditingController();
-  final _incidentIdController = TextEditingController(text: 'inc_1001');
   OfferType _selectedType = OfferType.supplies;
 
   @override
   void dispose() {
     _msgController.dispose();
-    _incidentIdController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<AssistanceController>();
+    final incidentId =
+        widget.incidentId ?? (widget.connected ? null : 'inc_1001');
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Community Assistance')),
+    return CitizenScaffold(
+      appBar: CitizenAppBar(title: const Text('Community Assistance')),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: CitizenScaffold.pageInsets,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -70,80 +80,103 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
               const SizedBox(height: 16),
             ],
 
-            // 2. Offer Help Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Offer Volunteer Assistance',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Assistance Category:',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      children: OfferType.values.map((type) {
-                        final isSel = _selectedType == type;
-                        return ChoiceChip(
-                          label: Text(
-                            type.label,
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          selected: isSel,
-                          onSelected: (_) =>
-                              setState(() => _selectedType = type),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _msgController,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        hintText:
-                            'e.g., Can provide 10 clean drinking water cans from safe perimeter...',
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: controller.isSubmitting
-                            ? null
-                            : () async {
-                                if (_msgController.text.trim().isNotEmpty) {
-                                  await controller.submitOffer(
-                                    incidentId: _incidentIdController.text,
-                                    offerType: _selectedType,
-                                    message: _msgController.text,
-                                  );
-                                  _msgController.clear();
-                                }
-                              },
-                        child: controller.isSubmitting
-                            ? const CircularProgressIndicator(
-                                color: Colors.white,
-                              )
-                            : const Text('SUBMIT ASSISTANCE OFFER'),
-                      ),
-                    ),
-                  ],
+            if (controller.errorMessage case final message?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  message,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-            ),
+            if (incidentId == null && widget.nearbyNotificationId == null)
+              const Text(
+                'Open an eligible incident to offer food, water or supplies.',
+              )
+            else
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Offer Volunteer Assistance',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Assistance Category:',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children:
+                            (widget.connected
+                                    ? [OfferType.supplies]
+                                    : OfferType.values)
+                                .map((type) {
+                                  final isSel = _selectedType == type;
+                                  return ChoiceChip(
+                                    label: Text(
+                                      type.label,
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    selected: isSel,
+                                    onSelected: (_) =>
+                                        setState(() => _selectedType = type),
+                                  );
+                                })
+                                .toList(),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _msgController,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          hintText:
+                              'e.g., Can provide 10 clean drinking water cans from safe perimeter...',
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: controller.isSubmitting
+                              ? null
+                              : () async {
+                                  final message = _msgController.text;
+                                  final confirmed = await controller
+                                      .submitOffer(
+                                        incidentId: incidentId ?? '',
+                                        nearbyNotificationId:
+                                            widget.nearbyNotificationId,
+                                        offerType: _selectedType,
+                                        message: message,
+                                      );
+                                  if (mounted &&
+                                      confirmed &&
+                                      _msgController.text == message) {
+                                    _msgController.clear();
+                                  }
+                                },
+                          child: controller.isSubmitting
+                              ? const CircularProgressIndicator(
+                                  color: Colors.white,
+                                )
+                              : const Text('SUBMIT ASSISTANCE OFFER'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             const SizedBox(height: 24),
 
             // 3. My Submitted Offers List
@@ -154,7 +187,8 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
             const SizedBox(height: 12),
             if (controller.isLoading)
               const LoadingView(message: 'Loading your offers...')
-            else if (controller.myOffers.isEmpty)
+            else if (controller.myOffers.isEmpty &&
+                controller.errorMessage == null)
               const Text(
                 'You have not submitted any volunteer offers yet.',
                 style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
@@ -181,6 +215,38 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
                             StatusBadge.syncState(offer.syncState),
                           ],
                         ),
+                        if (offer.workflowLabel case final label?) Text(label),
+                        if (widget.connected && offer.workflowStatus != null)
+                          Wrap(
+                            spacing: 8,
+                            children: [
+                              if (offer.workflowStatus == 'ACCEPTED')
+                                _action(
+                                  controller,
+                                  offer.clientActionId,
+                                  'IN_PROGRESS',
+                                  'Start assistance',
+                                ),
+                              if (offer.workflowStatus == 'IN_PROGRESS')
+                                _action(
+                                  controller,
+                                  offer.clientActionId,
+                                  'COMPLETED',
+                                  'Report completion',
+                                ),
+                              if (const [
+                                'OFFERED',
+                                'ACCEPTED',
+                                'IN_PROGRESS',
+                              ].contains(offer.workflowStatus))
+                                _action(
+                                  controller,
+                                  offer.clientActionId,
+                                  'CANCELLED',
+                                  'Withdraw offer',
+                                ),
+                            ],
+                          ),
                         const SizedBox(height: 6),
                         Text(
                           offer.message,
@@ -202,6 +268,20 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _action(
+    AssistanceController controller,
+    String id,
+    String status,
+    String label,
+  ) {
+    return TextButton(
+      onPressed: controller.isSubmitting
+          ? null
+          : () => controller.updateStatus(id, status),
+      child: Text(label),
     );
   }
 

@@ -1,5 +1,5 @@
-import { exerciseJurisdiction, jurisdictionScope, lockStaffGrant, staffRole } from './jurisdiction.service.js';
-import { queueNotice, communicationEnabled } from '../services/communication.service.js';
+import { activeAssignments, exerciseJurisdiction, jurisdictionScope, lockStaffGrant, staffRole } from './jurisdiction.service.js';
+import { queueNotice } from '../services/communication.service.js';
 import { Prisma, RescueAssignmentStatus, IncidentStatus, VerificationStatus, UserRole, type PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../db/client.js';
 import type {
@@ -15,6 +15,11 @@ import type { AuthUser } from '../types/auth.types.js';
 const ALLOWED_ASSIGNMENT_TRANSITIONS: Record<RescueAssignmentStatus, RescueAssignmentStatus[]> = {
   [RescueAssignmentStatus.UNASSIGNED]: [RescueAssignmentStatus.ASSIGNED],
   [RescueAssignmentStatus.ASSIGNED]: [
+    RescueAssignmentStatus.DISPATCHED,
+    RescueAssignmentStatus.CANCELLED,
+    RescueAssignmentStatus.UNABLE_TO_RESPOND
+  ],
+  [RescueAssignmentStatus.DISPATCHED]: [
     RescueAssignmentStatus.ACKNOWLEDGED,
     RescueAssignmentStatus.CANCELLED,
     RescueAssignmentStatus.UNABLE_TO_RESPOND
@@ -36,6 +41,33 @@ const ALLOWED_ASSIGNMENT_TRANSITIONS: Record<RescueAssignmentStatus, RescueAssig
   [RescueAssignmentStatus.CANCELLED]: [],
   [RescueAssignmentStatus.UNABLE_TO_RESPOND]: []
 };
+
+const readinessMaxAgeMs = 15 * 60_000;
+
+async function requireTeamReadiness(
+  tx: Prisma.TransactionClient,
+  teamId: string,
+  incidentType: string,
+  jurisdictionKey: string,
+  reservedSlots: number,
+) {
+  const now = Date.now();
+  const readiness = await tx.rescueTeamReadiness.findUnique({
+    where: { teamId },
+    include: { team: { select: { isActive: true, jurisdictionKey: true } } }
+  });
+  if (!readiness?.available || !readiness.team.isActive || readiness.team.jurisdictionKey !== jurisdictionKey ||
+      readiness.reportedAt.getTime() > now || now - readiness.reportedAt.getTime() >= readinessMaxAgeMs ||
+      !Array.isArray(readiness.capabilities) || !readiness.capabilities.includes(incidentType)) {
+    throw new ConflictError('Current availability and capability evidence is required for this team.');
+  }
+  const workload = await tx.rescueAssignment.count({
+    where: { rescueTeamId: teamId, status: { in: [...activeAssignments] } }
+  });
+  if (workload - reservedSlots >= readiness.capacity) {
+    throw new ConflictError('This team has no available capacity.');
+  }
+}
 
 export class RescueAssignmentService {
   private prisma: PrismaClient;
@@ -71,10 +103,23 @@ export class RescueAssignmentService {
       whereClause.isActive = query.isActive;
     }
 
-    return this.prisma.rescueTeam.findMany({
+    const teams = await this.prisma.rescueTeam.findMany({
       where: whereClause,
-      orderBy: { name: 'asc' }
+      orderBy: { name: 'asc' },
+      include: {
+        readiness: { select: { available: true, capacity: true, capabilities: true, reportedAt: true } },
+        _count: { select: { assignments: { where: { status: { in: [...activeAssignments] } } } } }
+      }
     });
+    const now = Date.now();
+    return teams.map(({ readiness, _count, ...team }) => ({
+      ...team,
+      status: !team.isActive ? 'OFFLINE'
+        : !readiness || readiness.reportedAt.getTime() > now || now - readiness.reportedAt.getTime() >= readinessMaxAgeMs
+          ? 'UNKNOWN'
+          : readiness.available && readiness.capacity > _count.assignments ? 'AVAILABLE' : 'OFFLINE',
+      readiness
+    }));
   }
 
   async createAssignment(
@@ -98,9 +143,15 @@ export class RescueAssignmentService {
           incident.locationSource === 'LAST_KNOWN') {
         throw new ConflictError('Verify the incident and establish its location before assigning a team.');
       }
+      if (!exerciseJurisdiction()) {
+        await tx.$queryRaw`SELECT id FROM rescue_teams WHERE id = ${input.rescueTeamId} FOR UPDATE`;
+      }
       const team = await tx.rescueTeam.findUnique({ where: { id: input.rescueTeamId } });
       if (!exerciseJurisdiction() && team?.jurisdictionKey !== incident.jurisdictionKey) throw new NotFoundError('Rescue team not found.');
       if (!team?.isActive) throw new ValidationError('Select an active rescue team.');
+      if (!exerciseJurisdiction()) {
+        await requireTeamReadiness(tx, team.id, incident.incidentType, team.jurisdictionKey!, 0);
+      }
       const assignment = await tx.rescueAssignment.create({
         data: {
           id: input.id,
@@ -134,8 +185,8 @@ export class RescueAssignmentService {
       }
 
       await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { assignment: assignment.id }, 3);
-      await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { admin:true }, 2);
-      if (incident.reporterId) await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { owner:incident.reporterId }, 2);
+      await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { admin: true }, 2, undefined, incident.id);
+      if (incident.reporterId) await queueNotice(tx, assignment.id, 'RESCUE_ASSIGNMENT', { owner:incident.reporterId, destination: { kind: 'INCIDENT', id: incident.id } }, 2);
       return assignment;
     });
 
@@ -211,7 +262,10 @@ export class RescueAssignmentService {
       orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }],
       include: {
         rescueTeam: true,
-        incident: { select: { triage: { select: { priority: true, assessedAt: true } } } }
+        incident: { select: {
+          incidentType: true, severity: true,
+          triage: { select: { priority: true, assessedAt: true } }
+        } }
       }
     });
 
@@ -230,6 +284,8 @@ export class RescueAssignmentService {
         teamType: record.rescueTeam.teamType
       },
       status: record.status,
+      incidentType: record.incident.incidentType,
+      severity: record.incident.severity,
       triage: record.incident?.triage ?? null,
       assignedAt: record.assignedAt.toISOString(),
       updatedAt: record.updatedAt.toISOString(),
@@ -243,7 +299,7 @@ export class RescueAssignmentService {
   private async assignmentScope(user?: AuthUser): Promise<Prisma.RescueAssignmentWhereInput> {
     if (staffRole(user)) return { incident: await jurisdictionScope(this.prisma, user, 'READ') };
     if (user?.role === UserRole.RESPONDER && user.rescueTeamId) {
-      return { rescueTeamId: user.rescueTeamId, status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] } };
+      return { rescueTeamId: user.rescueTeamId, status: { in: [...activeAssignments] } };
     }
     return { id: { in: [] } };
   }
@@ -253,11 +309,14 @@ export class RescueAssignmentService {
       where: { id, ...await this.assignmentScope(user) }, select: { incidentId: true }
     });
     if (!target) throw new NotFoundError('Rescue assignment not found.');
-    if (user.role === UserRole.RESPONDER && input.status === 'CANCELLED') {
-      throw new ForbiddenError('Contact the coordinating authority to cancel an assignment.');
+    const coordination = input.status === 'CANCELLED' || input.status === 'DISPATCHED';
+    if (coordination ? !staffRole(user) : user.role !== UserRole.RESPONDER) {
+      throw new ForbiddenError(coordination
+        ? 'Only the coordinating authority can record dispatch or cancel an assignment.'
+        : 'Only the assigned team can record acknowledgement and field progress.');
     }
-    if (user.role !== UserRole.RESPONDER && input.status !== 'CANCELLED') {
-      throw new ForbiddenError('Only the assigned team can record acknowledgement and field progress.');
+    if (input.status === 'DISPATCHED' && !input.notes?.trim()) {
+      throw new ValidationError('Record dispatch evidence before marking the assignment dispatched.');
     }
     return this.prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM incident_reports WHERE id = ${target.incidentId} FOR UPDATE`;
@@ -271,6 +330,11 @@ export class RescueAssignmentService {
       }
       if (assignment.incident.status !== 'ASSIGNED' && assignment.incident.status !== 'IN_PROGRESS') {
         throw new ConflictError('This incident is no longer active for field updates.');
+      }
+      if (input.status === 'DISPATCHED' && !exerciseJurisdiction()) {
+        await tx.$queryRaw`SELECT id FROM rescue_teams WHERE id = ${assignment.rescueTeamId} FOR UPDATE`;
+        if (!assignment.incident.jurisdictionKey) throw new NotFoundError();
+        await requireTeamReadiness(tx, assignment.rescueTeamId, assignment.incident.incidentType, assignment.incident.jurisdictionKey, 1);
       }
       if (input.status === 'COMPLETED' && !input.notes?.trim()) {
         throw new ValidationError('Record the observed field evidence and reason for recommending resolution.');
@@ -297,8 +361,11 @@ export class RescueAssignmentService {
           reason: `Team update: ${input.status}${input.notes ? ` — ${input.notes}` : ''}`
         }
       });
-      await queueNotice(tx, history.id, 'TEAM_' + input.status, { admin:true }, 2);
-      if (assignment.incident.reporterId) await queueNotice(tx, history.id, 'TEAM_' + input.status, { owner:assignment.incident.reporterId }, 2);
+      if (input.status === 'DISPATCHED') {
+        await queueNotice(tx, history.id, 'RESCUE_DISPATCH_RECORDED', { assignment: id }, 3, undefined, target.incidentId);
+      }
+      await queueNotice(tx, history.id, 'TEAM_' + input.status, { admin: true }, 2, undefined, target.incidentId);
+      if (assignment.incident.reporterId) await queueNotice(tx, history.id, 'TEAM_' + input.status, { owner:assignment.incident.reporterId, destination: { kind: 'INCIDENT', id: target.incidentId } }, 2);
       return { id: updated.id, status: updated.status, updatedAt: updated.updatedAt.toISOString(),
         completedAt: updated.completedAt?.toISOString() ?? null };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });

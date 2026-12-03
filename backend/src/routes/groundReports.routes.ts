@@ -1,3 +1,6 @@
+import { communityDeployment, communityRecordScope, lockGroundReviewer, requireCommunityAdmin, withinCommunityArea } from '../services/communityDeployment.js';
+import { activeGrant } from '../services/jurisdiction.service.js';
+import { groundPenalty, penaltyDecision, requireFalseFindingDelegate } from '../services/groundPenalty.service.js';
 import { exerciseJurisdiction } from '../services/jurisdiction.service.js';
 import { groundReward, readGroundRewardPolicy } from '../services/groundReward.service.js';
 import { queueNotice, communicationEnabled } from '../services/communication.service.js';
@@ -74,7 +77,14 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
   const owner = [...access, authorize('CITIZEN')];
   // This fixture is one isolated review jurisdiction. Recheck the explicit grant on every read/write.
   const requireGroundGrant: RequestHandler = async (req, _res, next) => {
-    if (!exerciseJurisdiction()) throw new ForbiddenError('Operational ground review requires a scoped jurisdiction.');
+    if (!exerciseJurisdiction()) {
+      await requireCommunityAdmin(db(), req.user!.id, 'REVIEW');
+      if (req.params.id && !await db().groundReport.findFirst({
+        where: { id: parse(uuid, req.params.id), ...communityRecordScope() }, select: { id: true }
+      })) throw new NotFoundError('Ground report was not found.');
+      next();
+      return;
+    }
     const grant = await db().user.findFirst({
       where: { id: req.user!.id, demoGroundReviewer: true, isActive: true }, select: { id: true }
     });
@@ -99,6 +109,7 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       throw new ValidationError('The observation and location timestamps cannot be in the future.');
     }
     const reporterId = req.user!.id;
+    if (location && !withinCommunityArea(location)) throw new ValidationError('The observation is outside the configured service area.');
     const declaredPhotos = imagesBase64 ?? (imageBase64 ? [imageBase64] : []);
     const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
     const submissionDigest = digest(['ground-v1', type, description, observedAt ?? null, location ?? null,
@@ -138,7 +149,7 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       if (responseToId) {
         await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${responseToId} FOR UPDATE`;
         const parent = await tx.groundReport.findFirst({
-          where: { id: responseToId, reporterId, responseToId: null },
+          where: { id: responseToId, reporterId, responseToId: null, ...communityRecordScope() },
           select: { status: true, type: true, revision: true }
         });
         if (!parent) throw new NotFoundError('Evidence request not found.');
@@ -160,7 +171,7 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       if (recent >= 10) throw new AppError(429, 'GROUND_REPORT_LIMIT', 'Ground report limit reached. Try again later.');
       const report = await tx.groundReport.create({
         data: {
-          id: reportId, reporterId, clientSubmissionId, submissionDigest, type, description, observedAt,
+          id: reportId, reporterId, clientSubmissionId, submissionDigest, type, description, observedAt, ...communityRecordScope(),
           latitude: location?.latitude, longitude: location?.longitude,
           locationAccuracyM: location?.accuracyMeters, locationCapturedAt: location?.capturedAt,
           submittedPhotoCount: photos.length, responseToId, responseToRevision, relatedId: responseToId,
@@ -168,7 +179,15 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
         },
         omit: { imageJpeg: true }
       });
-      await queueNotice(tx, report.id, 'GROUND_REPORT_SUBMITTED', { admin:true });
+      const deployment = communityDeployment();
+      if (deployment) {
+        const recipients = await tx.user.findMany({
+          where: { role: 'ADMIN', isActive: true, jurisdictionGrants: { some: {
+            jurisdictionKey: deployment.jurisdictionKey, role: 'ADMIN', permission: 'NOTIFY', ...activeGrant(new Date())
+          } } }, select: { id: true }
+        });
+        for (const recipient of recipients) await queueNotice(tx, report.id, 'COMMUNITY_GROUND_SUBMITTED', { owner: recipient.id, destination: { kind: 'GROUND_REPORT', id: report.id } });
+      } else await queueNotice(tx, report.id, 'GROUND_REPORT_SUBMITTED', { admin:true, destination: { kind: 'GROUND_REPORT', id: report.id } });
       return { report, duplicate: false };
     });
 
@@ -185,20 +204,63 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
   router.get('/ground-reports', ...owner, async (req, res) => {
     const items = await db().groundReport.findMany({
       where: { reporterId: req.user!.id, responseToId: null }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 50,
-      select: {...citizenFields, responses:{orderBy:{responseToRevision:'desc'},take:1,
-        select:{assessmentAt:true,assessmentLeaseUntil:true,assessmentFailedAt:true}}}
+      select: {...citizenFields, assessment:true, responses:{orderBy:{responseToRevision:'desc'},take:1,
+        select:{assessment:true,assessmentAt:true,assessmentLeaseUntil:true,assessmentFailedAt:true}}}
     });
-    res.json({ success: true, data: { items: items.map(({responses,...record}) =>
-      publicGroundReport({...record,...responses[0]})) }, requestId: res.locals.requestId });
+    res.json({ success: true, data: { items: items.map(({responses,...record}) => {
+      const {assessment, ...fields} = {...record,...responses[0]};
+      const label = assessment && typeof assessment === 'object' && !Array.isArray(assessment)
+        ? assessment.classification : null;
+      return { ...publicGroundReport(fields), advisory: fields.assessmentAt &&
+        (label === 'CORRECT' || label === 'FAKE' || label === 'UNCERTAIN') ? label : null };
+    }) }, requestId: res.locals.requestId });
   });
 
   router.get('/operations/ground-reports', ...admin, async (req, res) => {
     const status = req.query.status === undefined ? undefined : parse(z.enum(['RECEIVED', 'VERIFIED', 'REJECTED', 'NEEDS_MORE_INFORMATION', 'UNABLE_TO_VERIFY', 'CONFIRMED_FALSE']), req.query.status);
     const items = await db().groundReport.findMany({
-      where: { status, responseToId: null }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 100, omit
+      where: { status, responseToId: null, ...communityRecordScope() }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 100, omit
     });
     const {enabled} = await readGroundRewardPolicy(db());
     res.json({ success: true, data: { rewardState:enabled ? 'ACTIVE' : 'DISABLED', items: items.map(publicGroundReport) }, requestId: res.locals.requestId });
+  });
+
+  router.get('/ground-reports/:id', ...owner, async (req, res) => {
+    const report = await db().groundReport.findFirst({ where: { id: parse(uuid, req.params.id), reporterId: req.user!.id },
+      select: citizenFields });
+    if (!report) throw new NotFoundError('Ground report was not found.');
+    res.json({ success: true, data: publicGroundReport(report), requestId: res.locals.requestId });
+  });
+
+  router.get('/ground-reports/:id/photos', ...owner, async (req, res) => {
+    const report = await db().groundReport.findFirst({
+      where: { id: parse(uuid, req.params.id), reporterId: req.user!.id },
+      select: { photos: { orderBy: { position: 'asc' }, select: { position: true } } }
+    });
+    if (!report) throw new NotFoundError('Ground report was not found.');
+    res.json({ success: true, data: { items: report.photos }, requestId: res.locals.requestId });
+  });
+
+  router.get('/ground-reports/:id/photos/:position', ...owner, async (req, res) => {
+    const reportId = parse(uuid, req.params.id);
+    const position = parse(z.coerce.number().int().min(1).max(5), req.params.position);
+    const photo = await db().groundReportPhoto.findFirst({
+      where: { reportId, position, report: { reporterId: req.user!.id } },
+      select: { reportId: true, position: true, derivativeSha256: true, sealedJpeg: true }
+    });
+    if (!photo) throw new NotFoundError('Photograph not found.');
+    const jpegBase64 = readGroundPhoto(photo);
+    await db().caseCustodyEvent.create({ data: {
+      groundReportId: reportId, actorId: req.user!.id,
+      resourceId: position + '/' + photo.derivativeSha256, action: 'GROUND_OWNER_PHOTO_READ'
+    } });
+    res.json({ success: true, data: { jpegBase64 }, requestId: res.locals.requestId });
+  });
+
+  router.get('/operations/ground-reports/:id', ...admin, async (req, res) => {
+    const report = await db().groundReport.findFirst({ where: { id: parse(uuid, req.params.id), ...communityRecordScope() }, omit });
+    if (!report) throw new NotFoundError('Ground report was not found.');
+    res.json({ success: true, data: publicGroundReport(report), requestId: res.locals.requestId });
   });
 
   router.get('/operations/ground-reports/:id/assessments', ...admin, async (req, res) => {
@@ -229,6 +291,7 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
     const expected = parse(z.object({generation:z.number().int().positive().optional(),submissionId:uuid.optional()}).strict(),req.body ?? {});
     const saved = await db().$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${id} FOR UPDATE`;
+      await lockGroundReviewer(tx, req.user!.id);
       const parent = await tx.groundReport.findUnique({where:{id},omit});
       if (!parent) throw new NotFoundError('Ground report was not found.');
       const target = await tx.groundReport.findFirst({where:{responseToId:id},orderBy:{responseToRevision:'desc'},omit}) ?? parent;
@@ -324,8 +387,9 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
     }
     const saved = await db().$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM ground_reports WHERE id = ${id} FOR UPDATE`;
+      await lockGroundReviewer(tx, req.user!.id);
       const source = await tx.groundReport.findUnique({
-        where: { id }, select: { reporterId: true, responseToId: true, revision: true }
+        where: { id, ...communityRecordScope() }, select: { reporterId: true, responseToId: true, revision: true }
       });
       if (!source) throw new NotFoundError('Ground report was not found.');
       if (source.reporterId === req.user!.id) {
@@ -334,10 +398,8 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       }
       if (source.responseToId) throw new ConflictError('Review this evidence from the parent report.');
       if (source.revision !== input.revision) throw new ConflictError('The report was updated. Refresh and try again.');
+      if (input.status === 'CONFIRMED_FALSE') await requireFalseFindingDelegate(tx, req.user!.id);
       if (input.status === 'VERIFIED') {
-        const grants = await tx.$queryRaw<{id:string}[]>`SELECT id FROM users WHERE id = ${req.user!.id}
-          AND isActive = 1 AND role = 'ADMIN' AND demoGroundReviewer = 1 FOR SHARE`;
-        if (!grants.length) throw new ForbiddenError('Ground report review permission is required.');
         const replacement = await tx.groundReport.findFirst({
           where: { responseToId: id, submittedPhotoCount: { gt: 0 } },
           orderBy: { responseToRevision: 'desc' }, select: { id: true }
@@ -371,12 +433,12 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       }
       if (input.incidentId) {
         const incident = await tx.incidentReport.findFirst({
-          where: { id: input.incidentId, verificationStatus: 'VERIFIED' }, select: { id: true }
+          where: { id: input.incidentId, verificationStatus: 'VERIFIED', jurisdictionKey: communityDeployment()?.jurisdictionKey }, select: { id: true }
         });
         if (!incident) throw new ValidationError('Choose a verified incident.');
       }
       if (input.relatedId) {
-        const linked = await tx.groundReport.findUnique({ where: { id: input.relatedId }, select: { id: true } });
+        const linked = await tx.groundReport.findUnique({ where: { id: input.relatedId, ...communityRecordScope() }, select: { id: true } });
         if (!linked) throw new ValidationError('The related report does not exist.');
       }
       const result = await tx.groundReport.updateMany({
@@ -391,9 +453,9 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
           notes: input.notes, citizenReason: input.citizenReason, useful: input.status === 'VERIFIED' ? input.useful : null, incidentId: input.incidentId, relatedId: input.relatedId
         }
       });
-      await queueNotice(tx, id + ':' + input.revision, 'GROUND_' + input.status, { owner:source.reporterId });
+      await queueNotice(tx, id + ':' + input.revision, 'GROUND_' + input.status, { owner:source.reporterId, destination: { kind: 'GROUND_REPORT', id } });
       if (communicationEnabled() && input.status === 'VERIFIED' && input.incidentId) {
-        const teams = await tx.rescueAssignment.findMany({where:{incidentId:input.incidentId,status:{in:['ASSIGNED','ACKNOWLEDGED','ON_SCENE','EN_ROUTE']}},select:{id:true}});
+        const teams = await tx.rescueAssignment.findMany({where:{incidentId:input.incidentId,status:{in:['ASSIGNED','DISPATCHED','ACKNOWLEDGED','ON_SCENE','EN_ROUTE']}},select:{id:true}});
         for (const team of teams) await queueNotice(tx,id + ':' + input.revision,'AREA_EVIDENCE_VERIFIED',{assignment:team.id},2);
       }
       return tx.groundReport.findUniqueOrThrow({ where: { id }, omit });
@@ -423,15 +485,36 @@ export function createGroundReportsRouter(prisma?: PrismaClient) {
       requestId:res.locals.requestId});
   });
 
+  const citizenPenaltyDecision = z.union([
+    penaltyDecision.options[1], penaltyDecision.options[2]
+  ]);
+  for (const { path, access, isCitizen } of [
+    { path: '/ground-reports/:id/penalty', access: owner, isCitizen: true },
+    { path: '/operations/ground-reports/:id/penalty', access: admin, isCitizen: false }
+  ]) {
+    router.get(path, ...access, async (req, res) => {
+      const id = parse(uuid, req.params.id);
+      const data = await db().$transaction(tx => groundPenalty(tx, id, req.user!.id, isCitizen));
+      res.json({ success: true, data, requestId: res.locals.requestId });
+    });
+    router.post(path, ...access, async (req, res) => {
+      const id = parse(uuid, req.params.id);
+      const decision = parse(isCitizen ? citizenPenaltyDecision : penaltyDecision, req.body);
+      const data = await db().$transaction(tx => groundPenalty(tx, id, req.user!.id, isCitizen, decision),
+        { isolationLevel: 'ReadCommitted' });
+      res.json({ success: true, data, requestId: res.locals.requestId });
+    });
+  }
+
   router.get('/rescue-ground-reports/:incidentId', ...access, authorize('RESPONDER'), async (req, res) => {
     const incidentId = parse(uuid, req.params.incidentId);
     const rescueTeamId = req.user!.rescueTeamId;
     const scope: Prisma.GroundReportWhereInput = {
-      incidentId, status: 'VERIFIED',
+      incidentId, status: 'VERIFIED', ...communityRecordScope(),
       incident: {
         verificationStatus: 'VERIFIED',
         rescueAssignments: {
-          some: { rescueTeamId: rescueTeamId ?? '', status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] } }
+          some: { rescueTeamId: rescueTeamId ?? '', status: { in: ['ASSIGNED', 'DISPATCHED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] } }
         }
       }
     };

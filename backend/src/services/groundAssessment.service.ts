@@ -1,3 +1,4 @@
+import { communityEnabled, communityRecordScope } from './communityDeployment.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { readGroundPhoto } from './groundReportEvidence.js';
@@ -7,7 +8,7 @@ const maxAttempts = 3;
 const leaseMs = 60_000;
 
 export function groundAssessmentsEnabled() {
-  return process.env.RESQ_LOCAL_DEMO === 'true' && process.env.NODE_ENV !== 'production' &&
+  return communityEnabled() &&
     process.env.GROUND_REPORTS_ENABLED === 'true';
 }
 
@@ -41,7 +42,7 @@ export function assessmentState(row: {
 }
 
 function eligible(now: Date): Prisma.GroundReportWhereInput {
-  return { assessmentAt: null, assessmentAttempts: { lt: maxAttempts }, AND: [
+  return { ...communityRecordScope(), assessmentAt: null, assessmentAttempts: { lt: maxAttempts }, AND: [
     { OR: [{ assessmentRetryAt: null }, { assessmentRetryAt: { lte: now } }] },
     { OR: [{ assessmentLeaseUntil: null }, { assessmentLeaseUntil: { lte: now } }] }
   ] };
@@ -49,7 +50,8 @@ function eligible(now: Date): Prisma.GroundReportWhereInput {
 
 const jobFields = {
   id: true, createdAt:true, description: true, type: true, assessmentAttempts: true, assessmentGeneration: true,
-  submittedPhotoCount: true, responseToId: true, responseToRevision: true
+  submittedPhotoCount: true, responseToId: true, responseToRevision: true,
+  observedAt: true, locationCapturedAt: true, locationAccuracyM: true
 } as const;
 type Job = Prisma.GroundReportGetPayload<{select: typeof jobFields}>;
 
@@ -78,17 +80,30 @@ async function evidenceFor(db: PrismaClient, job: Job) {
     }
     photos.push({position, sha256:row?.derivativeSha256 ?? null, jpeg});
   }
-  // The local fixture is one review jurisdiction. Identity and prior report IDs stay private.
+  // Duplicate matching follows the same deployment jurisdiction as the assessment queue.
   if (seen.size) {
     const root = job.responseToId ?? job.id;
     const previous = await db.groundReportPhoto.groupBy({by:['sourceSha256'],
-      where:{sourceSha256:{in:[...seen.keys()]},report:{createdAt:{lt:job.createdAt},id:{not:root},
+      where:{sourceSha256:{in:[...seen.keys()]},report:{...communityRecordScope(),createdAt:{lt:job.createdAt},id:{not:root},
         OR:[{responseToId:null},{responseToId:{not:root}}]}},
     });
     for (const row of previous) duplicateIndicators.push(
       `Photo ${seen.get(row.sourceSha256)} repeats exact file bytes from an earlier report. Independent review required.`);
   }
   return {ownerId:owner.id, photos, duplicateIndicators};
+}
+
+export function classifyGroundAdvisory(
+  model: Pick<Awaited<ReturnType<typeof assessSyntheticGround>>, 'label' | 'consistency' | 'images'>,
+  hasDuplicateIndicators: boolean
+) {
+  if (hasDuplicateIndicators || !model.images.length ||
+      model.images.some(image => image.status !== 'classified' || image.quality !== 'acceptable')) {
+    return 'UNCERTAIN';
+  }
+  if (model.label === 'likely_genuine' && ['CONSISTENT', 'PARTIALLY_CORROBORATED'].includes(model.consistency)) return 'CORRECT';
+  if (model.label === 'suspicious' && model.consistency === 'INCONSISTENT') return 'FAKE';
+  return 'UNCERTAIN';
 }
 
 export async function processGroundAssessments(db: PrismaClient, predict = assessSyntheticGround, now = new Date()) {
@@ -116,6 +131,12 @@ export async function processGroundAssessments(db: PrismaClient, predict = asses
       result = {...model, assessmentId, reportId:job.responseToId ?? id, submissionId:id, photoSetId:ownerId,
         evidenceRevision:job.responseToRevision === null ? 1 : job.responseToRevision + 1,
         evidenceSource:'COMMITTED_REVIEW_DERIVATIVE', duplicateIndicators, advisoryOutcome:'HUMAN_REVIEW_REQUIRED',
+        classification: classifyGroundAdvisory(model, duplicateIndicators.length > 0),
+        classificationVersion: 'ground-advisory-v3',
+        submittedContext: { category: job.type, observedAt: job.observedAt?.toISOString() ?? null,
+          locationCapturedAt: job.locationCapturedAt?.toISOString() ?? null,
+          locationAccuracyMeters: job.locationAccuracyM,
+          locationProvenance: job.locationCapturedAt ? 'CITIZEN_SUBMITTED' : 'UNAVAILABLE' },
         intelligence:extractGroundIntelligence(job.description, job.type)};
       const transient = model.images.some(image => ['not_classified','no_image'].includes(image.status));
       const unreadable = model.images.some(image => image.status === 'unreadable');

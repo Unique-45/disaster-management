@@ -18,7 +18,7 @@ Unless a dated row-specific revision says otherwise, each entry has status **DEF
 | [OD-07](#od-07) | B | Forecast, news and cascading hazards |
 | [OD-08](#od-08) | B | Road graph and A* |
 | [OD-09](#od-09) | A | Simulation-only RL |
-| [OD-10](#od-10) | B | Model 2, team matching and priority |
+| [OD-10](#od-10) | B | Model 3, SOS priority and rescue team matching |
 | [OD-11](#od-11) | B | Independent contribution verification |
 | [OD-12](#od-12) | B | Contribution points and recognition |
 | [OD-13](#od-13) | C | Financial programs |
@@ -196,7 +196,7 @@ Use a pinned, licensed regional OpenStreetMap extract candidate with bounds, che
 
 **Audit** §4 intelligence
 
-Use seeded synthetic graphs, closures, queues and capacities. Mask forbidden edges/actions. Start with tabular Q-learning, unit elapsed-time cost and one unit cost per waiting case per step. Compare against A* and deterministic allocation on common held-out seeds.
+Model 4 is the primary RL rescue route optimizer. Keep allocation research separate. Use seeded synthetic graphs, closures, queues and capacities. Mask forbidden edges/actions. Start with tabular Q-learning, unit elapsed-time cost and one unit cost per waiting case per step. Compare against A* and deterministic allocation on common held-out seeds.
 
 - **Rationale and assumptions.** A reproducible simulation supports comparison without operational authority.
 - **Implementation permission and activation limits.** Build isolated experiments with no operational credentials. Live control requires a separate SRS revision.
@@ -204,13 +204,13 @@ Use seeded synthetic graphs, closures, queues and capacities. Mask forbidden edg
 
 ### OD-10
 
-**Model 2, team matching and priority** · Category B · DEFAULT SET
+**Model 3, SOS priority and rescue team matching** · Category B · DEFAULT SET
 
 **SRS requirements** FR-AI-RP-01, FR-AI-RP-02, FR-AI-RP-03, FR-AI-RP-04, FR-ADM-07, FR-RES-03, NFR-AI-05, NFR-AI-06
 
-**Audit** AUD-07, AUD-08, §4 Model 2
+**Audit** AUD-07, AUD-08 and SRS §14 Model 3
 
-Preserve approved Model 2. For each incident consider category, severity and competing demand. Filter teams by jurisdiction, specialization, availability, capacity and road feasibility. Baseline orders eligible teams by ETA, then distance and stable team ID. Order incidents by reviewed urgency then waiting time. Return candidate, priority, reasons, uncertainty and missing inputs.
+Task 18 designates the OD-10 scope as Model 3 and includes asynchronous post-commit SOS priority. For each incident consider category, severity and competing demand. Filter teams by jurisdiction, specialization, availability, capacity and road feasibility. Baseline orders eligible teams by ETA, then distance and stable team ID. Order incidents by reviewed urgency then waiting time. Return candidate, priority, reasons, uncertainty and missing inputs.
 
 - **Rationale and assumptions.** An incident-only artifact lacks team inputs. Its score cannot establish regional risk.
 - **Implementation permission and activation limits.** Build offline matching comparisons. Operational advice requires OD-18 evaluation and current resource data. Scoped Operator records selection or override. Real dispatch uses DD-12.
@@ -380,7 +380,7 @@ Offer low-risk information, supplies or remote coordination. Record volunteer co
 
 **Audit** AUD-04, AUD-05
 
-Return OD-22 classes Likely Genuine, Suspicious, Possible Duplicate or Uncertain with source features, score type, version, time and explanation. Missing comparison set suppresses duplicate inference. Uncalibrated score is labelled model score. Abstain on unsupported input or missing essential evidence.
+Return advisory Correct, Fake or Uncertain, and a separate duplicate indicator, with source features, score type, version, time and explanation. Map legacy artifact labels at the model boundary. OD-07 still governs acceptance into Model 2. Missing comparison set suppresses duplicate inference. Uncalibrated score is labelled model score. Abstain on unsupported input or missing essential evidence.
 
 - **Rationale and assumptions.** A text classifier cannot authenticate a photo, location or intent.
 - **Implementation permission and activation limits.** Build advisory validation jobs. OD-18 controls promotion. No automatic rejection, penalty or evidence overwrite.
@@ -494,7 +494,7 @@ A scoped Admin independent of the contributor reviews the description, every sub
 
 **Emergency intake and individual triage** · Category B · DEFAULT SET
 
-**SRS requirements** FR-SOS-02, FR-SOS-04, FR-SOS-06, FR-ADM-05, FR-API-04, NFR-AI-01
+**SRS requirements** FR-SOS-02, FR-SOS-04, FR-SOS-06, FR-ADM-05, FR-API-04, FR-AI-RP-01/04, NFR-AI-01
 
 **Audit** AUD-07
 
@@ -502,17 +502,17 @@ Confirmed Quick SOS and high/critical standard emergencies commit incident, hist
 
 - **Rationale and assumptions.** An emergency can be reviewed immediately even when inference or nearby targeting fails.
 - **Implementation permission and activation limits.** Build isolated triage and staff override with reason. No pre-assignment team broadcast. Do not defer intake for inference or external channels.
-- **Acceptance criteria.** Disconnect all workers, commit once and replay. Staff see initial urgency. Later assessment includes engine/time and no team recommendation. Monitor pending age after 60 s.
+- **Acceptance criteria.** Disconnect all workers, commit once and replay. Staff see initial urgency. Later assessment includes engine/time and scoped team recommendations when eligible team data is available. Check assigned responder view and monitor pending age after 60 s.
 
 ### DD-07
 
-**Area risk baseline** · Category B · DEFAULT SET
+**Model 2 weather and disaster intelligence baseline** · Category B · DEFAULT SET
 
-**SRS requirements** FR-INT-02, FR-INT-03, FR-INT-05, FR-INT-06, FR-INT-09, NFR-AI-05
+**SRS requirements** FR-AI-WI-01/02, FR-INT-02, FR-INT-03, FR-INT-05, FR-INT-06, FR-INT-09, NFR-AI-05
 
 **Audit** AUD-08
 
-Internal fixture baseline uses a coarse 5 km grid cell, past 24 h of reviewed nonduplicate reports and a current forecast valid for the next 6 h. Require complete query coverage, ≥5 independent contributors and explicit weather hazard indicator from a versioned source rule. Return elevated when hazard present and ≥2 corroborated reports identify the same hazard, otherwise no elevated signal under this rule. Missing hazard field, sparse, stale or truncated inputs yield unavailable. Record cell, window, validity, provenance, counts, coverage, version and uncertainty. No probability or all-clear.
+The target Model 2 combines time- and measurement-aligned provider observations with accepted report revisions. Draft scope uses the existing audience service. Independent authorization is required for publication. The internal risk fixture baseline uses a coarse 5 km grid cell, past 24 h of reviewed nonduplicate reports and a current forecast valid for the next 6 h. Require complete query coverage, ≥5 independent contributors and explicit weather hazard indicator from a versioned source rule. Return elevated when hazard present and ≥2 corroborated reports identify the same hazard, otherwise no elevated signal under this rule. Missing hazard field, sparse, stale or truncated inputs yield unavailable. Record cell, window, validity, provenance, counts, coverage, version and uncertainty. No probability or all-clear.
 
 - **Rationale and assumptions.** Counts alone or incident-priority output cannot measure area risk.
 - **Implementation permission and activation limits.** Implement transparent synthetic fixtures. No operational publication without rights, validated geography and thresholds, held-out spatial/temporal evaluation and authorized human publisher.
@@ -602,6 +602,8 @@ Keep proposed fixed 25-point ground debit inactive. Require proven deliberate mi
 - **Implementation permission and activation limits.** Build disabled workflows and synthetic fixtures. No actual debit absent formally adopted prospective policy, delegated independent authority, evidenced notice and working appeal, review and correction. AI suspicion, pending review, rejection and insufficient evidence never qualify.
 - **Acceptance criteria.** With gate off test every outcome for zero debits. With fixtures, test no notice, conflicted reviewer, timely appeal and balances 24/25/26. Race posting and appeal replay. Preserve original and exactly one correction.
 
+**Owner authorization · 2 December 2026.** The later owner decision authorizes operational configuration of OD-12 and DD-13 for the community scope. Apply the documented five-point ground reward and cap, 25-point false-report deduction for proven deliberate misuse, 30-day window from evidenced notice and whole-debit refusal on shortfall. The earlier inactive wording records the state before this decision. Actual posting uses the effective deployment policy, named and independently scoped reviewers, and the retained review, notice, appeal and reconciliation controls.
+
 ### DD-14
 
 **Private recognition** · Category B · DEFAULT SET
@@ -680,7 +682,7 @@ Provide versioned, accessible, offline-readable reviewed learning content with s
 
 **Audit** §4 additional intelligence
 
-Start UDR with authorized aggregate counts by coarse area/time/category. Suppress cohorts <5 and differencing queries that reveal a person. Human analyst reviews summaries. Default to direct module contracts. Optional central integration is a read-only broker enabled only for a documented multi-module consumer. Preserve individual results, versions, disagreement and abstention.
+UDR and contract integration support the four models. Start UDR with authorized aggregate counts by coarse area/time/category. Suppress cohorts <5 and differencing queries that reveal a person. Human analyst reviews summaries. Default to direct module contracts. Optional central integration is a read-only broker enabled only for a documented multi-module consumer. Preserve individual results, versions, disagreement and abstention.
 
 - **Rationale and assumptions.** Joining outputs can obscure evidence and disclose individuals.
 - **Implementation permission and activation limits.** Build deterministic analytics and isolated broker tests. Real-person analytics needs purpose and data rights. Broker has no operational write grants.

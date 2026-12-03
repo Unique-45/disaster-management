@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { request } from '../lib/api';
+import GroundPenaltyReview from './GroundPenaltyReview';
 import GroundRewardReview from './GroundRewardReview';
 import GroundAssessmentHistory from './GroundAssessmentHistory';
 import styles from './CommunityDesk.module.css';
@@ -72,9 +73,11 @@ function ReviewPhoto({ photo }: { photo: Photo }) {
   </figure>;
 }
 
-export default function GroundReportDesk() {
+export default function GroundReportDesk({ initialReportId, initialPenalty = false }:
+  { initialReportId?: string; initialPenalty?: boolean } = {}) {
   const [items, setItems] = useState<GroundReport[]>([]);
   const [selected, setSelected] = useState<GroundReport | null>(null);
+  const [penaltyHistoryId, setPenaltyHistoryId] = useState<string>();
   const [rewardState,setRewardState] = useState<string>();
   const [filter, setFilter] = useState('');
   const [image, setImage] = useState('');
@@ -93,14 +96,27 @@ export default function GroundReportDesk() {
       const refreshed = result.data.items;
       setItems(refreshed);
       setRewardState(result.data.rewardState);
-      setSelected(previous => refreshed.find(item => item.id === previous?.id) ?? null);
+      setSelected(previous => refreshed.find(item => item.id === previous?.id) ??
+        (previous?.id === initialReportId ? previous : null));
     }
     if (result.error) setRewardState(undefined);
     setError(result.error ?? '');
     setLoading(false);
-  }, [filter]);
+  }, [filter, initialReportId]);
 
   useEffect(() => { void list(); }, [list]);
+  useEffect(() => {
+    if (!initialReportId) return;
+    let active = true;
+    void request<GroundReport>(base + '/' + initialReportId).then(result => {
+      if (!active) return;
+      if (result.data && result.data.id === initialReportId) {
+        setSelected(result.data);
+        if (initialPenalty) setPenaltyHistoryId(initialReportId);
+      } else setError(result.error ?? 'The linked ground report is unavailable.');
+    });
+    return () => { active = false; };
+  }, [initialReportId, initialPenalty]);
   useEffect(() => {
     if (!selected) return;
     let active = true;
@@ -198,6 +214,9 @@ export default function GroundReportDesk() {
           {response.photos.map(photo => <ReviewPhoto key={photo.position} photo={photo} />)}
         </section>)}
       </>}
+      {selected.status === 'CONFIRMED_FALSE' || penaltyHistoryId === selected.id
+        ? <GroundPenaltyReview key={selected.id} reportId={selected.id} />
+        : <button type="button" onClick={() => setPenaltyHistoryId(selected.id)}>Open penalty history</button>}
       <GroundRewardReview key={selected.id+selected.revision} reportId={selected.id} />
       <GroundAssessmentHistory key={selected.id} report={selected} />
       <form className={styles.matchForm} onSubmit={event => review(event, selected)}>

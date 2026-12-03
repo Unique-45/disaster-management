@@ -61,7 +61,7 @@ function scope(user: AuthUser): Prisma.ReliefExerciseCaseWhereInput {
   if (user.role === 'ADMIN') return {};
   if (user.role === 'CITIZEN') return { ownerId: user.id };
   return { kind: 'RECOVERY', incident: { rescueAssignments: { some: {
-    rescueTeamId: user.rescueTeamId ?? '', status: { in: ['ASSIGNED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] }
+    rescueTeamId: user.rescueTeamId ?? '', status: { in: ['ASSIGNED', 'DISPATCHED', 'ACKNOWLEDGED', 'EN_ROUTE', 'ON_SCENE'] }
   } } } };
 }
 
@@ -246,7 +246,7 @@ export function createReliefExercisesRouter(prisma?: PrismaClient) {
       }
       await queueNotice(tx, id + ':' + input.revision, kind + '_' + to, { owner:current.ownerId });
       if (communicationEnabled() && kind === 'RECOVERY' && current.incidentId) {
-        const teams = await tx.rescueAssignment.findMany({where:{incidentId:current.incidentId,status:{in:['ASSIGNED','ACKNOWLEDGED','EN_ROUTE','ON_SCENE']}},select:{id:true}});
+        const teams = await tx.rescueAssignment.findMany({where:{incidentId:current.incidentId,status:{in:['ASSIGNED','DISPATCHED','ACKNOWLEDGED','EN_ROUTE','ON_SCENE']}},select:{id:true}});
         for (const team of teams) await queueNotice(tx,id + ':' + input.revision,'RECOVERY_MILESTONE_UPDATED',{assignment:team.id});
       }
       return tx.reliefExerciseCase.update({

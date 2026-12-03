@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 /// Single source of truth for all visual design tokens used in the
 /// Concept-A "Calm Guardian" home redesign.
@@ -52,91 +51,77 @@ class AppTokens {
   static const double gapL = 16.0;
   static const double gapXL = 24.0;
 
-  // ── Typography (Plus Jakarta Sans via google_fonts) ────────────────────────
+  // ── Typography ────────────────────────
 
-  static TextStyle appTitle() => GoogleFonts.plusJakartaSans(
+  static TextStyle appTitle() => const TextStyle(
     fontSize: 22,
     fontWeight: FontWeight.w800,
     color: textInk,
     height: 1.2,
   );
 
-  static TextStyle appSubtitle() => GoogleFonts.plusJakartaSans(
+  static TextStyle appSubtitle() => const TextStyle(
     fontSize: 12,
     fontWeight: FontWeight.w500,
     color: textMuted,
   );
 
-  static TextStyle sectionTitle() => GoogleFonts.plusJakartaSans(
-    fontSize: 18,
+  static TextStyle sectionTitle() => const TextStyle(
+    fontSize: 20,
     fontWeight: FontWeight.w700,
     color: textInk,
   );
 
   static TextStyle bodyBold({Color color = textInk}) =>
-      GoogleFonts.plusJakartaSans(
-        fontSize: 15,
-        fontWeight: FontWeight.w700,
-        color: color,
-      );
+      TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: color);
 
-  static TextStyle bodyMuted() => GoogleFonts.plusJakartaSans(
+  static TextStyle bodyMuted() => const TextStyle(
     fontSize: 12,
     fontWeight: FontWeight.w500,
     color: textMuted,
   );
 
-  static TextStyle labelCaps({Color color = redDark}) =>
-      GoogleFonts.plusJakartaSans(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: color,
-        letterSpacing: 0.8,
-      );
+  static TextStyle labelCaps({Color color = redDark}) => TextStyle(
+    fontSize: 11,
+    fontWeight: FontWeight.w700,
+    color: color,
+    letterSpacing: 0.8,
+  );
 
-  static TextStyle sosBig() => GoogleFonts.plusJakartaSans(
+  static TextStyle sosBig() => const TextStyle(
     fontSize: 38,
     fontWeight: FontWeight.w800,
     color: Colors.white,
   );
 
-  static TextStyle sosSub() => GoogleFonts.plusJakartaSans(
+  static TextStyle sosSub() => const TextStyle(
     fontSize: 13,
     fontWeight: FontWeight.w500,
     color: Colors.white,
   );
 
-  static TextStyle tileLabel() => GoogleFonts.plusJakartaSans(
+  static TextStyle tileLabel() => const TextStyle(
     fontSize: 13,
     fontWeight: FontWeight.w700,
     color: textInk,
   );
 
   static TextStyle pillLabel({Color color = textInk}) =>
-      GoogleFonts.plusJakartaSans(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        color: color,
-      );
+      TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color);
 
   static TextStyle chipLabel({required Color color}) =>
-      GoogleFonts.plusJakartaSans(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color: color,
-      );
+      TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color);
 
-  static TextStyle footerText() => GoogleFonts.plusJakartaSans(
+  static TextStyle footerText() => const TextStyle(
     fontSize: 11,
     fontWeight: FontWeight.w400,
     color: textMuted,
     height: 1.4,
   );
 
-  static TextStyle navLabel({required bool isActive}) =>
-      GoogleFonts.plusJakartaSans(
-        fontSize: 11,
-        fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-        color: isActive ? emergencyRed : textMuted,
-      );
+  static TextStyle navLabel({required bool isActive}) => TextStyle(
+    fontSize: 11,
+    fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+    color: isActive ? emergencyRed : textMuted,
+  );
 }

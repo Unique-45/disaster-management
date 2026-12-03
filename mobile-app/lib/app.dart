@@ -3,9 +3,11 @@ import 'package:provider/provider.dart';
 
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/area_lookup.dart';
 import 'features/alerts/alerts_screen.dart';
 import 'features/alerts/area_alerts_screen.dart';
 import 'features/weather/weather_screen.dart';
+import 'features/weather/local_conditions.dart';
 import 'features/assistance/assistance_screen.dart';
 import 'features/assistance/community_screen.dart';
 import 'data/remote/api_client.dart';
@@ -17,38 +19,30 @@ import 'features/nearby_incidents/nearby_incidents_screen.dart';
 import 'features/nearby/nearby_inbox_screen.dart';
 import 'features/profile/screens/profile_screen.dart';
 import 'features/profile/screens/reward_history_screen.dart';
+import 'features/profile/services/citizen_wallet.dart';
 import 'features/report_emergency/report_emergency_screen.dart';
 import 'features/report_emergency/ground_reports_screen.dart';
 import 'features/settings/settings_screen.dart';
-import 'features/settings/citizen_profile.dart';
 
 class DisasterApp extends StatelessWidget {
-  const DisasterApp({super.key, this.simulated = false, this.storageUnavailable = false});
-  final bool simulated;
+  const DisasterApp({
+    super.key,
+    this.storageUnavailable = false,
+    this.navigatorKey,
+  });
   final bool storageUnavailable;
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   @override
   Widget build(BuildContext context) {
-    final live = context.read<ApiClient?>() != null;
+    final api = context.read<ApiClient?>();
+    final live = api != null;
     const facultyDemo = bool.fromEnvironment('RESQ_LOCAL_DEMO');
-    return MaterialApp(
+    final app = MaterialApp(
+      navigatorKey: navigatorKey,
       title: AppConstants.appName,
       theme: AppTheme.lightTheme,
       debugShowCheckedModeBanner: false,
-      builder: (context, child) {
-        Widget content = child ?? const SizedBox.shrink();
-        if (storageUnavailable) {
-          content = Column(children: [
-            const Material(child: SafeArea(bottom: false, child: Text(
-              'Protected storage unavailable. Offline changes cannot be saved.',
-            ))),
-            Expanded(child: content),
-          ]);
-        }
-        return simulated || facultyDemo
-            ? Banner(message: simulated ? 'SIMULATED' : 'LOCAL DEMO', location: BannerLocation.topStart, child: content)
-            : content;
-      },
       initialRoute: '/',
       onGenerateRoute: (settings) {
         switch (settings.name) {
@@ -56,7 +50,7 @@ class DisasterApp extends StatelessWidget {
             return MaterialPageRoute(builder: (_) => const HomeScreen());
           case '/report_emergency':
             return MaterialPageRoute(
-              builder: (_) => const ReportEmergencyScreen(),
+              builder: (_) => const ReportEmergencyScreen(freshDraft: true),
             );
           case '/my_reports':
             return MaterialPageRoute(builder: (_) => const MyReportsScreen());
@@ -73,30 +67,56 @@ class DisasterApp extends StatelessWidget {
             return MaterialPageRoute(builder: (_) => const MapScreen());
           case '/assistance':
             return MaterialPageRoute(
-              builder: (_) =>
-                  live ? const CommunityScreen() : const AssistanceScreen(),
+              builder: (_) => live && facultyDemo
+                  ? const CommunityScreen()
+                  : AssistanceScreen(
+                      incidentId: settings.arguments as String?,
+                      connected: live,
+                    ),
             );
           case '/nearby_inbox':
-            return MaterialPageRoute(builder: (_) => const NearbyInboxScreen());
+            final noticeId = settings.arguments;
+            return MaterialPageRoute(
+              builder: (_) => NearbyInboxScreen(
+                linkedNoticeId: noticeId is String ? noticeId : null,
+              ),
+            );
           case '/ground_reports':
-            return MaterialPageRoute(builder: (_) => const GroundReportsScreen());
+            return MaterialPageRoute(
+              builder: (_) => const GroundReportsScreen(),
+            );
           case '/area_alerts':
-            return MaterialPageRoute(builder: (_) => const AreaAlertsScreen());
+            final point = settings.arguments;
+            return MaterialPageRoute(
+              builder: (_) => AreaAlertsScreen(
+                initialArea: point is AreaPoint ? point : context.read<LocalConditions?>()?.point,
+              ),
+            );
           case '/weather':
-            return MaterialPageRoute(builder: (_) => const WeatherScreen());
+            final point = settings.arguments;
+            return MaterialPageRoute(
+              builder: (_) =>
+                  WeatherScreen(initialArea: point is AreaPoint ? point : null),
+            );
           case '/alerts':
             return MaterialPageRoute(builder: (_) => const AlertsScreen());
           case '/settings':
-            return MaterialPageRoute(builder: (_) => const SettingsScreen());
-          case '/profile':
             return MaterialPageRoute(
               builder: (_) =>
-                  live ? CitizenProfile(api: context.read<ApiClient>()) : const ProfileScreen(),
+                  SettingsScreen(storageUnavailable: storageUnavailable),
             );
+          case '/profile':
+            return MaterialPageRoute(builder: (_) => const ProfileScreen());
           case '/reward_history':
             return MaterialPageRoute(
               builder: (_) => live
                   ? const CommunityRewardsScreen()
+                  : const RewardHistoryScreen(),
+            );
+          case '/leaderboard':
+            return MaterialPageRoute(
+              builder: (_) => live
+                  ? const CommunityLeaderboardScreen()
                   : const RewardHistoryScreen(),
             );
           default:
@@ -104,5 +124,8 @@ class DisasterApp extends StatelessWidget {
         }
       },
     );
+    return api == null
+        ? app
+        : ChangeNotifierProvider(create: (_) => CitizenWallet(api), child: app);
   }
 }

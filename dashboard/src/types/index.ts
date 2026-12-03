@@ -72,6 +72,7 @@ export interface IncidentReport {
   locationCapturedAt?: string | null;
   locationSource?: string | null;
   photoReference?: string | null;
+  hasPhoto?: boolean;
   reporter?: {
     id: string;
     displayName?: string;
@@ -133,7 +134,7 @@ export interface RescueTeam {
   id: string;
   name: string;
   teamType: 'MEDICAL' | 'FIRE' | 'EVACUATION' | 'GENERAL' | 'HAZMAT';
-  status: 'AVAILABLE' | 'DISPATCHED' | 'RESTING' | 'OFFLINE';
+  status: 'AVAILABLE' | 'DISPATCHED' | 'RESTING' | 'OFFLINE' | 'UNKNOWN';
   contactInfo?: string | null;
   baseLocation?: string | null;
 }
@@ -144,6 +145,7 @@ export interface RescueAssignment {
   teamId: string;
   status:
     | 'ASSIGNED'
+    | 'DISPATCHED'
     | 'ACKNOWLEDGED'
     | 'EN_ROUTE'
     | 'ON_SCENE'

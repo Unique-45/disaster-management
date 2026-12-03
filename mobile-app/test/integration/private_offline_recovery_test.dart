@@ -23,7 +23,8 @@ class _LoseFirstCommitReply extends http.BaseClient {
     final tracked =
         request.method == 'POST' &&
         (request.url.path.endsWith('/emergencies') ||
-            request.url.path.endsWith('/ground-reports'));
+            request.url.path.endsWith('/ground-reports') ||
+            request.url.path.endsWith('/photo'));
     if (tracked) {
       bodies
           .putIfAbsent(request.url.path, () => [])
@@ -218,6 +219,38 @@ void main() {
         expect(invalid.statusCode, 400);
         expect(invalid.body?['data'], isNull);
         expect(matching(await own(groundPath), invalidId), isEmpty);
+
+        final standard = EmergencyReport(
+          clientReportId: const Uuid().v4(),
+          type: EmergencyType.flood,
+          severity: Severity.moderate,
+          description: 'Synthetic standard emergency photo fixture',
+          photo: EmergencyPhoto(base64: photos.first),
+          createdAt: now,
+          updatedAt: now,
+        );
+        final submitted = await resumed.createReport(standard);
+        expect(submitted.syncState, SyncState.serverAcknowledged);
+        expect(submitted.photo?.canRetry, isTrue);
+        final photoPath = '$sosPath/${submitted.incidentId}/photo';
+        expect(faults.statuses[photoPath], [201]);
+        final savedPhoto = (await store.loadReports())
+            .singleWhere(
+              (report) => report.clientReportId == standard.clientReportId,
+            )
+            .photo;
+        expect(savedPhoto?.base64, photos.first);
+        final acknowledged = await resumed.createReport(submitted);
+        expect(acknowledged.incidentId, submitted.incidentId);
+        expect(acknowledged.photo?.received, isTrue);
+        expect(acknowledged.photo?.base64, isNull);
+        expect(faults.statuses[photoPath], [201, 200]);
+        expect(faults.bodies[photoPath]![0], faults.bodies[photoPath]![1]);
+        final persisted = matching(
+          await own(sosPath),
+          standard.clientReportId,
+        ).single;
+        expect(persisted['hasPhoto'], isTrue);
       } finally {
         resumed.dispose();
         await store.db.close();

@@ -14,7 +14,8 @@ import {
   FreshnessBadge,
   SeverityBadge,
 } from './Badges';
-import EmergencyIntelligence, { type EmergencyIntelligenceData, type IncidentWeatherData } from './EmergencyIntelligence';
+import EmergencyIntelligence, { type EmergencyIntelligenceData, type IncidentWeatherData, type TriageRun } from './EmergencyIntelligence';
+import AssistanceOffers from './AssistanceOffers';
 import IncidentVolunteers, { type VolunteerSummary } from './IncidentVolunteers';
 import {
   request,
@@ -25,6 +26,30 @@ import {
 } from '../lib/api';
 
 type ReporterUpdate = { submissionId: string; message: string; receivedAt: string };
+
+function IncidentPhoto({ incidentId }: { incidentId: string }) {
+  const [photo, setPhoto] = useState<string>();
+  const [status, setStatus] = useState('');
+  async function load() {
+    setPhoto(undefined);
+    setStatus('Loading photograph…');
+    const result = await request<{ incidentId: string; jpegBase64: string }>(`/v1/emergencies/${encodeURIComponent(incidentId)}/photo`);
+    const image = result.data;
+    if (image?.incidentId !== incidentId || typeof image.jpegBase64 !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.jpegBase64)) {
+      setStatus('Photograph unavailable for this account.');
+      return;
+    }
+    setPhoto(`data:image/jpeg;base64,${image.jpegBase64}`);
+    setStatus('');
+  }
+  return <section aria-label="Incident photograph">
+    <button type="button" onClick={() => void load()} disabled={status === 'Loading photograph…'}>
+      Open incident photograph
+    </button>
+    {status && <p role="status">{status}</p>}
+    {photo && <img src={photo} alt="Citizen-submitted incident photograph" style={{ maxWidth: '100%', maxHeight: 360 }} />}
+  </section>;
+}
 
 function ReporterUpdates({ incidentId }: { incidentId: string }) {
   const [items, setItems] = useState<ReporterUpdate[]>([]);
@@ -74,7 +99,7 @@ export default function IncidentDetailModal({
     ? (await request<EmergencyIntelligenceData>(`/v1/emergency-intelligence/${incidentId}`)).data
     : undefined, [incidentId]);
   const loadVolunteers = useCallback(async () => {
-    if (!incidentId || currentUserRole !== 'ADMIN') return undefined;
+    if (!incidentId || (currentUserRole !== 'ADMIN' && currentUserRole !== 'OPERATOR')) return undefined;
     const result = await request<VolunteerSummary>(`/v1/incident-volunteers/${incidentId}`);
     return result.data;
   }, [incidentId, currentUserRole]);
@@ -97,6 +122,9 @@ export default function IncidentDetailModal({
   const [teams, setTeams] = useState<RescueTeam[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState('');
   const [assignmentNotes, setAssignmentNotes] = useState('');
+  const [dispatchAssignment, setDispatchAssignment] = useState<FieldRecommendation | null>(null);
+  const [dispatchNotes, setDispatchNotes] = useState('');
+  const [teamsMessage, setTeamsMessage] = useState('');
   const [isAssigning, setIsAssigning] = useState(false);
 
   useEffect(() => {
@@ -105,7 +133,17 @@ export default function IncidentDetailModal({
     setSelectedStatus(incident.status);
     setUpdateReason('');
     setRecommendation(null);
+    setDispatchAssignment(null);
+    setDispatchNotes('');
     setReviewLoadError(false);
+    if (incident.status === 'ASSIGNED' && (currentUserRole === 'ADMIN' || currentUserRole === 'OPERATOR')) {
+      request<{ items: FieldRecommendation[] }>(`/v1/incidents/${incident.id}/assignments?limit=1`).then(result => {
+        if (!active) return;
+        if (result.error) setStatusMessage({ text: 'Assignment details are unavailable. Refresh the incident.', isError: true });
+        const latest = result.data?.items?.[0];
+        setDispatchAssignment(latest?.status === 'ASSIGNED' ? latest : null);
+      });
+    }
     if (incident.status === 'IN_PROGRESS' && currentUserRole === 'OPERATOR') {
       request<{ items: FieldRecommendation[] }>(`/v1/incidents/${incident.id}/assignments?limit=1`).then(result => {
         if (!active) return;
@@ -118,14 +156,23 @@ export default function IncidentDetailModal({
     setHistoryLoading(true);
 
     getIncidentHistory(incident.id).then((res) => {
+      if (!active) return;
       setHistory(res.history);
       setHistoryLoading(false);
     });
 
-    getRescueTeams().then((res) => {
-      setTeams(res.teams);
-      setSelectedTeamId(res.teams.find(team => team.status !== 'OFFLINE')?.id ?? '');
-    });
+    setTeams([]);
+    setTeamsMessage('');
+    setSelectedTeamId('');
+    setAssignmentNotes('');
+    if (incident.status === 'VERIFIED' && (currentUserRole === 'ADMIN' || currentUserRole === 'OPERATOR')) {
+      setTeamsMessage('Loading rescue teams…');
+      getRescueTeams().then((res) => {
+        if (!active) return;
+        setTeams(res.teams);
+        setTeamsMessage(res.error ?? (res.teams.some(team => team.status !== 'OFFLINE') ? '' : 'No active teams are available in your scope.'));
+      });
+    }
     return () => { active = false; };
   }, [incident, currentUserRole]);
 
@@ -200,7 +247,7 @@ export default function IncidentDetailModal({
     setIsAssigning(false);
     if (res.success) {
       setStatusMessage({
-        text: `Assignment recorded. Team acknowledgement is pending.`,
+        text: `Assignment recorded. Dispatch has not been recorded.`,
         isError: false,
       });
       onStatusUpdated();
@@ -209,6 +256,29 @@ export default function IncidentDetailModal({
         text: `Assignment rejected: ${res.error || 'Could not record the assignment.'}`,
         isError: true,
       });
+    }
+  };
+
+  const handleDispatch = async () => {
+    if (!dispatchAssignment || !dispatchNotes.trim() || isAssigning) return;
+    setIsAssigning(true);
+    setStatusMessage(null);
+    const result = await request<{ id: string; status: string }>(
+      `/v1/rescue-assignments/${dispatchAssignment.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'DISPATCHED', notes: dispatchNotes.trim() }),
+      });
+    setIsAssigning(false);
+    const confirmed = result.data?.id === dispatchAssignment.id && result.data.status === 'DISPATCHED';
+    setStatusMessage({
+      text: confirmed ? 'Dispatch recorded. Team acknowledgement is pending.'
+        : result.error ?? 'Dispatch could not be confirmed. Refresh the assignment.',
+      isError: !confirmed,
+    });
+    if (confirmed) {
+      setDispatchAssignment(null);
+      setDispatchNotes('');
+      onStatusUpdated();
     }
   };
 
@@ -325,15 +395,33 @@ export default function IncidentDetailModal({
         <EmergencyIntelligence
           key={incident.id}
           load={loadIntelligence}
+          assessArea={currentUserRole === 'ADMIN' ? async requestKey => {
+            const result = await request<NonNullable<EmergencyIntelligenceData['model2']>>(
+              `/v1/emergency-intelligence/${incident.id}/area-assessments`,
+              { method: 'POST', body: JSON.stringify({ requestKey }) });
+            if (!result.data) throw new Error(result.error ?? 'Assessment unavailable.');
+            return result.data;
+          } : undefined}
+          draftAlert={currentUserRole === 'ADMIN' ? async id => {
+            const result = await request(`/v1/operations/disaster-alerts/area-candidates/${id}`, { method: 'POST' });
+            if (!result.data) throw new Error(result.error ?? 'Unable to create a draft.');
+          } : undefined}
+          loadTriageHistory={currentUserRole === 'ADMIN' || currentUserRole === 'OPERATOR' ? async () => {
+            const result = await request<{ items: TriageRun[] }>(`/v1/emergency-intelligence/${incident.id}/triage-history`);
+            if (!result.data) throw new Error(result.error ?? 'Advisory history unavailable.');
+            return result.data.items;
+          } : undefined}
           loadWeather={incident.verificationStatus === 'VERIFIED' && incident.latitude != null && incident.longitude != null
             ? async () => (await request<IncidentWeatherData>('/v1/weather/current', {
                 method: 'POST', body: JSON.stringify({ latitude: incident.latitude, longitude: incident.longitude })
               })).data
             : undefined}
         />
-        {currentUserRole === 'ADMIN' && <IncidentVolunteers key={`volunteers-${incident.id}`} load={loadVolunteers} />}
+        {isAuthorized && <AssistanceOffers key={`assistance-${incident.id}`} incidentId={incident.id} />}
+        {isAuthorized && <IncidentVolunteers key={`volunteers-${incident.id}`} load={loadVolunteers} />}
         {incident.reportKind === 'QUICK_SOS' && isAuthorized &&
-          <ReporterUpdates key={incident.id} incidentId={incident.id} />}
+          <ReporterUpdates key={`reporter-${incident.id}`} incidentId={incident.id} />}
+          {incident.hasPhoto && <IncidentPhoto key={`photo-${incident.id}`} incidentId={incident.id} />}
         {/* Grid: Description & Coordinates */}
         <div
           style={{
@@ -535,6 +623,20 @@ export default function IncidentDetailModal({
           )}
         </div>
 
+        {isAuthorized && dispatchAssignment && (
+          <section aria-label="Dispatch evidence">
+            <p>Record how and when the assigned team was directed to respond.</p>
+            <label>
+              Dispatch evidence
+              <textarea value={dispatchNotes} maxLength={2000}
+                onChange={event => setDispatchNotes(event.target.value)} />
+            </label>
+            <button onClick={() => void handleDispatch()} disabled={isAssigning || !dispatchNotes.trim()}>
+              Record dispatch
+            </button>
+          </section>
+        )}
+        {teamsMessage && <p role="status">{teamsMessage}</p>}
         {/* Priority 4: Verified incident assignment */}
         {isAuthorized && incident.status === 'VERIFIED' && teams.some(team => team.status !== 'OFFLINE') && (
           <div
@@ -564,15 +666,16 @@ export default function IncidentDetailModal({
                   backgroundColor: 'white',
                 }}
               >
+                <option value="">Choose a rescue team</option>
                 {teams.filter(team => team.status !== 'OFFLINE').map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name} ({t.teamType} - {t.status})
+                    {t.name} ({t.teamType} · {t.status === 'UNKNOWN' ? 'Readiness unknown' : t.status})
                   </option>
                 ))}
               </select>
               <input
                 type="text"
-                placeholder="Dispatch notes / instructions"
+                placeholder="Assignment notes / instructions"
                 value={assignmentNotes}
                 onChange={(e) => setAssignmentNotes(e.target.value)}
                 style={{
@@ -586,7 +689,7 @@ export default function IncidentDetailModal({
               />
               <button
                 onClick={handleAssignTeam}
-                disabled={isAssigning}
+                disabled={isAssigning || !selectedTeamId}
                 style={{
                   backgroundColor: '#2563EB',
                   color: 'white',

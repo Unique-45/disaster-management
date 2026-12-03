@@ -16,7 +16,8 @@ enum LocationPermissionStatus {
   String get userLabel => switch (this) {
     LocationPermissionStatus.granted => 'Permission Granted',
     LocationPermissionStatus.denied => 'Permission Denied',
-    LocationPermissionStatus.permanentlyDenied => 'Permission Permanently Denied',
+    LocationPermissionStatus.permanentlyDenied =>
+      'Permission Permanently Denied',
     LocationPermissionStatus.servicesDisabled => 'Location Services Disabled',
     LocationPermissionStatus.timeout => 'Location Request Timed Out',
     LocationPermissionStatus.unavailable => 'Location Unavailable',
@@ -39,6 +40,7 @@ abstract class LocationService {
 /// Queries physical GPS hardware, handles runtime permissions, and inspects system location services.
 class DeviceLocationService implements LocationService {
   LocationSnapshot? _cachedLastKnown;
+  Future<LocationSnapshot>? _pendingFix;
 
   @override
   Future<bool> isLocationServiceEnabled() async {
@@ -68,12 +70,22 @@ class DeviceLocationService implements LocationService {
   @override
   Future<LocationPermissionStatus> requestPermission() async {
     try {
+      if (kIsWeb) {
+        // Reading browser permission can return "unknown". Requesting a fix
+        // lets the browser prompt and avoids throwing away the first position.
+        await _position(const Duration(seconds: 15));
+        return LocationPermissionStatus.granted;
+      }
       final isEnabled = await isLocationServiceEnabled();
       if (!isEnabled) {
         return LocationPermissionStatus.servicesDisabled;
       }
       final permission = await Geolocator.requestPermission();
       return _mapPermission(permission);
+    } on PermissionDeniedException {
+      return LocationPermissionStatus.denied;
+    } on TimeoutException {
+      return LocationPermissionStatus.timeout;
     } catch (e) {
       debugPrint('Error requesting location permission: $e');
       return LocationPermissionStatus.unavailable;
@@ -90,29 +102,14 @@ class DeviceLocationService implements LocationService {
         return null;
       }
 
-      final permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return null;
+      if (!kIsWeb) {
+        final permission = await Geolocator.checkPermission();
+        if (permission == LocationPermission.denied ||
+            permission == LocationPermission.deniedForever) {
+          return null;
+        }
       }
-
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: timeout,
-        ),
-      );
-
-      final snapshot = LocationSnapshot(
-        latitude: position.latitude,
-        longitude: position.longitude,
-        accuracyMeters: position.accuracy,
-        capturedAt: position.timestamp,
-        source: LocationSource.gps,
-        isCurrent: true,
-      );
-      _cachedLastKnown = snapshot;
-      return snapshot;
+      return await _position(timeout);
     } on TimeoutException {
       debugPrint('DeviceLocationService: GPS fix timed out after $timeout');
       return null;
@@ -122,35 +119,75 @@ class DeviceLocationService implements LocationService {
     }
   }
 
+  Future<LocationSnapshot> _position(Duration timeout) {
+    final cached = _cachedLastKnown;
+    final age = cached == null
+        ? null
+        : DateTime.now().difference(cached.capturedAt);
+    if (cached != null &&
+        age != null &&
+        !age.isNegative &&
+        age < const Duration(seconds: 15)) {
+      return Future.value(cached);
+    }
+
+    // A short presence or weather deadline must not end the shared fix that
+    // an explicit report capture is still waiting for.
+    final fix = _pendingFix ??= _readPosition(
+      const Duration(seconds: 25),
+    ).whenComplete(() => _pendingFix = null);
+    return fix.timeout(timeout);
+  }
+
+  Future<LocationSnapshot> _readPosition(Duration timeout) async {
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: LocationSettings(
+        accuracy: kIsWeb ? LocationAccuracy.medium : LocationAccuracy.high,
+        timeLimit: timeout,
+      ),
+    ).timeout(timeout);
+    final snapshot = LocationSnapshot(
+      latitude: position.latitude,
+      longitude: position.longitude,
+      accuracyMeters: position.accuracy,
+      capturedAt: position.timestamp,
+      source: LocationSource.gps,
+      isCurrent: true,
+    );
+    _cachedLastKnown = snapshot;
+    return snapshot;
+  }
+
   @override
   Future<LocationSnapshot?> getLastKnownLocation() async {
-    try {
-      final position = await Geolocator.getLastKnownPosition();
-      if (position != null) {
-        return LocationSnapshot(
-          latitude: position.latitude,
-          longitude: position.longitude,
-          accuracyMeters: position.accuracy,
-          capturedAt: position.timestamp,
-          source: LocationSource.lastKnown,
-          isCurrent: false, // Explicitly false per spec: last-known is never labeled current GPS
-        );
+    if (!kIsWeb) {
+      try {
+        final position = await Geolocator.getLastKnownPosition();
+        if (position != null) {
+          return LocationSnapshot(
+            latitude: position.latitude,
+            longitude: position.longitude,
+            accuracyMeters: position.accuracy,
+            capturedAt: position.timestamp,
+            source: LocationSource.lastKnown,
+            isCurrent: false,
+          );
+        }
+      } catch (e) {
+        debugPrint('Error getting last known position: $e');
       }
-      if (_cachedLastKnown != null) {
-        return LocationSnapshot(
-          latitude: _cachedLastKnown!.latitude,
-          longitude: _cachedLastKnown!.longitude,
-          accuracyMeters: _cachedLastKnown!.accuracyMeters,
-          capturedAt: _cachedLastKnown!.capturedAt,
-          source: LocationSource.lastKnown,
-          isCurrent: false,
-        );
-      }
-      return null;
-    } catch (e) {
-      debugPrint('DeviceLocationService: Error getting last known position: $e');
-      return null;
     }
+    final cached = _cachedLastKnown;
+    return cached == null
+        ? null
+        : LocationSnapshot(
+            latitude: cached.latitude,
+            longitude: cached.longitude,
+            accuracyMeters: cached.accuracyMeters,
+            capturedAt: cached.capturedAt,
+            source: LocationSource.lastKnown,
+            isCurrent: false,
+          );
   }
 
   @override

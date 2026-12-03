@@ -19,8 +19,8 @@ class ProfileController extends ChangeNotifier {
   String? _errorMessage;
 
   UserProfile _userProfile = const UserProfile(
-    fullName: 'Rahul Sharma',
-    email: 'rahul.sharma@gmail.com',
+    fullName: 'Exercise Citizen',
+    email: 'citizen@example.invalid',
     phone: '+91 98765 43210',
     location: 'Meerut, Uttar Pradesh',
     avatarUrl: 'avatar.png',
@@ -42,8 +42,8 @@ class ProfileController extends ChangeNotifier {
     required EmergencyRepository emergencyRepository,
     AlertRepository? alertRepository,
     ProfileService? profileService,
-  })  : _emergencyRepo = emergencyRepository,
-        _profileService = profileService ?? MockProfileService() {
+  }) : _emergencyRepo = emergencyRepository,
+       _profileService = profileService ?? MockProfileService() {
     loadProfile();
   }
 
@@ -106,8 +106,9 @@ class ProfileController extends ChangeNotifier {
           final isVerified =
               report.verificationStatus == VerificationStatus.verified;
           final points = 50 + (isVerified ? 100 : 0);
-          final alreadyPresent =
-              dynamicHistory.any((tx) => tx.id == report.clientReportId);
+          final alreadyPresent = dynamicHistory.any(
+            (tx) => tx.id == report.clientReportId,
+          );
           if (!alreadyPresent) {
             dynamicHistory.insert(
               0,
@@ -126,28 +127,13 @@ class ProfileController extends ChangeNotifier {
 
         // Calculate dynamic reward points
         final livePoints =
-            (totalSubmitted * 50) + (totalVerified * 100) + (baseStats.pollsParticipated * 50);
+            (totalSubmitted * 50) +
+            (totalVerified * 100) +
+            (baseStats.pollsParticipated * 50);
         final dynamicTotalPoints = max(baseWallet.totalPoints, livePoints);
         _wallet = RewardWallet(totalPoints: dynamicTotalPoints);
 
-        // Update achievements unlock status based on live progress
-        _achievements = baseAchievements.map((a) {
-          final isUnlocked = switch (a.id) {
-            'first_responder' => totalSubmitted >= 1,
-            'alert_hero' => totalVerified >= 5,
-            'community_helper' => true,
-            'awareness_champion' => false,
-            _ => a.isUnlocked,
-          };
-          return Achievement(
-            id: a.id,
-            title: a.title,
-            description: a.description,
-            icon: a.icon,
-            badgeColor: a.badgeColor,
-            isUnlocked: isUnlocked,
-          );
-        }).toList();
+        _achievements = baseAchievements;
       } else {
         _stats = baseStats;
         _wallet = baseWallet;

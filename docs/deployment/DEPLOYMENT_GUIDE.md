@@ -1,19 +1,117 @@
-# Deployment Guide — Decision-Pending Placeholder
+# ResQ-Safe 360 controlled deployment guide
 
-**Disposition:** Documented placeholder. No production or integrated deployment procedure can be verified from the current documentation checkout. This page does not authorize deployment or describe a running service. The proposed [master SRS](../project-overview/SRS.md) phases 8 and OD-17 govern topology, targets and release approval.
+Use this procedure for a controlled staging rehearsal. Production exit requires the acceptance evidence in the implementation audit. [Phase 8 release evidence](../project-overview/IMPLEMENTATION_AUDIT.md#phase-8-requirement-closure)
 
-## Source-snapshot components
+## Build and configure
 
-Separate audited branches contain a Flutter/Dart client, Express/TypeScript backend with Prisma/MySQL schema, Next.js/React dashboard and FastAPI/A* routing service. Their presence does not establish an integrated build, applied migration, configured provider, reachable database, TLS boundary or production hosting. Bluetooth is mock-only in inspected mobile source.
+| Component | Build or start command | Configuration |
+|---|---|---|
+| Express | In `backend/`, run `npm ci`, `npm run prisma:generate`, `npm run build`, then `npm start` after schema deployment. | Inject `NODE_ENV=production`, `PORT`, an explicit `DATABASE_URL` and a deployment-managed `JWT_SECRET` of at least 32 characters. Bind host exposure at the network boundary. Keep `RESQ_LOCAL_DEMO` disabled. |
+| Admin and Rescue | In `dashboard/`, run `npm ci`, `npm run build`, and `npm run build:rescue`. Start with `npm start` and `npm run start:rescue` respectively. | Set `RESQ_BACKEND_ORIGIN` at build time for server-side rewrites. Use separate HTTPS origins and route dashboard API traffic through the same-origin `/backend` proxy. Configure `NEXT_PUBLIC_API_BASE_URL` only for an explicitly routed public API. |
+| Citizen | Resolve the lockfile and build Flutter Web or signed mobile release artifacts for the accepted platform matrix. | Set `--dart-define=BACKEND_URL=https://<api-host>/api`. Enable the matching app build flags for connected features. Set Express `RESQ_CITIZEN_WEB_ORIGIN` to the exact HTTPS origin. Provide an approved map tile source and attribution for each deployment surface. Browser emergency reporting requires connectivity. |
+| Private AI and routing | Install pinned dependencies from `resq_ai_demo/requirements.txt`. Run `python3 -B -m uvicorn private_api:app --host <private-interface> --port <port> --no-access-log` from `resq_ai_demo/`. | Keep network access private, pin the model artifacts and provide `RESQ_AI_ORIGIN` and `RESQ_AI_SHARED_KEY`. Verify startup, service authentication, correlated contracts and dependency loss. Set an approved contact User-Agent and provider coverage for provider requests. [Model dependencies](../project-overview/TASK_22_EXTERNAL_DEPENDENCIES.md) |
 
-## Procedure to complete after decisions
+Use a managed secret store and separate runtime and migration database roles. Keep database links private and encrypted across hosts. Use HTTPS, HSTS and an appropriate Content Security Policy at the edge, with allowances restricted to approved map and app resources. Keep user records out of shared caches. Express responses include `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Limit body size at the edge while allowing the existing bounded multipart-equivalent JSON evidence payload. Keep request bodies, authorization headers, location and evidence out of reverse-proxy and application logs.
 
-1. Record approved environment, owner, host/network topology, supported clients and enabled capabilities.
-2. Document required configuration *names* and secret custody without publishing values or credentials.
-3. Record build revisions, dependency locks, migration/backfill/rollback sequence and synthetic-data rehearsal.
-4. Define health, logs/metrics, correlation IDs, alerting, backup, restore, recovery targets and incident response under OD-17.
-5. Specify smoke, integration, security, privacy, device and user-acceptance checks with links to actual [test execution records](../testing/TEST_REPORT.md).
-6. Record rollback trigger, procedure, data impact and accountable operator.
-7. Publish the approved capability limits; never imply official emergency readiness without owner acceptance.
+## Enable and rehearse capabilities
 
-**Open decisions:** OD-02/03/04/05/07/08/14/15/16/17, as applicable to enabled scope. No command, URL, environment value or service-level claim is supplied until verified.
+- **Identity and roles.** Public registration needs `A4_PUBLIC_REGISTRATION_ENABLED`, `A4_ABUSE_HMAC_KEY`, `A4_TRUSTED_PROXIES` where applicable, and an approved mail transport. The demo uses its isolated mailbox. The operational server can use an HTTPS transactional relay. [Privileged access and citizen email](#privileged-access-and-citizen-email)
+- **Weather and alerts.** Configure `FORECAST_PROVIDER` and related forecast URL, key and timeout when supported. Rehearse freshness, stale and missing-source behavior. Obtain authoritative coverage and publication data and verify the applicable coverage region and renewal cadence. The legacy weather-alert route remains disabled without its supported provider wiring.
+- **Rescue and routing.** Set compatible `RESQ_ASSIGNED_ROUTING_ORIGIN` and `RESQ_ASSIGNED_ROUTING_GRAPH_SHA256` and protect the approved graph, closure snapshot and, when accepted, the frozen policy. Python reads `ROUTING_APPROVED_GRAPH_FILE`, `ROUTING_CONDITION_SNAPSHOT_FILE` and `ROUTING_FROZEN_POLICY_FILE`. Independent field review, validity dates and exact artifact checks are required for `RESQ_MODEL4_FIELD_APPROVAL`. Verify human dispatch, stale routes, missing coverage and closure updates.
+- **Storage and community.** Provision stable, independent custody keys for enabled ground, incident, community and case evidence. Store important data in encrypted database backups with separately recoverable keys and restricted evidence access. Community operation uses `RESQ_COMMUNITY_ENABLED`, `RESQ_COMMUNITY_AREA`, scoped grants and versioned activation. [Community setup](../project-overview/IMPLEMENTATION_AUDIT.md#owner-authorized-operational-community-configuration)
+- **Offline and notifications.** Use managed relay enrollment, signed origin and gateway receipts, and supported devices. Configure `COMMUNICATION_ENABLED`, `NEARBY_INBOX_ENABLED`, and, for supported Android delivery, `ANDROID_FCM_ENABLED`, `ANDROID_FCM_TOKEN_KEY` and backend Google Application Default Credentials for the selected project. Provider acceptance, Android receipt and explicit human acknowledgement have separate evidence. [Relay and push rehearsal](../project-overview/DEMO_RUNBOOK.md)
+- **Private cases.** Configure `RESQ_CASE_POLICY`, `RESQ_CASE_EVIDENCE_KEY`, workflow permissions and communication. Safeguarding and retention need named authority staff and rehearsal. Compensation export uses `READ` and `CASE_DECIDE` in one jurisdiction. Each export page records an audit entry per included case. It contains case reference, status, category, policy version, currency, approved minor units and creation time. [Case configuration](../project-overview/IMPLEMENTATION_AUDIT.md#missing-persons-and-disaster-damage-compensation-implementation)
+
+### Settlement feed
+
+Enable only after the administering authority provisions an approved payment source. Set `RESQ_CASE_SETTLEMENT_SOURCE` to a JSON object with `source` and `jurisdictions`. Set `RESQ_CASE_SETTLEMENT_KEY` to a separate 32-byte hex key. Limit the ingest route to the payment network at the edge and synchronize clocks.
+
+`POST /api/v1/case-settlement` accepts one final settlement event in JSON. Send `source`, `eventId`, `settlementReference`, `policyVersion`, `disbursementReference`, `amountMinor`, `currency` and `settledAt`. Set `X-ResQ-Settlement-Time` to the UTC epoch in milliseconds. For `X-ResQ-Settlement-Signature`, calculate a hex HMAC-SHA256 over the UTF-8 compact JSON array below, with the configured key decoded from hex.
+
+```text
+["resq-case-settlement-v1", "<timestamp header string>", [source, eventId,
+ settlementReference, policyVersion, disbursementReference, amountMinor,
+ currency, settledAt]]
+```
+
+Use the same event fields on retry and sign each retry with a fresh request timestamp. The server allows five minutes of request skew. A valid event must match the recorded processing reference, policy, currency, exact authorized amount and configured jurisdiction. Settlement time must follow the processing record and be no later than receipt time. Provider references are unique within the configured source and comparisons follow the database collation. A new commit returns 201, identical replay returns 200, mismatched or reused evidence returns 409, and missing configuration returns 503. Cases stay in processing until signed evidence is committed. The feed supports full settlement only; partial, failed or reversed payments need a separately versioned authority contract and reconciliation procedure. Settlement rows and backups remain subject to the authority's financial record retention schedule.
+
+### Privileged access and citizen email
+
+Production always requires MFA for Admin, Operator and Responder sessions. Use `STAFF_MFA_ENFORCED=true` in staging. Provision an independent 32-byte hex `STAFF_MFA_KEY` in the secret store and synchronize clocks. Moving to MFA invalidates earlier password-only staff sessions. Keep the key stable across instances and recovery. Rehearse recovering from a lost key through controlled re-enrollment and session revocation under your recovery procedure.
+
+Use the deployment identity to run `node --import tsx scripts/manage-privileged-access.ts <private-manifest>` from `backend/`. The manifest is an owner-only file and accepts the following operations. Record the accountable operator or authorization reference in `actor`. Supply only the intended target database explicitly.
+
+| Operation | Input |
+|---|---|
+| `BOOTSTRAP` | `input` includes `email`, `displayName`, `role: "ADMIN"`, a random base64url `invitation` generated from 32 bytes, and optional `validDays` from 1 to 90. Enroll, then establish the actual identity’s separately governed grants. |
+| `ADOPT` | `input` includes an existing verified staff `userId`, `invitation` and optional `validDays`. Existing sessions are revoked and the recipient must re-enroll. Existing Operator grants stay in place. |
+| `CHANGE` | Use top-level `target` with `input.action` of `SUSPEND`, `REENROLL` or `RENEW`. Re-enroll and renew require a new `invitation`. Renew also requires `validDays`. Review separate jurisdiction grant expiries before renewing an appointment. |
+
+The Admin Dashboard issues invitations for Operators and Responders from explicitly delegated jurisdictions. The issuer needs READ and ASSIGN and must hold each Operator permission for the full appointment. The selected Responder team must be active and belong to the same jurisdiction. The appointment defaults to 30 days. A verified recipient sets their own password and local authenticator secret, uses a six-digit code to enroll, and waits for a fresh code to sign in. Invitations expire after 24 hours or earlier if the appointment expires. Recovery uses a newly authorized invitation and revokes existing sessions. Transmit invitations through an approved private channel and exclude credentials, invitations, authenticator secrets and codes from logs and support records. Verify suspension, role changes and enrollment with actual delegated staff in staging. [TOTP protocol](https://www.rfc-editor.org/rfc/rfc6238.html)
+
+For citizen verification and password reset, configure `RESQ_ACCOUNT_MAIL_URL` and `RESQ_ACCOUNT_MAIL_TOKEN` for an approved HTTPS relay. The relay accepts bearer-authenticated JSON with `template`, `to`, `token`, `expiresAt`, and `correlationId`, and returns 202 when it accepts the request. Templates are `VERIFY_EMAIL` and `PASSWORD_RESET`. Protect the request body and render the one-time credential in the intended channel. Relay acceptance is distinct from inbox receipt and citizen verification. Set `RESQ_CITIZEN_ACTIVATORS` to the nominated MFA-enrolled Admin IDs that may inspect the account directory and activate verified citizen accounts.
+
+### Compensation scheme and private notices
+
+The optional `scheme` in `RESQ_CASE_POLICY` defines a label, up to 12 fields, and up to 10 supporting document types. Each field has a stable `key`, label, `required` flag, `TEXT` or `REFERENCE` format and maximum length. Each document has a stable uppercase `key`, label, `IMAGE` or `TEXT` format, `required` flag and `restricted` flag. Images use validated JPEG/PNG input and stored JPEG derivatives. The designated reviewer must cite mandatory applicant documents. Decision authorities receive the assessment and permitted evidence. The applicant and designated reviewer can access restricted values. Configure a real scheme and protect approval references under the administering authority’s policy. Changing a scheme version requires a transition plan for pending cases. A signed payment settlement remains a separate integration.
+
+Private notification previews and push payloads carry notice metadata. Supported destinations resolve through the authenticated notice recipient and are then read through the current resource authorization. Old events without stored destination metadata retain their history. Verify expired, purged, resolved and revoked links in the deployment rehearsal.
+
+## Migrate, start and verify
+
+1. Record build hashes, pinned dependencies, enabled capability versions and rollback targets. Rehearse on a populated clone with matching MySQL version, UTC configuration, collation, least privilege and volume. Check the additive settlement migration and confirm existing processing records still have authoritative references.
+2. Capture encrypted, restorable backups of schema, operational and evidence data. Rehearse restoring the matching secret versions. Compare constraints, trigger bodies, row counts, wallet balances, outbox states and case status against the pre-migration snapshot. The disposable MySQL 8.4 logical restore required normalization of redundant terminators in dumped triggers. Use backup tooling tested against the deployment's version and trigger definitions. [Disposable rehearsal](../../backend/scripts/test-migrations.sh)
+3. With the runtime drained and the temporary migration identity, run `./node_modules/.bin/prisma migrate status` and `npm run prisma:deploy` from `backend/`. Check the target explicitly and inspect migration results before restarting consumers. Keep `migrate dev`, `db:seed` and all demo provisioning out of deployed environments.
+4. Start the private dependencies and API. Use `/api/health` for process liveness and `/api/ready` for database/schema readiness. Readiness does not exercise field providers. Verify both dashboard rewrites, citizen sign-in, actual active scopes, outbox processing and correlation IDs. Run the eight journey checks under synthetic staging accounts and run provider and device acceptance separately.
+5. Monitor worker summary counts, failed jobs, queue age, retry saturation, provider errors, connection-pool pressure and evidence storage. Set alerts for stuck queues and lost provider telemetry. Assign owners, define recovery targets, and test stop/start recovery under traffic. The current backend uses in-process workers with persisted records. Stop new traffic and account for interrupted work before restarting.
+
+## Roll back or suspend
+
+Disable the affected feature or provider ingress first and preserve the evidence trail. Reconcile pending work and in-flight requests before replay. Rolling back a release after settlement records exist requires a reader that recognizes `PAID` and preserves those records. Do not apply a destructive migration to discard accepted data. Restore only to a validated target with known recovery-point impact, and reconcile wallet credits, receipts, alerts and payment events after recovery. [Integrated acceptance](../project-overview/IMPLEMENTATION_AUDIT.md#final-platform-integration-and-release-verification)
+
+## Safety learning catalogue
+
+Set `RESQ_LEARNING_MANIFEST_PATH` to an operator-managed, read-only JSON file in the runtime’s filesystem. Leave it unset until reviewed content is available. The document has a `version` and `lessons`. Each lesson contains a stable `id`, `title`, `locale`, `format` of `TEXT` or `CHECKLIST`, an array of approved `content` strings, an HTTPS `source`, a non-personal `reviewerReference`, and `reviewedAt` and `expiresAt` timestamps with offsets. Publish an atomic file replacement. The server excludes expired and future-reviewed entries. Flutter can read the downloaded catalogue from app-private native storage until its expiry, with a saved-content notice. Offline sessions cannot receive catalogue withdrawals until reconnecting. Verify content rights, language, accessibility and safe expiry before enabling.
+
+## Phase 9 capability configuration
+
+### Governed analytics
+
+Set `RESQ_ANALYTICS_POLICY` to a JSON object containing `version`, `jurisdictionCoverage` (jurisdiction keys mapped to the first covered UTC date as `YYYY-MM-DD`), `sources` and optional `minimumSubjects` from 5 to 100. Supported source keys are `reports`, `sos`, `ground`, `assignments`, `assistance`, `missingPerson`, `compensation`, `wallet` and `accountActivity`. Include a source only when the deployment accepts its coverage. The account activity source measures staff-attributed incident actions. Enable the optional `privilegedAccountActivity` source separately for scoped managed-staff sign-ins, MFA rejection and account lifecycle counts. Grant `ANALYTICS` to authorized Admins for individual jurisdictions through the deployment’s staff-grant procedure. Operational access uses the same scoped grants in staging and production.
+
+Review accepts four completed, non-overlapping UTC weeks. Counts use each source’s event or intake timestamp, then current review categories as of the snapshot. An unavailable source and a withheld cell have separate states. The Admin dashboard exports the same privacy-filtered JSON returned by the separately audited export API. Deny row-level exports through this interface. Review the privacy policy for repeated queries against datasets whose review status can still change. Apply the approved access-log retention and storage controls to the append-only `analytics_access` table. Reconcile each enabled source with the administering authority and rehearse representative query load.
+
+### Community polls
+
+Enable `COMMUNICATION_ENABLED`, supply `RESQ_POLLS_KEY` as a separate random 32-byte hex key, and issue `POLL_MANAGE` to the nominated Admins in the intended jurisdictions. The author creates a draft and a second grant holder reviews and publishes it. Drafts can be cancelled and replaced before publication. A deployment custodian verifies geography and consent and records each eligible member with `node --import tsx scripts/manage-poll-enrollment.ts <private-manifest>` from `backend/` with an explicit target database. The owner-only manifest contains `action`, `jurisdictionKey`, and `citizenId`. `ENROLL` also requires ISO UTC `consentedAt` and `expiresAt`; `REVOKE` ends eligibility. Keep the consent and authority records under the approved custody procedure.
+
+Use one jurisdiction roster per poll. Publication requires 1–100 active roster records and a duration of 1–168 hours. Request the minimum necessary response data and limit roster membership to consenting people. Individual ballots use a poll-specific keyed account token and are purged 30 days after close or expiry by the retention worker. A key change fails voting closed for currently open polls. Securely retain the previous key through the active poll window and use distinct keys across deployments. Opening notices follow the existing in-app and supported push paths, with current eligibility rechecked when opening the destination. Rehearse the real roster, dual control, device delivery and retention before opening a live poll.
+
+### Operational relief and recovery
+
+Enable communications and set `RESQ_RELIEF_POLICY` with a `version` and an array of participating `jurisdictions`. Assign `READ` for visibility, `REVIEW` for approvals and reconciliation, and `ASSIGN` for stock and distribution operations. Staff who approve a need cannot allocate it or record its handover. Staff record an evidence or source reference in each transition. Ensure underlying records remain available under the authority’s custody policy. Beneficiaries confirm or dispute their own receipt. Unconfirmed disputes have a separate closure state.
+
+Quantities use fixed units: food packages, litres of drinking water, shelter places, and essential-supply kits. Register each stock batch with its source and steward. Stock increases and reductions have append-only histories. Allocation reserves a full compatible quantity, and cancellation releases it only before dispatch. Appoint a milestone lead and a separate close-out reviewer. Connect each recovery or rehabilitation milestone with the verified incident. Exercise reconciliation, app notices, outages, and real handover evidence with the responsible organizations before using this workflow operationally.
+
+### Restricted PDF evidence
+
+Use `"format": "PDF"` for a document type in the versioned compensation scheme. Install the pinned dependencies from `backend/pdf-worker/requirements.txt` into an isolated runtime. Start `python -I -B backend/pdf-worker/server.py /protected/resq-pdf/worker.sock`. Give the API read and write access to the socket through a dedicated group. Keep the socket directory owned by the worker identity with protected group traversal and no API write access to the directory. Set `RESQ_CASE_PDF_SOCKET` to that absolute path on the API host.
+
+Run the worker under a separate unprivileged service identity, with no outbound networking, a read-only installation, no shared secrets, a writable socket directory only, process and memory limits and the deployment’s hardened sandbox. For Linux, restrict socket families to `AF_UNIX` and apply the runtime service sandbox. The worker launches one bounded parser child per document. Keep the parser pinned and monitor rejection and unavailable rates without logging document inputs or extracted text. The API bounds input and response sizes and its concurrent extraction calls. Capacity and isolation must be exercised on the deployment host. [Pinned parser release](https://pypi.org/project/pypdf/7.2.0/)
+
+The workflow supports selectable text up to 600 KiB and 12 pages per upload. Extraction reports whether every page yielded selectable text within the limit. Encrypted, malformed, interactive and image-only files require a supported replacement. The API retains an encrypted, versioned extraction with a source SHA-256 fingerprint. Raw PDF bytes are discarded after processing and clients display only the extraction. The case retention policy applies to derived evidence. A reviewer who cites a PDF must compare its extraction with an independently confirmed source, record the reference and use the latest submission. Rehearse worker failure, replacement and resubmission, retention and source comparison under the authority’s scheme.
+
+### Private model transport
+
+The configured private services authenticate with `RESQ_AI_SHARED_KEY`. Use trusted origins and certificate validation. HTTP is limited to loopback. Named operations use bounded requests and responses and reject redirects. Assigned routing has its separate configured origin and approved graph digest, with no caller-supplied provider URL. Keep existing per-module scope, evidence freshness, human authorization and Model 4 promotion gates.
+
+### Phase 9 continuation controls
+
+Set `accessRetentionDays` in `RESQ_ANALYTICS_POLICY` to 30–3650. The default is 365 days. A new access records its deadline once. The read path suppresses expired records before the worker runs. The standard worker removes at most 250 due rows per minute, including after the analytics feature is disabled. MySQL prevents deletion before expiry and retains daily purge counts and the last purge time in `analytics_retention_runs`. Monitor the worker failure and batch logs. Existing undated accesses remain on retention hold for an approved legacy disposition. Remediate stale copies in export and backup custody through the deployment retention procedure.
+
+Grant a delegated Admin both READ and ASSIGN to view managed staff activity in the corresponding jurisdiction. History includes only the action, occurrence time and page identifiers. Each read is audited. Events from before scope capture remain in the restricted audit store. They are excluded from delegated history and the scoped aggregate.
+
+Keep model and application clocks synchronized. Model 1 accepts generation times within a 30-second tolerance around the current request. Model 2 excludes unknown or future source timestamps, uses a one-hour source freshness ceiling, and can hide an expired result for the remainder of the ten-minute assessment bucket. A stale response uses the existing unavailable state with an added freshness indicator. Preserve separate roll-out checks for approved sources, assistant data minimization across images and languages, and field navigation and model governance.
+
+The Community leaderboard offers overall and current UTC-month views. Participation remains opt-in through a generated alias. The monthly window starts at midnight UTC on the first day and excludes the first day of the following month. Awards reversed later are excluded from their original award month. Equal point totals share a rank. Rehearse consent withdrawal and ledger correction against the authorized deployment policy.

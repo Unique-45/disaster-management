@@ -23,13 +23,13 @@ try {
 
   const passwords = JSON.parse(await readFile(passwordFile, 'utf8')) as Record<string, string>;
   const accounts = [
-    { name: 'Demo Citizen', key: 'citizen', role: UserRole.CITIZEN },
-    { name: 'Demo Community Helper', key: 'helper', role: UserRole.CITIZEN },
-    { name: 'Demo Administrator', key: 'admin', role: UserRole.ADMIN },
-    { name: 'Demo Review Administrator', key: 'reviewer', role: UserRole.ADMIN },
-    { name: 'Demo Operator', key: 'operator', role: UserRole.OPERATOR },
-    { name: 'Demo Rescue Lead', key: 'rescue', role: UserRole.RESPONDER },
-    { name: 'Demo Reserve Lead', key: 'reserve', role: UserRole.RESPONDER }
+    { name: 'Exercise Citizen', key: 'citizen', role: UserRole.CITIZEN },
+    { name: 'Exercise Community Helper', key: 'helper', role: UserRole.CITIZEN },
+    { name: 'Exercise Administrator', key: 'admin', role: UserRole.ADMIN },
+    { name: 'Exercise Review Administrator', key: 'reviewer', role: UserRole.ADMIN },
+    { name: 'Exercise Operator', key: 'operator', role: UserRole.OPERATOR },
+    { name: 'Exercise Rescue Lead', key: 'rescue', role: UserRole.RESPONDER },
+    { name: 'Exercise Reserve Lead', key: 'reserve', role: UserRole.RESPONDER }
   ];
   const credentials = await Promise.all(accounts.map(async account => ({
     ...account, passwordHash: await hashPassword(passwords[account.key])
@@ -42,7 +42,7 @@ try {
         throw new Error('Demo accounts already exist. Use the existing password file or a fresh disposable database.');
       }
       const rescueTeam = account.role === UserRole.RESPONDER ? await tx.rescueTeam.create({
-        data: { name: account.key === 'rescue' ? 'Demo Flood Response' : 'Demo Reserve Response', teamType: 'GENERAL_RELIEF' }
+        data: { name: account.key === 'rescue' ? 'Exercise Flood Response' : 'Exercise Reserve Response', teamType: 'GENERAL_RELIEF' }
       }) : null;
       await tx.user.create({
         data: {
